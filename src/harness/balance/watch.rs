@@ -99,7 +99,6 @@ pub struct Run {
     pub visits: Vec<Visit>,
     pub story: Vec<(f32, String)>,
     pub snags: Vec<Snag>,
-    pub searched: Vec<f32>,
 }
 
 impl Run {
@@ -128,7 +127,6 @@ impl Run {
             visits: Vec::new(),
             story: Vec::new(),
             snags: Vec::new(),
-            searched: Vec::new(),
         }
     }
 

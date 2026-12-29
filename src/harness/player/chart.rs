@@ -179,6 +179,10 @@ impl Feet {
                 let next = chart.ahead(at, 9.0).unwrap_or(goal);
                 ground.path(at, next, BODY - 0.01)
             };
+            if self.corners.is_empty() {
+                // Too narrow a spot to find a way from: out of it first.
+                self.corners.push(ground.free_near(at, BODY - 0.01));
+            }
         }
         while self.corners.first().is_some_and(|c| c.distance(at) < 0.25) {
             self.corners.remove(0);

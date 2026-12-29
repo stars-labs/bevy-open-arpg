@@ -417,6 +417,5 @@ pub fn tell(run: &Run) {
         "  skills: {:?}, {} evasions, {} things",
         run.uses, run.evades, run.things
     );
-    println!("  searched: {:?}", run.searched);
     println!();
 }

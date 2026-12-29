@@ -6,17 +6,18 @@ mod chart;
 mod eyes;
 mod hands;
 mod purse;
+mod story;
 
 use crate::Page;
 use crate::arena::{Arena, STEP};
 use crate::chapter::{ActiveChapter, ChapterId};
 use crate::combat::Vitals;
 use crate::dice::Dice;
-use crate::foe::{Foe, number_of};
+use crate::foe::Foe;
 use crate::hero::{Arsenal, FLASKS, Growth, Sheet, Stat};
 use crate::input::Intent;
 use crate::loot::{Gear, ROOM};
-use crate::quest::{Bar, Journey, Near, Thing, Usable, Want, tale};
+use crate::quest::{Journey, Near, Thing, Usable};
 use crate::wish::Wish;
 use crate::world::{Ground, place, roads_from};
 use bevy::platform::collections::HashMap;
@@ -25,9 +26,12 @@ use chart::Feet;
 use eyes::{Eyes, Prize, Sight};
 use hands::Hands;
 use std::collections::VecDeque;
+use story::{Enemy, Stand, Story};
 
-/// Metres of the land that the map in the corner shows.
+/// Metres of the land that the map in the corner shows, and from which the path to an exit
+/// has been seen.
 const SEEN: f32 = 19.0;
+const PATH: f32 = 45.0;
 
 /// Who plays.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -206,12 +210,17 @@ pub struct Player {
     looked: IVec2,
     /// Where the hero was when they last got anywhere, and when.
     mark: (Vec2, f32),
+    /// A step aside to get free, until when, and how many of them this errand has cost.
+    aside: (Vec2, f32),
+    tries: u32,
+    /// All the life in the picture when it last changed, and when that was.
+    blood: (f32, f32),
+    /// When the well was last visited for a rest.
+    rested: f32,
     press: f32,
     tidy: f32,
     asked: bool,
     pub snags: Vec<Snag>,
-    /// How often an enemy of the story had to be searched, and how far away it was.
-    pub searched: Vec<f32>,
 }
 
 impl Player {
@@ -242,11 +251,14 @@ impl Player {
             weighed: Vec::new(),
             looked: IVec2::MAX,
             mark: (Vec2::ZERO, 0.0),
+            aside: (Vec2::ZERO, 0.0),
+            tries: 0,
+            blood: (0.0, 0.0),
+            rested: f32::NEG_INFINITY,
             press: 0.0,
             tidy: 1.0,
             asked: false,
             snags: Vec::new(),
-            searched: Vec::new(),
         }
     }
 
@@ -308,10 +320,11 @@ impl Player {
             self.chapter = chapter;
             self.weighed.clear();
         }
-        let sight = self.eyes.look(world, self.hero)?;
+        let mut sight = self.eyes.look(world, self.hero)?;
         if world.get::<Vitals>(self.hero)?.dead {
             return None;
         }
+        self.let_go(&mut sight);
         let fights = sight.foes.iter().any(|foe| foe.fights);
         self.quiet = if fights { 0.0 } else { self.quiet + STEP };
         if self.mark.0.distance(sight.at) > 1.5 || fights {
@@ -326,14 +339,40 @@ impl Player {
                 wish = self.set_out(world, &sight);
             }
             (walk, prey) = self.run_errand(world, &sight, intent);
+            // Whoever hangs on something steps aside and tries again.
+            if walk != Vec2::ZERO && self.now - self.mark.1 > 2.0 {
+                if self.now > self.aside.1 + 0.8 {
+                    let way = Vec2::from_angle(self.dice.between(0.0, std::f32::consts::TAU));
+                    self.aside = (way, self.now + 0.7);
+                    self.tries += 1;
+                }
+                if self.now < self.aside.1 {
+                    walk = self.aside.0;
+                }
+            }
         }
         self.fight(world, &sight, walk, prey, intent);
         wish
     }
 
+    /// Whoever cannot be reached or caught is let go after a while without a blow.
+    fn let_go(&mut self, sight: &mut Sight) {
+        sight
+            .foes
+            .retain(|foe| !self.dropped.contains_key(&foe.body));
+        let fighting = || sight.foes.iter().filter(|foe| foe.fights);
+        let blood = sight.life + fighting().map(|foe| foe.life).sum::<f32>();
+        if fighting().next().is_none() || (blood - self.blood.0).abs() > 0.002 {
+            self.blood = (blood, self.now);
+        } else if self.now - self.blood.1 > 12.0 {
+            let until = self.now + 30.0;
+            self.dropped.extend(fighting().map(|foe| (foe.body, until)));
+        }
+    }
+
     /// Decides what to do next while nobody fights.
     fn set_out(&mut self, world: &mut World, sight: &Sight) -> Option<Wish> {
-        if self.now - self.mark.1 > 7.0 {
+        if self.now - self.mark.1 > 7.0 || self.tries > 4 {
             self.give_up(sight);
         }
         if self.now < self.think {
@@ -355,22 +394,31 @@ impl Player {
         if still {
             return None;
         }
-        self.errand = self.near_errand(world, sight);
-        if self.errand.is_some() || self.quiet < self.habits.breath {
+        let near = self.near_errand(world, sight);
+        if near.is_some() || self.quiet < self.habits.breath {
+            self.take_on(near);
             return None;
         }
         if let Some(next) = self.wander(world, sight) {
-            self.errand = Some(Errand::Go(next));
+            self.take_on(Some(Errand::Go(next)));
             return None;
         }
         let next = self.next_of_story(world, sight);
         if let Some((_, true)) = next
             && self.wants_rest(world)
         {
+            self.rested = self.now;
             return Some(Wish::Travel("well".into()));
         }
-        self.errand = next.map(|(errand, _)| errand);
+        self.take_on(next.map(|(errand, _)| errand));
         None
+    }
+
+    fn take_on(&mut self, errand: Option<Errand>) {
+        if errand != self.errand {
+            self.errand = errand;
+            self.tries = 0;
+        }
     }
 
     /// Something in the picture that is worth the way.
@@ -412,11 +460,21 @@ impl Player {
             Thing::Folk(id) => id == "vey" && business,
             _ => false,
         };
+        let ground = world.resource::<Ground>();
+        // What stands behind a wall is not seen; its own stones do not hide it. The map
+        // shows the well and the merchant.
+        let seen = |what: &Thing, at: Vec2| {
+            let way = at - sight.at;
+            let marked = matches!(what, Thing::Well | Thing::Folk(_));
+            let open = || ground.sees(sight.at, at - way.clamp_length_max(1.5));
+            way.length() < 15.0 && (marked || open())
+        };
         let things = self.things.iter(world);
         let near = things
             .filter(|(_, own, _)| own.bar(journey).is_none() && wanted(&own.placing.what))
+            .filter(|(_, own, place)| seen(&own.placing.what, place.translation.xz()))
             .map(|(thing, _, place)| (thing, place.translation.xz()))
-            .filter(|(thing, at)| open(thing) && at.distance(sight.at) < 15.0)
+            .filter(|(thing, _)| open(thing))
             .min_by(|a, b| {
                 let far = |own: Vec2| own.distance(sight.at);
                 far(a.1).total_cmp(&far(b.1))
@@ -425,7 +483,6 @@ impl Player {
             return Some(Errand::Use(thing, at));
         }
         // Nobody walks past enemies that can be seen.
-        let ground = world.resource::<Ground>();
         sight
             .foes
             .iter()
@@ -460,8 +517,12 @@ impl Player {
             // Whoever knows such games first learns to fight.
             if fit && (level > 2 || self.person == Person::New) {
                 let journey = world.resource::<Journey>();
-                for (way, site) in roads_from(world, sight.at, SEEN) {
-                    if journey.is_quiet(site.square) || self.weighed.contains(&site.square) {
+                let map = place(self.chapter);
+                let is_exit = |at: Vec2| map.exits().any(|exit| exit.at().distance(at) < 1.0);
+                for (way, site) in roads_from(world, sight.at, PATH) {
+                    let known = way[0].distance(sight.at) < SEEN || is_exit(way[0]);
+                    let done = journey.is_quiet(site.square) || self.weighed.contains(&site.square);
+                    if !known || done {
                         continue;
                     }
                     self.weighed.push(site.square);
@@ -492,79 +553,33 @@ impl Player {
     }
 
     /// Where the story leads, and whether a great fight waits there.
-    fn next_of_story(&mut self, world: &World, sight: &Sight) -> Option<(Errand, bool)> {
+    fn next_of_story(&mut self, world: &World, sight: &Sight) -> Option<story::Next> {
         let journey = world.resource::<Journey>();
-        let chapter = self.chapter;
-        let (tale, map) = (tale(chapter), place(chapter));
-        let step = tale.steps.get(journey.step)?;
-        let far = |at: Vec2| at.distance(sight.at);
-        let things: Vec<(Entity, &'static Thing, &'static str, Vec2, Option<Bar>)> = self
-            .things
-            .iter(world)
-            .map(|(thing, own, stand)| {
-                let at = stand.translation.xz();
-                let placing = own.placing;
-                (thing, &placing.what, placing.at, at, own.bar(journey))
-            })
-            .collect();
-        let use_of = |test: &dyn Fn(&Thing, &str) -> bool| {
-            let fits = things.iter().filter(|(_, what, name, ..)| test(what, name));
-            fits.filter(|(.., bar)| *bar != Some(Bar::Spent))
-                .min_by(|a, b| far(a.3).total_cmp(&far(b.3)))
-                .copied()
-        };
-        let guard_of = |thing: &Thing| match thing {
-            Thing::Seal { guard } | Thing::Altar { guard, .. } => Some(guard.clone()),
-            _ => None,
-        };
-        let mut clear: Vec<String> = Vec::new();
-        let mut great = false;
-        let mut goal = None;
-        match &step.want {
-            Want::Talk(who) => {
-                goal = use_of(&|thing, _| matches!(thing, Thing::Folk(id) if id == who));
-            }
-            Want::Clear(packs) => clear.clone_from(packs),
-            Want::Seals(_) => goal = use_of(&|thing, _| matches!(thing, Thing::Seal { .. })),
-            Want::Use(at) => goal = use_of(&|_, name| name == at),
-            Want::Slay(boss) => {
-                let mut foes = self.foes.iter(world);
-                if let Some((body, ..)) = foes.find(|(_, foe, v, _)| foe.id == boss && !v.dead) {
-                    return Some((Errand::Stalk(body), false));
-                }
-                goal = use_of(
-                    &|thing, _| matches!(thing, Thing::Altar { boss: own, .. } if own == boss),
-                );
-            }
-            Want::Leave => goal = use_of(&|thing, _| matches!(thing, Thing::Way { .. })),
-        }
-        if let Some((thing, what, _, at, bar)) = goal {
-            great = matches!(what, Thing::Altar { .. });
-            if bar == Some(Bar::Guarded) {
-                clear.extend(guard_of(what));
-            } else {
-                return Some((Errand::Use(thing, at), great));
-            }
-        }
-        let open = map.packs.iter().filter(|pack| {
-            clear.iter().any(|own| own == pack.name()) && !journey.has_cleared(pack.name())
+        let things = self.things.iter(world).map(|(thing, own, stand)| Stand {
+            thing,
+            what: &own.placing.what,
+            name: own.placing.at,
+            at: stand.translation.xz(),
+            bar: own.bar(journey),
         });
-        let pack = open.min_by(|a, b| far(a.at()).total_cmp(&far(b.at())))?;
-        let boss = |id: &String| crate::foe::foe_kind(id).1.role == crate::foe::Role::Boss;
-        great |= pack.members().iter().any(boss);
-        if far(pack.at()) > 5.0 {
-            return Some((Errand::Go(pack.at()), great));
-        }
-        // They stood here once: whoever is left has to be searched.
-        let number = number_of(chapter, pack.name());
-        let left = self
+        let living = self
             .foes
             .iter(world)
-            .filter(|(_, foe, vitals, _)| foe.pack == number && !vitals.dead)
-            .map(|(body, _, _, place)| (body, place.translation.xz()))
-            .min_by(|a, b| far(a.1).total_cmp(&far(b.1)))?;
-        self.searched.push(far(left.1));
-        Some((Errand::Stalk(left.0), false))
+            .filter(|(_, _, vitals, _)| !vitals.dead);
+        let foes = living.map(|(body, foe, _, place)| Enemy {
+            body,
+            id: foe.id,
+            pack: foe.pack,
+            at: place.translation.xz(),
+        });
+        let story = Story {
+            chapter: self.chapter,
+            journey,
+            at: sight.at,
+            things: things.collect(),
+            foes: foes.collect(),
+        };
+        story.next()
     }
 
     /// Before a great fight a careful player goes back to the well, if that is worth it.
@@ -577,7 +592,8 @@ impl Player {
             return false;
         };
         let weak = arsenal.flasks < 1.5 || (arsenal.flasks < 2.5 && vitals.share() < 0.6);
-        known && self.person != Person::New && (weak || self.has_business(world))
+        let again = self.now - self.rested > 120.0;
+        again && known && self.person != Person::New && (weak || self.has_business(world))
     }
 
     /// Moves toward what the errand is about. Says where to walk and whom to strike.
@@ -629,6 +645,7 @@ impl Player {
             what: format!("{:?}", self.errand),
         });
         self.mark.1 = self.now;
+        self.tries = 0;
         let given_up = self.errand.take();
         if let Some(Errand::Fetch(body, _) | Errand::Use(body, _) | Errand::Stalk(body)) = given_up
         {
