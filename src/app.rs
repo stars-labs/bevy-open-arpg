@@ -76,8 +76,7 @@ pub(crate) fn build(options: Options) -> App {
             bevy::diagnostic::FrameTimeDiagnosticsPlugin::default(),
         ));
     }
-    app.insert_resource(ClearColor(Color::srgb(0.004, 0.005, 0.010)))
-        .insert_resource(GlobalAmbientLight::NONE)
+    app.insert_resource(GlobalAmbientLight::NONE)
         .init_resource::<ActiveChapter>()
         .init_state::<GameState>()
         .init_state::<Page>()

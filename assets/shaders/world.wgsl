@@ -18,7 +18,8 @@
 
 struct Mood {
     // Light from above, from the side and from below; sky.w = strength of the reflection,
-    // horizon.w = how much of a lamp's light the air throws back.
+    // horizon.w = how much of a lamp's light the air throws back, bounce.w = how much fog
+    // lies in the depths.
     sky: vec4<f32>,
     horizon: vec4<f32>,
     bounce: vec4<f32>,
@@ -130,7 +131,9 @@ fn air(mood: Mood, colour: vec3<f32>, p: vec3<f32>) -> vec3<f32> {
     let clear = smoothstep(2.5, 15.0, distance(p.xz, hero.xz));
     let veil = 1.0 - exp(-depth * smoothstep(0.22, 0.86, wisps) * mix(0.12, 1.0, clear));
     let behind = max(far - mood.focus.x - 4.0, 0.0);
-    let haze = 1.0 - exp(-behind * behind * mood.haze.w);
+    // Nothing is seen of the rim of the land.
+    let rim = smoothstep(25.0, 33.0, distance(p.xz, hero.xz));
+    let haze = max(1.0 - exp(-behind * behind * mood.haze.w), rim);
     var c = mix(mix(colour, mood.mist.rgb, veil), mood.haze.rgb, haze);
     // A sea of fog fills the gorges; its billows lie in two layers.
     if p.y < mood.focus.w - 2.5 {
@@ -142,13 +145,14 @@ fn air(mood: Mood, colour: vec3<f32>, p: vec3<f32>) -> vec3<f32> {
             let bulk = cloud(q.xz * 0.085 + slow + f32(i) * 13.0) * 0.7 + cloud(q.xz * 0.27 - slow * 1.7) * 0.3;
             let under = smoothstep(level + 1.2, level - 1.8, p.y);
             let light = mix(mood.mist.rgb * 0.55, mood.sky.rgb * 1.5, smoothstep(0.30, 0.72, bulk));
-            c = mix(c, light, under * smoothstep(0.18, 0.62, bulk + 0.12 * f32(1 - i)) * mix(0.95, 0.6, f32(i)));
+            c = mix(c, light, under * smoothstep(0.18, 0.62, bulk + 0.12 * f32(1 - i)) * mix(0.95, 0.6, f32(i)) * mood.bounce.w);
         }
     }
     return c;
 }
 
-// A wall between the camera and the hero opens around them, down to knee height.
+// A wall between the camera and the hero opens around them, down to knee height. What
+// stands right before the eye is not drawn at all.
 fn opened(mood: Mood, p: vec3<f32>, frag: vec2<f32>) -> bool {
     let forward = -view.world_from_view[2].xyz;
     let ray = p - view.world_position.xyz;
@@ -163,7 +167,7 @@ fn opened(mood: Mood, p: vec3<f32>, frag: vec2<f32>) -> bool {
     }
     let reach = mood.focus.y * along / mood.focus.x;
     let side = length(ray - forward * along);
-    let keep = max(smoothstep(reach * 0.72, reach, side), smoothstep(0.75, 0.45, height));
+    let keep = max(smoothstep(reach * 0.72, reach, side), smoothstep(0.75, 0.45, height)) * smoothstep(4.0, 6.5, along);
     let grain = fract(52.9829189 * fract(dot(floor(frag), vec2(0.06711056, 0.00583715))));
     return keep < 0.02 || keep < grain;
 }

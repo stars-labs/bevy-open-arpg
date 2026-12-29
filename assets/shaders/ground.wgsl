@@ -5,9 +5,10 @@
     mesh_bindings::mesh,
     mesh_functions,
     mesh_types::MESH_FLAGS_SHADOW_RECEIVER_BIT,
+    mesh_view_bindings::globals,
     view_transformations::position_world_to_clip,
 }
-#import "shaders/world.wgsl"::{Mood, Scan, Surface, cloud, lit, noise, scan, slate}
+#import "shaders/world.wgsl"::{Mood, Scan, Surface, cloud, hash21, lit, noise, scan, slate}
 
 @group(#{MATERIAL_BIND_GROUP}) @binding(0) var<uniform> mood: Mood;
 @group(#{MATERIAL_BIND_GROUP}) @binding(1) var colours: texture_2d_array<f32>;
@@ -63,6 +64,45 @@ var<private> KIND: array<vec4<f32>, 9> = array(
     vec4(4.0, 0.36, 0.42, 1.2),   // cobbles
     vec4(5.0, 0.40, 0.85, 1.2),   // rubble
 );
+
+// Small waves that run with the wind; long stretches between them lie almost still.
+fn waves(p: vec2<f32>, strength: f32) -> vec3<f32> {
+    let t = globals.time;
+    let e = vec2(0.12, 0.0);
+    let on = mat2x2(0.55, 0.84, -0.84, 0.55) * 2.6;
+    var q = mat2x2(0.86, 0.51, -0.51, 0.86) * p * vec2(0.8, 1.7);
+    var run = vec2(0.10, 0.36);
+    var share = 0.50;
+    var slope = vec2(0.0);
+    for (var i = 0; i < 3; i += 1) {
+        let at = q + run * t;
+        slope += share * vec2(noise(at + e.xy) - noise(at - e.xy), noise(at + e.yx) - noise(at - e.yx));
+        q = on * q + 11.3;
+        run *= 1.8;
+        share *= 0.66;
+    }
+    let wind = 0.25 + 0.75 * smoothstep(0.35, 0.70, cloud(p * 0.045 + t * vec2(0.012, 0.020)));
+    slope *= wind * strength;
+    return normalize(vec3(-slope.x, 1.0, -slope.y));
+}
+
+// Under the water the drowned still carry their lamps; slowly they walk about.
+fn drowned_lamps(p: vec2<f32>) -> vec3<f32> {
+    let q = p / 11.0;
+    var light = 0.0;
+    for (var i = 0; i < 4; i += 1) {
+        let cell = floor(q - 0.5) + vec2(f32(i % 2), f32(i / 2));
+        let own = hash21(cell + 17.0);
+        if own < 0.42 {
+            continue;
+        }
+        let walk = globals.time * (0.05 + 0.06 * own) + own * 40.0;
+        let at = cell + 0.5 + vec2(sin(walk), cos(walk * 0.77)) * 0.30;
+        let far = distance(q, at) * 11.0 * (0.92 + 0.16 * noise(p * 2.6 + globals.time * 0.5));
+        light += (exp(-far * far * 1.1) + 0.16 * exp(-far * far * 0.10)) * (0.55 + 0.45 * sin(walk * 3.1));
+    }
+    return vec3(0.055, 0.34, 0.31) * light;
+}
 
 @fragment
 fn fragment(in: Out) -> @location(0) vec4<f32> {
@@ -173,6 +213,19 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     rough = mix(mix(rough, rough * 0.72, damp), 0.08, smoothstep(0.42, 0.55, puddle));
     normal = normalize(mix(normal, form, smoothstep(0.0, 0.40, puddle) * 0.97));
 
+    var glow = vec3(0.0);
+    // Open water far below the way is black and deep, and the wind goes over it. Water with
+    // soot in it is as black, but lies still.
+    let deep = smoothstep(2.2, 3.0, mood.focus.w - p.y);
+    let still = smoothstep(0.35, 0.65, in.more.z);
+    let lake = max(deep, still) * smoothstep(0.90, 0.98, in.more.y) * smoothstep(0.93, 0.985, form.y);
+    if lake > 0.0 {
+        colour = mix(colour, vec3(0.004, 0.011, 0.013), lake);
+        glow = drowned_lamps(p.xz) * lake;
+        rough = mix(rough, 0.13, lake);
+        normal = normalize(mix(normal, waves(p.xz, mix(0.30, 1.0, deep)), lake));
+    }
+
     var s: Surface;
     s.albedo = colour;
     s.metal = 0.0;
@@ -180,6 +233,6 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     s.normal = normal;
     s.form = form;
     s.open = in.more.w * mix(0.62 + 0.38 * height, 1.0, puddle);
-    s.glow = vec3(0.0);
+    s.glow = glow;
     return lit(mood, s, in.position, in.world, MESH_FLAGS_SHADOW_RECEIVER_BIT);
 }

@@ -48,7 +48,6 @@ struct Glance {
 const SWING: f32 = 1.1;
 
 impl Glance {
-    /// How far it has turned away from the hero, 0 to 1.
     fn share(&self) -> f32 {
         let back = 2.0 * SWING + self.hold - self.time;
         let t = (self.time.min(back) / SWING).clamp(0.0, 1.0);
@@ -72,8 +71,15 @@ impl Default for ViewRig {
 }
 
 impl ViewRig {
+    /// Metres from the eye to what it looks at.
     pub fn distance(&self) -> f32 {
-        self.reach().0
+        let there = self.glance.as_ref().map_or(0.0, |glance| glance.distance);
+        self.reach().0.lerp(there, self.away())
+    }
+
+    /// How far it has turned away from the hero to show a place, 0 to 1.
+    pub fn away(&self) -> f32 {
+        self.glance.as_ref().map_or(0.0, Glance::share)
     }
 
     /// Metres to the hero and degrees it looks down.

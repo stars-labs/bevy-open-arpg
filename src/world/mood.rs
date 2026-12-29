@@ -57,6 +57,9 @@ struct Place {
     mist_thick: f32,
     mist_floor: f32,
     mist_fall: f32,
+    /// How much of the depths below the way the sea of fog hides.
+    #[serde(default = "all")]
+    sea: f32,
     /// What the distance fades into, and how soon.
     haze: Rgb,
     haze_thick: f32,
@@ -70,6 +73,10 @@ struct Place {
     /// The light the hero carries.
     lantern: Rgb,
     lumens: f32,
+}
+
+fn all() -> f32 {
+    1.0
 }
 
 /// The mood of a moment and the hero's own light.
@@ -86,7 +93,7 @@ impl Light {
             mood: Mood {
                 sky: with(place.sky, place.mirror),
                 horizon: with(place.horizon, place.halo),
-                bounce: with(place.bounce, 0.0),
+                bounce: with(place.bounce, place.sea),
                 moon: MOON.normalize().extend(place.glint),
                 moonlight: with(place.moonlight, place.clouds),
                 mist: with(place.mist, place.mist_thick),
@@ -178,6 +185,7 @@ pub fn set_mood(
     handles: Res<WorldMaterials>,
     mut moods: ResMut<Moods>,
     mut current: ResMut<Mood>,
+    mut background: ResMut<ClearColor>,
     mut grounds: ResMut<Assets<GroundMaterial>>,
     mut kits: ResMut<Assets<KitMaterial>>,
 ) {
@@ -190,9 +198,12 @@ pub fn set_mood(
 
     let mut mood = light.mood;
     mood.focus.x = rig.distance();
+    // Nobody has to be seen while it shows a place: the walls there stay whole.
+    mood.focus.y = OPENING.lerp(0.01, rig.away());
     mood.focus.w = stand.y;
     mood.air.x += stand.y;
     *current = mood;
+    background.0 = Color::linear_rgb(mood.haze.x, mood.haze.y, mood.haze.z);
     if let Some(mut ground) = grounds.get_mut(&handles.ground) {
         ground.mood = mood;
     }
