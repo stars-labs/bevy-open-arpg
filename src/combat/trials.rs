@@ -1,6 +1,6 @@
 //! Attacks on a flat field: do they hit what is seen, when it is seen?
 
-use super::{Attack, Swing, Vitals, start};
+use super::{Attack, Blow, Power, Swing, Vitals, start};
 use crate::actor::{Act, Body};
 use crate::arena::{Arena, STEP};
 use crate::hero::ClassId;
@@ -65,6 +65,28 @@ fn a_blow_counts_when_the_blade_arrives() {
 }
 
 #[test]
+fn whoever_is_thrown_off_balance_does_not_strike() {
+    let (mut arena, targets) = field(Ground::flat(1), &[(0.0, 2.0)]);
+    strike(&mut arena, SWEEP, Vec2::new(0.0, 2.0));
+    arena.run(0.15);
+    let hero = arena.hero;
+    arena.app.world_mut().write_message(Blow {
+        by: None,
+        to: hero,
+        damage: 1.0,
+        kind: default(),
+        crit: false,
+        push: Vec2::ZERO,
+        shake: 1e3,
+        gift: default(),
+        source: default(),
+    });
+    arena.run(1.0);
+    assert_eq!(arena.struck(hero), 1);
+    assert_eq!(arena.struck(targets[0]), 0, "the broken blow has fallen");
+}
+
+#[test]
 fn a_wall_covers_from_steel_shots_and_fire() {
     for attack in [
         SWEEP,
@@ -95,6 +117,30 @@ fn a_rush_cuts_everyone_on_the_way_once_and_ends_at_the_wall() {
     assert_eq!(struck, [1, 1, 0]);
     let end = arena.at(arena.hero);
     assert!(end.y > 4.0 && end.y < 4.7, "ended at {end}");
+}
+
+#[test]
+fn despair_makes_a_strike_and_a_rush_harder() {
+    for what in [
+        "what: Strike(Sweep(reach: 3, arc: 120))",
+        "lunge: (6, 0.2), what: Rush(width: 2)",
+    ] {
+        let damage = |desperate: f32| -> f32 {
+            let (mut arena, _) = field(Ground::flat(1), &[(0.0, 2.0)]);
+            let hero = arena.hero;
+            arena.change::<Vitals>(hero, |vitals| vitals.life = vitals.most * 0.3);
+            arena.change::<Power>(hero, |power| {
+                power.crit = 0.0;
+                power.desperate = desperate;
+            });
+            let attack = format!(r#"(clip: "slash_a", windup: 0.3, recovery: 0.3, {what})"#);
+            strike(&mut arena, &attack, Vec2::new(0.0, 6.0));
+            arena.run(1.0);
+            arena.hurts.iter().map(|(_, hurt)| hurt.life).sum()
+        };
+        let more = damage(1.0) / damage(0.0);
+        assert!(more > 1.6, "{what}: {more} times as hard");
+    }
 }
 
 #[test]
