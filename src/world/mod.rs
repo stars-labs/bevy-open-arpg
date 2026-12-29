@@ -142,6 +142,30 @@ pub fn place(chapter: ChapterId) -> &'static Map {
     }
 }
 
+/// The ground of a rectangle at once, with all that stands there and every door open.
+#[cfg(any(test, feature = "harness"))]
+pub fn ground_of(chapter: ChapterId, low: Vec2, high: Vec2) -> Ground {
+    let land = Land::new(kit().clone(), place(chapter), seed_of(chapter));
+    let small: Vec<Option<SmallMesh>> = (0..land.kit.len()).map(|_| None).collect();
+    let (first, last) = (chunk_of(low), chunk_of(high));
+    let mut ground = Ground::default();
+    for y in first.y..=last.y {
+        for x in first.x..=last.x {
+            let chunk = IVec2::new(x, y);
+            ground.insert(chunk, chunk::build(&land, &small, chunk).ground);
+        }
+    }
+    ground
+}
+
+/// What the wilderness of a chapter grows from.
+fn seed_of(chapter: ChapterId) -> u32 {
+    match chapter {
+        ChapterId::AshenReliquary => 0x0A5E,
+        ChapterId::HollowBastion => 0x4011,
+    }
+}
+
 /// Drawn forms of the kit's pieces, in the order of `Kit`.
 #[derive(Resource)]
 pub struct KitMeshes {
@@ -231,7 +255,7 @@ fn reach_sites(
 }
 
 /// The nearest place of the wilderness that was built after this plan.
-#[cfg(feature = "harness")]
+#[cfg(any(test, feature = "harness"))]
 pub fn find_site(world: &World, plan: &str, from: Vec2) -> Option<Site> {
     let land = &world.get_resource::<Realm>()?.land;
     let mut sites = land.sites_near(from, 600.0);
@@ -266,10 +290,7 @@ fn enter(
     let land = Arc::new(Land::new(
         drawing.kit.0.clone(),
         place(chapter.0),
-        match chapter.0 {
-            ChapterId::AshenReliquary => 0x0A5E,
-            ChapterId::HollowBastion => 0x4011,
-        },
+        seed_of(chapter.0),
     ));
     let small = drawing
         .drawn

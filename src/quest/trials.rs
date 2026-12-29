@@ -4,6 +4,9 @@ use super::*;
 use crate::arena::Arena;
 use crate::chapter::ChapterId;
 use crate::hero::ClassId;
+use crate::world::{Ground, ground_of};
+use bevy::platform::collections::HashMap;
+use std::collections::VecDeque;
 
 /// Puts the hero beside something and uses it.
 fn go_and_use(arena: &mut Arena, thing: &str) {
@@ -35,6 +38,56 @@ fn beat(arena: &mut Arena, pack: &str) {
     arena.run(1.0);
     arena.strike_down(|foe| foe.pack < 1000);
     arena.run(0.2);
+}
+
+/// Metres on foot from here to every spot, half a metre apart.
+fn on_foot(ground: &Ground, from: Vec2) -> HashMap<IVec2, f32> {
+    let spot = |node: IVec2| node.as_vec2() * 0.5;
+    let start = (from * 2.0).round().as_ivec2();
+    let mut found = HashMap::from_iter([(start, 0.0)]);
+    let mut open = VecDeque::from([start]);
+    while let Some(here) = open.pop_front() {
+        for side in [IVec2::X, IVec2::NEG_X, IVec2::Y, IVec2::NEG_Y] {
+            let next = here + side;
+            let middle = (spot(here) + spot(next)) / 2.0;
+            let free = [middle, spot(next)]
+                .iter()
+                .all(|at| ground.there(*at) && ground.fits(*at, 0.42));
+            if free && !found.contains_key(&next) {
+                found.insert(next, found[&here] + 0.5);
+                open.push_back(next);
+            }
+        }
+    }
+    found
+}
+
+#[test]
+fn the_story_leads_everywhere_on_foot_and_without_a_long_way_round() {
+    for chapter in ChapterId::ALL {
+        let map = place(chapter);
+        let things = tale(chapter).things.iter();
+        let packs = map.packs.iter();
+        let goals: Vec<(&str, Vec2, f32)> = things
+            .map(|own| (own.at, own.spot(map).0, things::reach(&own.what)))
+            .chain(packs.map(|pack| (pack.name(), pack.at(), 2.0)))
+            .collect();
+        let from = map.anchor("spawn").at();
+        let low = goals.iter().fold(from, |low, goal| low.min(goal.1)) - 16.0;
+        let high = goals.iter().fold(from, |high, goal| high.max(goal.1)) + 16.0;
+        let found = on_foot(&ground_of(chapter, low, high), from);
+        for (name, at, reach) in goals {
+            let beside = found
+                .iter()
+                .filter(|(node, _)| (node.as_vec2() * 0.5).distance(at) < reach)
+                .map(|(_, metres)| *metres)
+                .min_by(f32::total_cmp);
+            let metres = beside.unwrap_or_else(|| panic!("{chapter:?}: no way to {name}"));
+            // Along a grid even a straight way is up to 1.4 times as long.
+            let most = from.distance(at) * 1.75 + 8.0;
+            assert!(metres < most, "{chapter:?}: {metres} m to {name}");
+        }
+    }
 }
 
 #[test]

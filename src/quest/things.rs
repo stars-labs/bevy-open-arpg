@@ -263,7 +263,7 @@ pub fn look_around(
     };
 }
 
-fn reach(thing: &Thing) -> f32 {
+pub(super) fn reach(thing: &Thing) -> f32 {
     match thing {
         Thing::Gate { .. } => 5.0,
         Thing::Altar { .. } => 3.6,
