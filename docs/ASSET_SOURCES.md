@@ -12,7 +12,7 @@ Generated files are never edited by hand: change the program and run it again.
 | `shaders/` | by hand | own |
 | `data/` | by hand | own |
 | `fonts/` | `tools/ui/fonts.py` | Cinzel, Crimson Pro and Noto Serif SC, SIL Open Font License (texts beside the files), cut to the characters the game writes and put together |
-| `images/ui/` | `tools/ui/` | `frames`, `things`: own forms, modelled and lit in Blender (`forge.py`, `studio.py`, `frames.py`, `things.py`, `pack.py`), the things from the pieces of `models/`; `chart_*`: drawn from the plans in `maps/` (`chart.py`); `skills`, `signs`, `face_*`, `hero_*`, `parchment`, `vellum`, `title`: own pictures made with FLUX.2 klein (Apache-2.0) and other generative models for this game (`paint.py`, `icons.py`, `pictures.py`) |
+| `images/ui/` | `tools/ui/` | `frames`, `things`: own forms, modelled and lit in Blender (`forge.py`, `studio.py`, `frames.py`, `things.py`, `pack.py`), the things from the pieces of `models/`; `chart_*`: drawn from the plans in `maps/` (`chart.py`); `skills`, `signs`, `face_*`, `hero_*`, `leaf`, `sheet`, `title`, `dawn`: own pictures made with FLUX.2 klein (Apache-2.0) and other generative models for this game (`paint.py`, `icons.py`, `pictures.py`) |
 | `audio/` | `tools/audio/generate_sfx.py` | own synthesis |
 
 ## Poly Haven surfaces (CC0, polyhaven.com)

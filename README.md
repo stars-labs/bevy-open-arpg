@@ -242,60 +242,23 @@ Every desktop run prints a startup line with the selected window mode, X11/Wayla
 
 ## Controls
 
-- `WASD`: move
-- `Left Shift`: evade with a short burst of speed and invulnerability
-- Gamepad left stick: move
-- Gamepad east / right trigger: evade
-- `Left Mouse`: attack an enemy (approach if needed), or swing in place on empty ground
-- `Right Mouse`: move to the cursor; cancels automatic attacks
-- `R`: rupture cleave and expose enemies
-- `Q`: dash slash
-- `E`: ember nova
-- `Y`: unleash Nephalem Surge when fully charged
-- `N`: cycle Reliquary Sentinel stance
-- `H`: trigger the Reliquary Sentinel command pulse
-- `C`: cycle rupture rune
-- `Z`: cycle dash rune
-- `X`: cycle nova rune
-- `B`: cycle the attuned legendary codex power
-- `7` / `8` / `9`: select an armory loadout slot
-- `O`: save the current weapon, charm, rune, and codex attunement to the active armory slot
-- `P`: restore the active armory loadout
-- `F`: drink potion when it is off cooldown
-- Gamepad west: drink potion when it is off cooldown
-- `V`: cycle elixir type
-- `G`: drink the selected elixir
-- `L`: cycle ground-loot labels and beams through All, Rare+, Legendary+, Ancient+, and Primal filters
-- `U`: salvage spare inventory gear into gold, ember shards, affix essence, and salvage-cache progress
-- `T`: town portal to the quartermaster, then back to the saved return point
-- `[` / `]`: cycle equipped weapon from inventory
-- `;`: don the strongest bagged piece for every paper-doll armor slot (helm, chest, gloves, boots, amulet, ring)
-- `Space`: interact with chapter objectives and the quartermaster
-- `I`: open inventory (click a bag slot to equip it; click a worn paper-doll piece to stow it)
-- `K`: open Skills & Talents; select skill runes with the mouse and switch to Talents to spend points
-- `J`: open the task, story, and lore journal
-- `M`: mute or restore generated combat audio
-- Gamepad north: mute or restore generated combat audio
-- `F2`: toggle clean or tactical HUD density
-- `F4` with `--features dev_tools`: cycle Bevy picking debug overlay
-- `F10` with `--features dev_tools -- --free-camera`: grab/release debug free-camera cursor
-- Arrow keys / PageUp / PageDown with `--features dev_tools -- --free-camera`: move the debug free camera
-- `F3`: toggle debug combat-area and player-radius gizmos
-- **Settings → Language**: select 简体中文 or English; the choice is saved automatically. Settings is available from the title screen and while paused.
-- `F7`: toggle Bevy UI debug outlines for checking HUD/menu overlap
-- `F5`: save slot 1
-- `F6`: copy current run/debug summary to the system clipboard
-- `F9`: load slot 1 in game or continue slot 1 from the main menu
-- `1` / `2` / `3`: spend talent points on Wrath, Vigor, or Focus; each line unlocks masteries at 4 and 8 points (Bloodrush/Carnage, Second Wind/Iron Constitution, Flow/Tempest)
-- `4` / `5` / `6`: choose a Reliquary Boon during the boss phase
-- `Tab`: change between unlocked difficulties on the main menu
-- Gamepad D-pad right: change between unlocked difficulties on the main menu
-- `Space` / `Enter`: start, or push the next difficulty after victory
-- Gamepad south / start: start, continue after victory, or restart after death
-- `Esc`: pause and show the tactical status guide
-- Gamepad start: pause and show the tactical status guide
-- `R`: replay the current difficulty after death or victory
-- Gamepad west: replay the current difficulty after victory
+| | Mouse and keys | Gamepad | Phone and tablet |
+| --- | --- | --- | --- |
+| Walk | `W` `A` `S` `D`, or hold the left button on open ground | left stick | left thumb, anywhere |
+| Strike | left button on an enemy, right button on the spot | west | large button |
+| Skills | `Q` `E` `R` | north, right shoulder, right trigger | the arc around it |
+| Great skill | `C` | left trigger | crown of the arc |
+| Evade | left `Shift` | east | its button |
+| Flask | `F` | left shoulder | its button |
+| Use, talk, read | `Space` | south | the button that appears |
+| Nearer, farther | wheel | | two fingers |
+| Way home | `T` | | map |
+| Hero, skills, journal and map | `I` `K` `J` `M` | | signs at the upper edge |
+| Pause, close | `Esc` | | |
+
+Everything on a page explains itself: rest the pointer on it, or hold a finger on it. Language,
+loudness, quality, shaking and damage numbers are in the options, reached from the title and from
+the pause.
 
 ## Current Chapter
 
