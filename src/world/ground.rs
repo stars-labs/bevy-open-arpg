@@ -429,6 +429,8 @@ impl Trail {
         let middle = (target / Self::GRAIN).round().as_ivec2();
         self.corner = middle - Self::SIDE / 2;
         self.steps.fill(Self::FAR);
+        // Whether a body fits somewhere is asked once for each spot: it is the dear part.
+        let mut fits: Vec<Option<bool>> = vec![None; self.steps.len()];
         let mut front = BinaryHeap::new();
         let index = |local: IVec2| (local.y * Self::SIDE + local.x) as usize;
         let start = middle - self.corner;
@@ -457,7 +459,8 @@ impl Trail {
                 if self.steps[index(next)] <= total {
                     continue;
                 }
-                if !ground.fits((self.corner + next).as_vec2() * Self::GRAIN, Self::BODY) {
+                let spot = (self.corner + next).as_vec2() * Self::GRAIN;
+                if !*fits[index(next)].get_or_insert_with(|| ground.fits(spot, Self::BODY)) {
                     continue;
                 }
                 self.steps[index(next)] = total;
