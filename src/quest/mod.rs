@@ -327,9 +327,10 @@ fn behold(
     let Ok(hero) = hero.single() else { return };
     let map = place(chapter.0);
     let zone = map.zone(hero.translation.xz());
-    let Some(sight) = sights.iter().find(|sight| {
-        zone == Some(sight.zone.as_str()) && !journey.seen.contains(&sight.zone)
-    }) else {
+    let Some(sight) = sights
+        .iter()
+        .find(|sight| zone == Some(sight.zone.as_str()) && !journey.seen.contains(&sight.zone))
+    else {
         return;
     };
     let near = |foe: &Transform| foe.translation.distance(hero.translation) < QUIET;
