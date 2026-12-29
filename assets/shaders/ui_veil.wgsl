@@ -43,13 +43,13 @@ fn fragment(in: UiVertexOutput) -> @location(0) vec4<f32> {
     // Low life: blood creeps in from the edges with the beat of the heart.
     let beat = 0.5 + 0.5 * pow(0.5 + 0.5 * sin(t * 5.2), 3.0);
     let ragged = noise(p * 3.5 + vec2(0.0, t * 0.06)) * 0.30 + noise(p * 11.0) * 0.10;
-    let creep = smoothstep(1.18 - 0.42 * low, 1.36, far + ragged * 0.55) * low;
+    let creep = smoothstep(1.20 - 0.38 * low, 1.42, far + ragged * 0.55) * low;
     let blood = creep * (0.55 + 0.45 * beat);
 
     let hit = max(wound(p, in.border_widths.z, in.border_widths.w), wound(p, in.border_radius.x, in.border_radius.y));
     let red = clamp(max(blood * 0.85, hit * 0.80), 0.0, 1.0);
 
     let a = 1.0 - (1.0 - night) * (1.0 - red);
-    let rgb = vec3(0.20, 0.004, 0.003) * red * (1.0 + hit) / max(a, 0.001) + vec3(0.002, 0.002, 0.004) * tint.w;
+    let rgb = vec3(0.088, 0.002, 0.002) * red * (1.0 + hit) / max(a, 0.001) + vec3(0.002, 0.002, 0.004) * tint.w;
     return vec4(rgb, a * solid);
 }

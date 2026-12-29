@@ -139,7 +139,6 @@ MARKS = {
     "blood": "three drops of blood",
     "icicle": "a row of hanging icicles",
     "cracked": "a shield with a deep crack through it",
-    "dazed": "a spiral with three small stars around it",
     "cleanse": "a pitcher pouring water",
     "scythe": "the grim reaper's scythe, one very long straight pole and at its top one single long curved blade pointing to the left",
     "snow": "one simple six-armed snowflake",

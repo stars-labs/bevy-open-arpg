@@ -100,7 +100,7 @@ fn fragment(in: UiVertexOutput) -> @location(0) vec4<f32> {
     // The ghost of what was just lost.
     let was = mix(1.02, -1.02, clamp(ghost, 0.0, 1.0)) + bow * 0.6;
     let pale = smoothstep(-0.02, 0.02, p.y - was) * step(level + 0.002, ghost);
-    rgb = mix(rgb, (humour.light.rgb * 0.45 + vec3(0.30, 0.26, 0.22)) * mix(0.2, 0.8, z), pale * 0.55);
+    rgb = mix(rgb, (humour.light.rgb * 0.26 + vec3(0.15, 0.12, 0.10)) * (0.30 + 1.1 * swirl) * mix(0.15, 1.0, z), pale * 0.62);
     a = mix(a, 0.95, pale);
     // Looking down onto the surface: dark behind, bright along its rim.
     let across = (p.y - top) / max(bow, 0.001);
@@ -126,8 +126,8 @@ fn fragment(in: UiVertexOutput) -> @location(0) vec4<f32> {
         let turn = abs(atan2(p.x, p.y)) / 3.14159;
         let on = smoothstep(barrier + 0.012, barrier - 0.012, turn);
         let shimmer = 0.75 + 0.5 * noise(vec2(atan2(p.y, p.x) * 6.0, t * 1.6));
-        let ring = exp(-pow((r - 0.915) * 26.0, 2.0)) + 0.35 * exp(-pow((r - 0.86) * 9.0, 2.0));
-        rgb += vec3(1.0, 0.86, 0.58) * ring * on * shimmer * 0.95;
+        let ring = exp(-pow((r - 0.915) * 30.0, 2.0)) + 0.16 * exp(-pow((r - 0.87) * 11.0, 2.0));
+        rgb += vec3(1.0, 0.78, 0.44) * ring * on * shimmer * 0.62;
         a = max(a, ring * on);
     }
     return vec4(rgb, a * ball * solid);

@@ -6,18 +6,16 @@ use crate::chapter::ChapterId;
 use crate::lang::L;
 use crate::quest::{Journey, Thing, goals, tale};
 use crate::ui::hud::bar::centred;
-use crate::ui::hud::map::{name_of, sign_of, turned};
+use crate::ui::hud::map::{name_of, name_of_part, sign_of, turned};
 use crate::ui::look::{BONE, EMBER, FAINT, GOLD, Ink, LEAF, TEAL, around, column, row};
 use crate::ui::paint::Feed;
-use crate::ui::parts::{Kit, LIGHT, gilded};
+use crate::ui::parts::{Kit, LIGHT};
 use crate::ui::press::{Act, Glows, Pick, Stops};
 use crate::ui::tip::Tip;
 use crate::wish::Wish;
 use crate::world::{Map, place};
 use bevy::prelude::*;
 
-/// Places that are written on the map once they were seen.
-const NAMED: [&str; 5] = ["camp", "ossuary", "chapel", "cloister", "nave"];
 const INK: Color = Color::srgb(0.16, 0.10, 0.07);
 
 pub fn draw(root: &mut ChildSpawnerCommands, open: &Open) {
@@ -78,9 +76,15 @@ fn sheet(parent: &mut ChildSpawnerCommands, open: &Open, kit: &Kit, size: Vec2) 
     let chapter = open.chapter.0;
     let map: &Map = place(chapter);
     let land = open.atlas.land;
-    let centre = land.center();
-    // All of it fits onto the sheet, with a margin of bare paper.
-    let half = (land.width() / 2.0).max(land.height() / 2.0 * size.x / size.y) * 1.05;
+    // What was seen fills the sheet, with a margin of bare paper; at the end that is all.
+    let half_of = |part: Rect| (part.width() / 2.0).max(part.height() / 2.0 * size.x / size.y);
+    let known = open.atlas.known().unwrap_or(land);
+    let half = (half_of(known) * 1.3).clamp(44.0, half_of(land) * 1.05);
+    let room = land.half_size() * 1.05 - Vec2::new(half, half * size.y / size.x);
+    let centre = known.center().clamp(
+        land.center() - room.max(Vec2::ZERO),
+        land.center() + room.max(Vec2::ZERO),
+    );
     let dots = size.x / 2.0 / half;
     let to = |at: Vec2| size / 2.0 + (turned(at) - centre) * dots;
     let seen = |at: Vec2| open.atlas.knows(turned(at));
@@ -97,9 +101,13 @@ fn sheet(parent: &mut ChildSpawnerCommands, open: &Open, kit: &Kit, size: Vec2) 
         ))
         .with_children(|m| {
             let mut names: Vec<Vec2> = Vec::new();
-            let sites = open.atlas.sites.iter().map(|site| site.at);
-            let zones = NAMED.iter().map(|name| map.anchor(name).at());
-            for at in zones.chain(sites) {
+            let sites = &open.atlas.sites;
+            let wild = sites
+                .iter()
+                .map(|site| (name_of(chapter, map, site.at, sites), site.at));
+            let parts = map.parts().into_iter();
+            let parts = parts.map(|(part, at)| (name_of_part(chapter, part), at));
+            for (name, at) in parts.chain(wild) {
                 let point = to(at);
                 if !seen(at)
                     || names
@@ -111,15 +119,13 @@ fn sheet(parent: &mut ChildSpawnerCommands, open: &Open, kit: &Kit, size: Vec2) 
                 names.push(point);
                 let wide = kit.of(190.0, 120.0);
                 let x = point.x.clamp(wide / 2.0, size.x - wide / 2.0);
-                m.spawn(centred(
-                    Vec2::new(x, point.y + kit.of(30.0, 17.0)),
-                    wide,
-                    24.0,
-                ))
-                .with_child(kit.write(
-                    Ink::strong(kit.of(17.0, 12.0)).of(INK).centred().one_line(),
-                    name_of(chapter, map, at, &open.atlas.sites).get(),
-                ));
+                // Below what stands in the middle.
+                let y = point.y + (9.0 * dots).max(kit.of(36.0, 20.0));
+                m.spawn(centred(Vec2::new(x, y), wide, 24.0))
+                    .with_child(kit.write(
+                        Ink::strong(kit.of(17.0, 12.0)).of(INK).centred().one_line(),
+                        name.get(),
+                    ));
             }
             let tale = tale(chapter);
             for placing in &tale.things {
@@ -206,15 +212,7 @@ fn story(parent: &mut ChildSpawnerCommands, open: &Open, kit: &Kit) {
     let chapter = open.chapter.0;
     let map: &Map = place(chapter);
     let tale = tale(chapter);
-    parent.spawn((
-        kit.write(kit.title(25.0).of(GOLD), tale.title.get()),
-        gilded(),
-        Node {
-            flex_shrink: 0.0,
-            ..default()
-        },
-    ));
-    kit.rule(parent);
+    kit.heading(parent, tale.title.get());
     let steps = tale.steps.iter().enumerate().take(open.journey.step + 1);
     // The newest stands first.
     for (index, step) in steps.collect::<Vec<_>>().into_iter().rev() {

@@ -8,13 +8,13 @@ use crate::hero::{Focus, Hero};
 use crate::input::key;
 use crate::lang::{L, Lang};
 use crate::loot::{Drop, Find};
-use crate::quest::{Bar, Near, Thing, Usable};
+use crate::quest::{Bar, Near, Speech, Thing, Usable, Voice};
 use crate::settings::Settings;
 use crate::ui::hud::Hud;
 use crate::ui::hud::bar::Tide;
 use crate::ui::hud::map::sign_of;
 use crate::ui::look::{
-    BLOOD, BONE, DIM, Fill, Form, GOLD, Ink, Look, around, column, middle, row, spot,
+    BLOOD, BONE, DIM, Fill, Form, GOLD, Ink, Look, around, column, haze, middle, row, spot,
 };
 use crate::ui::motion::{Comes, settle, smooth};
 use crate::ui::paint::{Fade, Feed, Halo};
@@ -120,7 +120,7 @@ pub fn build(root: &mut ChildSpawnerCommands, look: &Look, form: &Form) {
                     align_items: AlignItems::Center,
                     ..default()
                 },
-                band(0.66),
+                haze(0.80, 9.0 * k),
                 UiTransform::default(),
                 Visibility::Hidden,
                 Fade(0.0),
@@ -161,19 +161,6 @@ fn size(form: &Form, desk: f32) -> f32 {
     } else {
         desk
     }
-}
-
-/// A dark breath behind words, without edges at its ends.
-pub fn band(dark: f32) -> BackgroundGradient {
-    let at = |alpha: f32, percent: f32| {
-        ColorStop::percent(Color::srgba(0.006, 0.007, 0.012, alpha), percent)
-    };
-    BackgroundGradient::from(LinearGradient::to_right(vec![
-        at(0.0, 0.0),
-        at(dark, 28.0),
-        at(dark, 72.0),
-        at(0.0, 100.0),
-    ]))
 }
 
 // ---- numbers
@@ -678,6 +665,7 @@ fn prompt(
     look: Res<Look>,
     eye: Eye,
     near: Res<Near>,
+    speech: Res<Speech>,
     things: Query<(&Usable, &Transform)>,
     mut prompts: Query<(
         Entity,
@@ -688,8 +676,14 @@ fn prompt(
     )>,
 ) {
     let touch = eye.form.touch;
+    // Nobody is asked to speak who is speaking already.
+    let speaks = |thing: &Thing| {
+        let voice = speech.current().map(|(voice, _)| voice);
+        matches!((thing, voice), (Thing::Folk(id), Some(Voice::Of(who))) if who == id)
+    };
     for (entity, mut prompt, node, mut place, mut shown) in &mut prompts {
         let thing = near.thing.and_then(|thing| things.get(thing).ok());
+        let thing = thing.filter(|(usable, _)| !speaks(&usable.placing.what));
         let on = thing.and_then(|(usable, at)| {
             eye.sees(at.translation + Vec3::Y * (height_of(&usable.placing.what) + 0.1))
         });
@@ -717,7 +711,7 @@ fn prompt(
                             min_height: Val::Px(if touch { 46.0 } else { 0.0 }),
                             ..row(large * 0.55)
                         },
-                        band(0.74),
+                        haze(0.80, if touch { 9.0 } else { 13.0 }),
                         Comes::from(0.0, 8.0).within(0.14),
                     ));
                     if near.bar.is_none() {

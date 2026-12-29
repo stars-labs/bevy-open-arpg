@@ -15,7 +15,7 @@ fn hash(p: vec2<f32>) -> f32 {
 fn rarity(k: f32) -> vec3<f32> {
     if k < 1.5 { return vec3(0.085, 0.080, 0.072); }
     if k < 2.5 { return vec3(0.030, 0.090, 0.330); }
-    if k < 3.5 { return vec3(0.360, 0.205, 0.018); }
+    if k < 3.5 { return vec3(0.340, 0.168, 0.030); }
     // Legends have a light of their own: ember, frost, storm, soul, echo, holy, blood.
     if k < 4.5 { return vec3(0.620, 0.150, 0.012); }
     if k < 5.5 { return vec3(0.075, 0.260, 0.560); }
@@ -30,12 +30,13 @@ fn rarity(k: f32) -> vec3<f32> {
 fn fragment(in: UiVertexOutput) -> @location(0) vec4<f32> {
     let solid = in.border_widths.x;
     let index = in.border_widths.y;
-    let wait = in.border_widths.z;
+    let wait = in.border_widths.z; // of a thing: how far the plate below it reaches
     let round_ = in.border_widths.w;
     let cold = in.border_radius.x; // of a thing: its rarity
     let flash = in.border_radius.y;
-    let over = in.border_radius.z;
     let dim = in.border_radius.w;
+    // What is closed does not light up.
+    let over = in.border_radius.z * (1.0 - dim);
 
     let p = in.uv * 2.0 - 1.0;
     let r = length(p);
@@ -47,20 +48,24 @@ fn fragment(in: UiVertexOutput) -> @location(0) vec4<f32> {
     let grey = dot(picture.rgb, vec3(0.30, 0.55, 0.15));
 
     if grid.w > 0.5 {
-        // A thing: its light on the glass, then itself.
+        // A thing: its light on the plate of the slot, its shadow, then itself.
         let k = cold;
         var rgb = vec3(0.0);
         var a = 0.0;
         if k > 0.5 {
+            let w = abs(p) / wait; // the plate reaches this far
+            let far = max(max(w.x, w.y), (w.x + w.y) / 1.80);
             let light = rarity(k);
             let glow = exp(-dot(p - vec2(0.0, 0.25), p - vec2(0.0, 0.25)) * 1.5);
-            let edge = smoothstep(0.45, 1.0, max(abs(p.x), abs(p.y)));
-            rgb = light * (0.10 + 0.55 * glow + 0.55 * edge * edge) * (1.0 + 0.5 * over);
+            let edge = smoothstep(0.45, 1.0, far);
+            rgb = light * (0.02 + 0.24 * glow + 0.42 * edge * edge * edge) * (1.0 + 0.6 * over);
             if k > 3.5 {
                 rgb *= 0.88 + 0.12 * sin(globals.time * 1.9 + p.y * 2.0);
             }
-            a = clamp(0.35 + glow * 0.5 + edge * 0.3, 0.0, 1.0);
+            a = smoothstep(1.0, 1.0 - 2.5 * px, far);
         }
+        let under = textureSample(atlas, atlas_sampler, uv - vec2(0.030, 0.045) / grid.xy).a * 0.65;
+        rgb *= 1.0 - under;
         let own = mix(picture.rgb, vec3(grey) * 0.35, dim) * (1.0 + 0.35 * over + flash);
         let pa = picture.a;
         let both = pa + a * (1.0 - pa);
@@ -71,7 +76,7 @@ fn fragment(in: UiVertexOutput) -> @location(0) vec4<f32> {
     let mask = select(1.0, 1.0 - smoothstep(1.0 - 1.5 * px, 1.0 + 0.5 * px, r), round_ > 0.5);
     var rgb = picture.rgb;
     // Not learned yet: ash.
-    rgb = mix(rgb, vec3(grey) * vec3(0.30, 0.29, 0.30), dim);
+    rgb = mix(rgb, vec3(grey) * vec3(0.13, 0.125, 0.13), dim);
     // Not enough power: cold.
     rgb = mix(rgb, vec3(grey) * vec3(0.20, 0.42, 1.05), cold * 0.85);
     // What the ring takes from the light: deepest under its upper left.

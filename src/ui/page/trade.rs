@@ -44,7 +44,7 @@ pub fn draw(root: &mut ChildSpawnerCommands, open: &Open) {
                         (L("卖", "Sell"), side == 1, of(1)),
                         (L("淬炼", "Temper"), side == 2, of(2)),
                     ],
-                    if form.tall() { 78.0 } else { 100.0 },
+                    if form.tall() { 72.0 } else { 100.0 },
                 );
                 purse(head, &kit, gear.gold);
             });
@@ -76,13 +76,14 @@ pub fn draw(root: &mut ChildSpawnerCommands, open: &Open) {
             .with_children(|head| {
                 if let Some(face) = kit.face(who) {
                     head.spawn(Node {
-                        width: Val::Px(86.0),
-                        height: Val::Px(107.0),
+                        width: Val::Px(92.0),
+                        height: Val::Px(112.0),
                         flex_shrink: 0.0,
                         ..default()
                     })
                     .with_children(|f| {
-                        f.spawn((spot(0.0, 0.0, 86.0, 107.0), ImageNode::new(face)));
+                        f.spawn((spot(8.0, 8.0, 76.0, 95.0), ImageNode::new(face)));
+                        f.spawn(kit.frame("card"));
                     });
                 }
                 head.spawn(Node {
@@ -105,19 +106,9 @@ pub fn draw(root: &mut ChildSpawnerCommands, open: &Open) {
             c.spawn(list(open, "goods", 6.0, None)).with_children(goods);
         });
         block(root, &kit, right, 9.0, |c, room| {
-            c.spawn(Node {
-                justify_content: JustifyContent::SpaceBetween,
-                flex_shrink: 0.0,
-                ..row(10.0)
-            })
-            .with_children(|head| {
-                head.spawn((
-                    kit.write(kit.title(24.0).of(GOLD).one_line(), L("行囊", "Bag").get()),
-                    gilded(),
-                ));
+            kit.heading_with(c, L("行囊", "Bag").get(), |head| {
                 purse(head, &kit, gear.gold);
             });
-            kit.rule(c);
             bag(c, open, &kit, &gear.bag, room, Use::Trade);
             clear_out(c, &kit, &gear.bag, room.x);
             kit.rule(c);
@@ -164,7 +155,12 @@ fn good(
     let high = kit.of(74.0, 56.0);
     let mut place = parent.spawn(Node {
         height: Val::Px(high),
-        padding: UiRect::horizontal(Val::Px(kit.of(9.0, 6.0))),
+        padding: UiRect::new(
+            Val::Px(kit.of(9.0, 6.0)),
+            Val::Px(kit.of(22.0, 14.0)),
+            Val::ZERO,
+            Val::ZERO,
+        ),
         flex_shrink: 0.0,
         ..row(kit.of(13.0, 9.0))
     });
@@ -211,10 +207,13 @@ fn good(
                 item.name(),
             ));
             words.spawn(row(kit.of(14.0, 10.0))).with_children(|r| {
-                r.spawn(kit.write(
-                    kit.text(15.0).of(DIM).one_line(),
-                    format!("{} · {}", item.place().name(), tip::level_words(item.level)),
-                ));
+                // Upright there is only room for what it is.
+                let what = if kit.form.tall() {
+                    item.place().name().to_string()
+                } else {
+                    format!("{} · {}", item.place().name(), tip::level_words(item.level))
+                };
+                r.spawn(kit.write(kit.text(15.0).of(DIM).one_line(), what));
                 let (attack, tough) = weigh.unwrap_or_default();
                 for (sign, by) in [("sword", attack), ("guard", tough)] {
                     let by = (by * 100.0).round();

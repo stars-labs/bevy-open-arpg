@@ -10,8 +10,8 @@ use super::paint::Feed;
 use super::press::{Under, key_name};
 use crate::combat::{Attack, Vitals, What};
 use crate::hero::{
-    Arsenal, Bond, Boons, FLASKS, Growth, Hero, LAST_LEVEL, Memory, ROW, Rune, Sheet, Skill, Slot,
-    Spirit, Stat, branches, needed,
+    Arsenal, Bond, Boons, ClassId, FLASKS, Growth, Hero, LAST_LEVEL, Memory, ROW, Rune, Sheet,
+    Skill, Slot, Spirit, Stat, branches, needed,
 };
 use crate::input::key;
 use crate::lang::{L, Lang};
@@ -71,7 +71,6 @@ pub enum Harm {
     Bleeding,
     Chilled,
     Exposed,
-    Dazed,
 }
 
 /// Everything the interface reads about the hero.
@@ -295,6 +294,15 @@ pub fn rune_text(rune: Rune) -> L {
     }
 }
 
+/// The sign of what a class is born with.
+pub fn passive_sign(class: ClassId) -> &'static str {
+    match class {
+        ClassId::Warden => "blood",
+        ClassId::Stalker => "hunters_eye",
+        ClassId::Embercaller | ClassId::Soulbinder => "guard",
+    }
+}
+
 pub fn rune_sign(rune: Rune) -> &'static str {
     match rune {
         Rune::Expose => "cracked",
@@ -327,10 +335,6 @@ impl Harm {
             Self::Exposed => (
                 L("破绽", "Exposed"),
                 L("承受的伤害提高 25%。", "You suffer 25% more damage."),
-            ),
-            Self::Dazed => (
-                L("震慑", "Dazed"),
-                L("片刻之间无法行动。", "For a moment you cannot act."),
             ),
         }
     }
@@ -1015,7 +1019,7 @@ pub fn draw(parent: &mut ChildSpawnerCommands, look: &Look, card: &Card, second:
             ..column(7.0)
         })
         .with_children(|c| {
-            c.spawn(look.glass(if small { "slot" } else { "card" }, 0.95));
+            c.spawn(look.glass(if small { "slot" } else { "card" }, 1.0));
             fill(c, look, card, second);
         });
 }
@@ -1054,7 +1058,7 @@ pub fn fill(c: &mut ChildSpawnerCommands, look: &Look, card: &Card, second: bool
     }
 }
 
-fn portrait(parent: &mut ChildSpawnerCommands, look: &Look, picture: &Picture, size: f32) {
+fn portrait(parent: &mut ChildSpawnerCommands, look: &Look, of: &Picture, size: f32) {
     let place = Node {
         width: Val::Px(size),
         height: Val::Px(size),
@@ -1063,7 +1067,7 @@ fn portrait(parent: &mut ChildSpawnerCommands, look: &Look, picture: &Picture, s
         justify_content: JustifyContent::Center,
         ..default()
     };
-    parent.spawn(place).with_children(|p| match picture {
+    parent.spawn(place).with_children(|p| match of {
         Picture::Skill(id) => {
             p.spawn((
                 Node {
@@ -1085,7 +1089,8 @@ fn portrait(parent: &mut ChildSpawnerCommands, look: &Look, picture: &Picture, s
             ));
         }
         Picture::Thing(shows) => {
-            thing(p, look, shows, size, 0.0);
+            p.spawn(look.frame("slot"));
+            p.spawn(picture(look, shows, size, 0.0));
         }
         Picture::Sign(name, colour) => {
             p.spawn(look.frame("slot"));
@@ -1094,21 +1099,19 @@ fn portrait(parent: &mut ChildSpawnerCommands, look: &Look, picture: &Picture, s
     });
 }
 
-/// A thing in its frame, filling its parent.
-pub fn thing(parent: &mut ChildSpawnerCommands, look: &Look, shows: &Shows, size: f32, dim: f32) {
-    parent.spawn(picture(look, shows, size, dim));
-    parent.spawn(look.frame("slot"));
-}
-
-/// The thing alone, in a place as large as `size`.
+/// A thing on the plate of a slot as large as `size`, over its rim.
 pub fn picture(look: &Look, shows: &Shows, size: f32, dim: f32) -> impl Bundle {
+    /// The rim of a slot, and how much of it a thing may cover.
+    const RIM: f32 = 9.4;
+    const OVER: f32 = 4.4;
+    let wide = size - 2.0 * (RIM - OVER);
     (
-        spot(3.0, 3.0, size - 6.0, size - 6.0),
+        spot(RIM - OVER, RIM - OVER, wide, wide),
         MaterialNode(look.things.clone()),
         Feed([
             1.0,
             look.thing_index(shows.id),
-            0.0,
+            1.0 - 2.0 * OVER / wide,
             0.0,
             shows.light,
             0.0,

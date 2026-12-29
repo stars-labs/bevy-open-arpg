@@ -25,7 +25,8 @@ equal width. They hold exactly what the game writes, `text` the common character
 reads every text of the game and names what is missing, `tools/ui/fonts.py` makes them again.
 
 - Never under 14 pixels in a window of 1080 lines, never under 11 on a phone.
-- Letters over the world carry a soft dark halo (`Ink::lit`), letters on glass do not need it.
+- Letters over the world carry a soft dark halo (`Ink::lit`), several lines of them a dark breath
+  without edges as well (`haze`). Letters on glass need neither.
 - One language at a time. Chinese is the default. Every text is an `L(chinese, english)` beside
   the thing it belongs to.
 
@@ -50,6 +51,12 @@ buttons of their own. A finger that rests shows what a mouse shows by hovering.
 - Numbers that move live in a `Feed`, not in a material of their own: one material draws all
   frames, one all icons.
 - Pages are put together from `src/ui/parts.rs`. A new kind of button belongs there.
+- Glass lets the world through, but what lies over other words is solid: tooltips and questions.
+- Pictures the title shows lie in `assets/images/ui/`, all others in `assets/images/pages/`: on
+  the web only the first folder is waited for before the title stands.
+- A new land needs a chart (`tools/ui/chart.py`, a line in `assets/data/ui_charts.ron`) and names
+  for its parts (`name_of_part` in `src/ui/hud/map.rs`). A new text may need new letters
+  (`tools/ui/fonts.py`). Tests say what is missing.
 
 ## Files
 
@@ -65,7 +72,8 @@ buttons of their own. A finger that rests shows what a mouse shows by hovering.
 ## Looking at it
 
 The capture program plays without a window and takes pictures (`src/harness/`). `press` finds a
-button by its words, `page` opens a page, `bag` fills the bag, `lang` changes the language:
+button by its words, `over` rests the pointer on one, `page` opens a page, `bag` fills the bag,
+`lang` changes the language, `door title` and `door chapter` stay on the loading page:
 
 ```sh
 cargo run --release --features harness --bin capture -- out --size 1600x900 \

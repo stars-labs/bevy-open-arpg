@@ -148,6 +148,8 @@ struct Lying {
     size: (f32, f32),
     pad: f32,
     cut: (f32, f32, f32, f32),
+    /// Between corners of this size other pieces lie in the picture.
+    hollow: f32,
     spots: HashMap<String, (f32, f32, f32)>,
 }
 
@@ -298,7 +300,9 @@ fn glass_of(name: &str) -> (f32, f32) {
 impl FromWorld for Look {
     fn from_world(world: &mut World) -> Self {
         let server = world.resource::<AssetServer>().clone();
-        let picture = |name: &str| server.load(format!("images/ui/{name}"));
+        // The title has to be there soon; what only the pages show may take its time.
+        let picture = |name: &str| server.load(format!("images/ui/{name}.webp"));
+        let page_picture = |name: &str| server.load(format!("images/pages/{name}.webp"));
         let mut table = FrameTable {
             rect: [Vec4::ZERO; PIECES],
             cut: [Vec4::ZERO; PIECES],
@@ -323,7 +327,7 @@ impl FromWorld for Look {
             let (inset, corner) = glass_of(&name);
             table.rect[index] = Vec4::from(piece.rect);
             table.cut[index] = Vec4::new(inner(left), inner(top), inner(right), inner(bottom));
-            table.more[index] = Vec4::new(inset, corner, texels, 0.0);
+            table.more[index] = Vec4::new(inset, corner, texels, piece.hollow);
             let spots = piece.spots.into_iter().map(|(k, v)| (k, Vec3::from(v)));
             pieces.insert(
                 name,
@@ -335,10 +339,10 @@ impl FromWorld for Look {
                 },
             );
         }
-        let atlas = picture("frames.webp");
-        let skills = picture("skills.webp");
-        let things = picture("things.webp");
-        let signs = picture("signs.webp");
+        let atlas = picture("frames");
+        let skills = picture("skills");
+        let things = page_picture("things");
+        let signs = picture("signs");
         let drawn: Drawn = load_ron("ui_icons.ron");
         let grid = |names: &[String], columns: usize, kind: f32| {
             let rows = names.len().div_ceil(columns).max(1);
@@ -355,7 +359,7 @@ impl FromWorld for Look {
             let load = server.load_builder().with_settings(plain);
             (
                 name.clone(),
-                load.load(format!("images/ui/chart_{name}.webp")),
+                load.load(format!("images/pages/chart_{name}.webp")),
             )
         };
         let drawings: HashMap<String, Handle<Image>> = charts.keys().map(drawing).collect();
@@ -400,17 +404,15 @@ impl FromWorld for Look {
             orbs: orbs.into(),
             gauges: gauges.into(),
             veil,
-            leaf: picture("leaf.webp"),
-            sheet: picture("sheet.webp"),
+            leaf: page_picture("leaf"),
+            sheet: page_picture("sheet"),
             drawings,
             faces: FACES
-                .map(|who| (who, picture(&format!("face_{who}.webp"))))
+                .map(|who| (who, page_picture(&format!("face_{who}"))))
                 .into(),
             heroes: ClassId::ALL.map(|class| {
-                picture(&format!(
-                    "hero_{}.webp",
-                    format!("{class:?}").to_lowercase()
-                ))
+                let class = format!("{class:?}").to_lowercase();
+                picture(&format!("hero_{class}"))
             }),
             raw,
         }
@@ -590,11 +592,6 @@ impl Look {
         self.dots = dots;
     }
 
-    /// Real pixels for one of the design.
-    pub fn dots(&self) -> f32 {
-        self.dots
-    }
-
     /// The portrait of a class.
     pub fn hero(&self, class: ClassId) -> Handle<Image> {
         self.heroes[class as usize].clone()
@@ -739,10 +736,19 @@ pub fn column(gap: f32) -> Node {
     }
 }
 
+/// A dark breath behind words on the world, without edges.
+pub fn haze(dark: f32, soft: f32) -> BoxShadow {
+    let night = Color::srgba(0.006, 0.007, 0.012, dark);
+    BoxShadow::new(night, Val::ZERO, Val::ZERO, Val::ZERO, Val::Px(soft))
+}
+
 /// Fills its parent and puts what it holds into the middle.
 pub fn middle() -> Node {
     Node {
         position_type: PositionType::Absolute,
+        // Without these it would start inside the padding of its parent.
+        left: Val::ZERO,
+        top: Val::ZERO,
         width: Val::Percent(100.0),
         height: Val::Percent(100.0),
         align_items: AlignItems::Center,

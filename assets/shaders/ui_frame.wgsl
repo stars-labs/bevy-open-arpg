@@ -11,6 +11,9 @@ struct Table {
 @group(1) @binding(1) var atlas: texture_2d<f32>;
 @group(1) @binding(2) var atlas_sampler: sampler;
 
+/// Texels from the edge of a border to what is not its own, between its corners.
+const RIM = 100.0;
+
 /// Where in the piece the point p of a border that is `size` long lies, all in texels.
 fn along(p: f32, size: f32, low: f32, high: f32, whole: f32) -> f32 {
     if low + high <= 0.0 {
@@ -65,6 +68,11 @@ fn fragment(in: UiVertexOutput) -> @location(0) vec4<f32> {
     let bronze = textureSampleGrad(atlas, atlas_sampler, (rect.xy + at) / whole, dx, dy);
     var rgb = bronze.rgb * tint * light;
     var a = bronze.a;
+    // Other pieces lie in the middle of a wide border.
+    let e = min(at, rect.zw - at);
+    if more.w > 0.0 && ((e.x >= more.w && e.y >= RIM) || (e.x >= RIM && e.y >= more.w)) {
+        a = 0.0;
+    }
 
     if glass > 0.0 {
         let half_size = size * 0.5 - more.x;
@@ -77,7 +85,9 @@ fn fragment(in: UiVertexOutput) -> @location(0) vec4<f32> {
         let edge = smoothstep(0.0, 46.0, -d);
         let body = mix(vec3(0.0035, 0.0040, 0.0060), vec3(0.0105, 0.0112, 0.0150), high * 0.55 + smoke * 0.45) * mix(0.35, 1.0, edge);
         let grain = (hash(floor(in.position.xy)) - 0.5) * 0.0012;
-        let ga = inside * glass * mix(1.0, 0.94, edge * smoke);
+        // What lies over other words hides them wholly.
+        let thin = glass * mix(1.0, 0.94, edge * smoke);
+        let ga = inside * select(thin, 1.0, glass > 0.999);
         let both = a + ga * (1.0 - a);
         rgb = (rgb * a + (body + grain) * ga * (1.0 - a)) / max(both, 0.0001);
         a = both;

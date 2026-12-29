@@ -19,6 +19,7 @@ SCALE = 2  # pixels of the picture for one of the design
 PAD = 10  # pixels of the design around a piece, for its shadow
 GAP = 8  # pixels between two pieces
 WIDE = 2560  # pixels of the whole picture from side to side
+RIM = 100  # pixels from the edge of the panel to its hollow, between the corners; ui_frame.wgsl knows it too
 
 
 def spread(rgba, steps=24):
@@ -129,16 +130,18 @@ def frames(source, out):
         x, y = sheet.put(w + GAP, h + GAP)
         area = picture[y : y + h, x : x + w]
         area[:] = np.where(p["rgba"][..., 3:] > 0, p["rgba"], area)
-        table[name] = dict(rect=(x, y, w, h), size=p["size"], pad=p["pad"], cut=p["cut"], spots=p["spots"])
+        table[name] = dict(rect=(x, y, w, h), size=p["size"], pad=p["pad"], cut=p["cut"], hollow=0, spots=p["spots"])
         if name == "panel":
-            # The middle of the border, without the spandrels in its corners.
+            # The middle of the border, without the spandrels in its corners, holds other
+            # pieces; ui_frame.wgsl leaves it out.
             q = (p["pad"] + 120) * SCALE
-            sheet.free += [(x + q, y + 100, w - 2 * q, h - 200), (x + 100, y + q, w - 200, h - 2 * q)]
+            sheet.free += [(x + q, y + RIM, w - 2 * q, h - 2 * RIM), (x + RIM, y + q, w - 2 * RIM, h - 2 * q)]
+            table[name]["hollow"] = q
     picture = spread(picture[: (sheet.low + 7) // 8 * 8])
     Image.fromarray((np.clip(picture, 0, 1) * 255 + 0.5).astype(np.uint8)).save(out / "frames.webp", quality=94, alpha_quality=100, method=6, exact=True)
     lines = ["// Where the frames lie in assets/images/ui/frames.webp. Written by tools/ui/pack.py.", "{"]
     for name, t in sorted(table.items()):
-        lines.append(f'    "{name}": (rect: {ron(t["rect"])}, size: {ron(t["size"])}, pad: {ron(t["pad"])}, cut: {ron(t["cut"])}, spots: {ron(t["spots"])}),')
+        lines.append(f'    "{name}": (rect: {ron(t["rect"])}, size: {ron(t["size"])}, pad: {ron(t["pad"])}, cut: {ron(t["cut"])}, hollow: {ron(t["hollow"])}, spots: {ron(t["spots"])}),')
     (out / "ui_frames.ron").write_text("\n".join([*lines, "}", ""]))
     print(f"frames.webp: {picture.shape[1]} x {picture.shape[0]}, {len(table)} pieces, {(out / 'frames.webp').stat().st_size // 1024} KB")
 

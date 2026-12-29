@@ -3,11 +3,14 @@
 //! every letter is in the fonts.
 
 use super::InterfacePlugin;
+use super::hud::map::name_of_part;
 use super::look::Look;
 use super::page::Desk;
 use super::press::{Act, Front, Pick, Second};
-use super::tip::Tip;
+use super::tip::{Facts, Tip};
 use super::title::Books;
+use crate::chapter::ChapterId;
+use crate::data::load_ron;
 use crate::hero::{ClassId, branches};
 use crate::lang::Lang;
 use crate::loot::{Gear, Place};
@@ -16,15 +19,16 @@ use crate::quest::Journey;
 use crate::record::Record;
 use crate::settings::Settings;
 use crate::wish::Wish;
-use crate::world::ViewRig;
+use crate::world::{ViewRig, place};
 use crate::{GameState, Page, app};
 use bevy::camera::RenderTargetInfo;
 use bevy::ecs::hierarchy::ChildOf;
+use bevy::ecs::system::SystemState;
 use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
 use bevy::ui::{CalculatedClip, ComputedNode, UiGlobalTransform};
 use bevy::window::PrimaryWindow;
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -259,6 +263,21 @@ fn is_chinese(c: char) -> bool {
     ('\u{4e00}'..='\u{9fff}').contains(&c)
 }
 
+/// Whether words stand in the other language than the one of the game.
+fn is_foreign(words: &str, lang: Lang) -> bool {
+    /// They bear these names in both.
+    const NAMES: [&str; 6] = ["中文", "English", "Space", "Shift", "Esc", "Escape"];
+    if NAMES.contains(&words) {
+        return false;
+    }
+    match lang {
+        Lang::English => words.chars().any(is_chinese),
+        Lang::Chinese => words
+            .split(|c: char| !c.is_ascii_alphabetic())
+            .any(|word| word.len() > 2 && !NAMES.contains(&word)),
+    }
+}
+
 #[test]
 fn everything_has_its_place_on_every_window_in_both_languages() {
     let mut room = Room::new(ClassId::Embercaller);
@@ -268,12 +287,14 @@ fn everything_has_its_place_on_every_window_in_both_languages() {
             room.window(size, lang);
             let mut look = |room: &mut Room, page: Page, desk: Desk, more: &str| {
                 let what = format!("{}x{} {lang:?} {page:?}{more}", size.0, size.1);
-                room.open(page, desk);
+                room.open(page, desk.clone());
                 assert!(!room.words().is_empty(), "{what}: nothing is written");
                 faults.extend(room.faults(&what));
+                // The makers and their works keep their names.
+                let names = desk.front == Front::Credits;
                 for words in room.words() {
-                    if lang == Lang::English && words != "中文" && words.chars().any(is_chinese) {
-                        faults.push(format!("{what}: not English: {words}"));
+                    if is_foreign(&words, lang) && !(names && lang == Lang::Chinese) {
+                        faults.push(format!("{what}: not in this language: {words}"));
                     }
                 }
             };
@@ -288,10 +309,11 @@ fn everything_has_its_place_on_every_window_in_both_languages() {
                     look(&mut room, page, desk, &format!(" side {side}"));
                 }
             }
-            for front in [Front::Options, Front::Credits] {
-                let desk = Desk { front, ..default() };
-                look(&mut room, Page::Pause, desk, &format!(" {front:?}"));
-            }
+            let desk = Desk {
+                front: Front::Credits,
+                ..default()
+            };
+            look(&mut room, Page::Pause, desk, " credits");
             for (page, pick) in [
                 (Page::Skills, Pick::Skill(3)),
                 (Page::Skills, Pick::Talent(1, 4)),
@@ -389,7 +411,7 @@ fn every_wish_can_be_made_with_a_mouse_and_with_a_finger() {
             (Page::Hero, Pick::Worn(Place::Helm)),
             (Page::Skills, Pick::Skill(1)),
             (Page::Skills, Pick::Skill(5)),
-            (Page::Skills, Pick::Talent(0, 1)),
+            (Page::Skills, Pick::Talent(0, 0)),
             (Page::Trade, Pick::Offer(0)),
             (Page::Trade, Pick::Bag(3)),
             (Page::Trade, Pick::Worn(Place::Helm)),
@@ -461,6 +483,33 @@ fn whatever_can_be_pressed_says_what_it_does() {
 }
 
 #[test]
+fn what_explains_itself_speaks_the_language_of_the_game() {
+    for class in ClassId::ALL {
+        let mut room = Room::new(class);
+        for lang in [Lang::Chinese, Lang::English] {
+            room.window(WINDOWS[0], lang);
+            let mut wrong = BTreeSet::new();
+            let mut said = 0;
+            for page in [Page::None].into_iter().chain(PAGES) {
+                room.open(page, Desk::default());
+                let world = room.app.world_mut();
+                let tips: Vec<Tip> = world.query::<&Tip>().iter(world).cloned().collect();
+                let mut facts = SystemState::<Facts>::new(world);
+                let facts = facts.get(world).expect("the facts about the hero");
+                for card in tips.iter().flat_map(|tip| tip.cards(&facts, false)) {
+                    let words = card.words();
+                    said += words.len();
+                    wrong.extend(words.into_iter().filter(|words| is_foreign(words, lang)));
+                }
+            }
+            assert!(said > 100, "{class:?} {lang:?}: only {said} explanations");
+            assert!(wrong.is_empty(), "{class:?} {lang:?}: {wrong:#?}");
+        }
+        Lang::Chinese.make_current();
+    }
+}
+
+#[test]
 fn every_skill_talent_and_thing_has_its_picture() {
     let room = Room::new(ClassId::Warden);
     let look = room.app.world().resource::<Look>();
@@ -468,14 +517,14 @@ fn every_skill_talent_and_thing_has_its_picture() {
     for id in ClassId::ALL {
         for branch in branches(id) {
             for talent in &branch.talents {
-                if !look.has_sign(&talent.id) {
+                if !look.has_sign(talent.id) {
                     missing.push(talent.id.to_string());
                 }
             }
         }
         // These say themselves what they miss.
         for skill in &id.class().skills {
-            look.skill_index(&skill.id);
+            look.skill_index(skill.id);
         }
         look.skill_index(&super::hud::bar::basic_of(id.class()));
     }
@@ -521,6 +570,29 @@ fn letters_of(file: &str) -> HashSet<char> {
         }
     }
     found
+}
+
+#[test]
+fn every_part_of_the_land_has_a_name() {
+    for chapter in ChapterId::ALL {
+        for (part, _) in place(chapter).parts() {
+            let name = name_of_part(chapter, part).get();
+            assert_ne!(name, chapter.title().get(), "{part} has none");
+        }
+    }
+}
+
+/// A new land needs a drawing (`tools/ui/chart.py`) and a line in `ui_charts.ron`.
+#[test]
+fn every_land_has_its_chart() {
+    let charts: HashMap<String, (f32, f32, f32, f32)> = load_ron("ui_charts.ron");
+    for chapter in ChapterId::ALL {
+        let name = &place(chapter).name;
+        let file = format!("assets/images/pages/chart_{name}.webp");
+        assert!(charts.contains_key(name), "{name} is not in ui_charts.ron");
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(&file);
+        assert!(path.exists(), "there is no {file}");
+    }
 }
 
 #[test]

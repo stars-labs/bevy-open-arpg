@@ -5,10 +5,10 @@ use crate::lang::L;
 use crate::loot::{Find, Looted};
 use crate::quest::{Speech, Voice, speaker};
 use crate::ui::hud::{Hud, Shown};
-use crate::ui::look::{BONE, COLD, Form, GOLD, Ink, Look, column, middle, row, spot};
+use crate::ui::look::{BONE, COLD, Form, GOLD, Ink, Look, column, haze, middle, row, spot};
 use crate::ui::motion::{Comes, Goes};
 use crate::ui::press::Act;
-use crate::ui::tip::{Tip, colour_of, number, shows, thing};
+use crate::ui::tip::{Tip, colour_of, number, picture, shows};
 use bevy::prelude::*;
 
 pub fn plugin(app: &mut App) {
@@ -136,19 +136,6 @@ fn speak(
     commands.entity(*hud).add_child(place);
 }
 
-/// A dark veil that loses itself at both ends.
-fn veil(dark: f32) -> BackgroundGradient {
-    let at = |alpha: f32, percent: f32| {
-        ColorStop::percent(Color::srgba(0.01, 0.012, 0.02, alpha), percent)
-    };
-    BackgroundGradient::from(LinearGradient::to_right(vec![
-        at(0.0, 0.0),
-        at(dark, 24.0),
-        at(dark, 70.0),
-        at(0.0, 100.0),
-    ]))
-}
-
 fn subtitles(commands: &mut Commands, look: &Look, form: &Form, who: &str, words: &str) -> Entity {
     let (wide, up, face, size) = if form.touch {
         ((form.size.x - 420.0).max(340.0), 12.0, 58.0, 14.0)
@@ -165,7 +152,7 @@ fn subtitles(commands: &mut Commands, look: &Look, form: &Form, who: &str, words
             padding: UiRect::axes(Val::Px(face * 0.3), Val::Px(face * 0.09)),
             ..row(face * 0.18)
         },
-        veil(0.72),
+        haze(0.74, face * 0.2),
         Comes::from(0.0, 10.0),
     ));
     place.with_children(|p| {
@@ -244,7 +231,8 @@ fn parchment(commands: &mut Commands, look: &Look, form: &Form, name: &str, word
         Comes::from(-26.0, 0.0).within(0.22),
     ));
     place.with_children(|p| {
-        p.spawn((middle(), ImageNode::new(look.leaf.clone())));
+        let paper = ImageNode::new(look.leaf.clone()).with_mode(NodeImageMode::Stretch);
+        p.spawn((middle(), paper));
         p.spawn(look.write(Ink::title(size * 1.25).of(INK).centred(), name));
         p.spawn(look.write(Ink::text(size).of(INK), words));
     });
@@ -293,9 +281,11 @@ fn find(
                         ..column(3.0)
                     }
                 } else {
+                    // Over the signs of the pages, away from the fight.
                     Node {
-                        left: Val::Px(form.size.x / 2.0 + 268.0),
-                        bottom: Val::Px(262.0),
+                        right: Val::Px(24.0),
+                        bottom: Val::Px(96.0),
+                        align_items: AlignItems::FlexEnd,
                         ..column(5.0)
                     }
                 };
@@ -351,7 +341,10 @@ fn find(
                         height: Val::Px(side),
                         ..default()
                     })
-                    .with_children(|p| thing(p, &look, &shows(item), side, 0.0));
+                    .with_children(|p| {
+                        p.spawn(look.frame("slot"));
+                        p.spawn(picture(&look, &shows(item), side, 0.0));
+                    });
                     let ink = Ink::strong(size)
                         .of(colour_of(item.rarity))
                         .lit()
@@ -363,7 +356,8 @@ fn find(
             // Life is seen in its orb.
             Find::Life => continue,
         };
-        line.insert((Lasts(3.4), Comes::from(-16.0, 0.0)));
+        let side = if form.touch { -16.0 } else { 16.0 };
+        line.insert((Lasts(3.4), Comes::from(side, 0.0)));
         let line = line.id();
         commands.entity(list).add_child(line);
     }

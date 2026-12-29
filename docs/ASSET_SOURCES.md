@@ -12,7 +12,8 @@ Generated files are never edited by hand: change the program and run it again.
 | `shaders/` | by hand | own |
 | `data/` | by hand | own |
 | `fonts/` | `tools/ui/fonts.py` | Cinzel, Crimson Pro and Noto Serif SC, SIL Open Font License (texts beside the files), cut to the characters the game writes and put together |
-| `images/ui/` | `tools/ui/` | `frames`, `things`: own forms, modelled and lit in Blender (`forge.py`, `studio.py`, `frames.py`, `things.py`, `pack.py`), the things from the pieces of `models/`; `chart_*`: drawn from the plans in `maps/` (`chart.py`); `skills`, `signs`, `face_*`, `hero_*`, `leaf`, `sheet`, `title`, `dawn`: own pictures made with FLUX.2 klein (Apache-2.0) and other generative models for this game (`paint.py`, `icons.py`, `pictures.py`) |
+| `images/ui/` | `tools/ui/` | `frames`: own forms, modelled and lit in Blender (`forge.py`, `studio.py`, `frames.py`, `pack.py`); `skills`, `signs`, `hero_*`, `title`: own pictures made with FLUX.2 klein (Apache-2.0) and other generative models for this game (`paint.py`, `icons.py`, `pictures.py`) |
+| `images/pages/` | `tools/ui/` | what only the play and its pages show, so that the title is there soon. `things`: rendered from the pieces of `models/` (`things.py`, `icons.py`); `chart_*`: drawn from the plans in `maps/` (`chart.py`); `face_*`, `leaf`, `sheet`, `dawn`: made like the pictures above |
 | `audio/` | `tools/audio/build.py` (writes `data/sounds.ron` too) | recordings, cut and layered here, and own synthesis; own music, played with recorded single notes. CC0: VSCO 2 CE and VCSL by Versilian Studios, instruments by Karoryfer and D. Smolken, single clips from FSD50K and Wikimedia Commons; public domain: National Park Service; the choir: VocalSet by Wilkins, Seetharaman, Wahl and Pardo, CC BY 4.0, changed. Every file with its author, licence and address: `tools/audio/sources.tsv` |
 
 ## Poly Haven surfaces (CC0, polyhaven.com)

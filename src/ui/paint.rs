@@ -14,6 +14,7 @@ use bevy::text::TextLayoutInfo;
 use bevy::ui::{
     CalculatedClip, ComputedNode, ComputedStackIndex, ComputedUiTargetCamera, UiGlobalTransform,
 };
+use bevy::ui_render::box_shadow::ExtractedBoxShadows;
 use bevy::ui_render::{
     ExtractedGlyph, ExtractedUiItem, ExtractedUiMaterialNodes, ExtractedUiNode, ExtractedUiNodes,
     RenderUiSystems, UiCameraMap, UiMaterialPlugin, stack_z_offsets,
@@ -34,6 +35,7 @@ pub fn plugin(app: &mut App) {
             ExtractSchedule,
             (
                 halo.in_set(RenderUiSystems::ExtractTextShadows),
+                fade_shadows.after(RenderUiSystems::ExtractBoxShadows),
                 (gild, fade)
                     .chain()
                     .after(RenderUiSystems::ExtractText)
@@ -289,6 +291,16 @@ fn fade(mut nodes: ResMut<ExtractedUiNodes>, fading: Extract<Fading>) {
                 }
             }
         }
+    }
+}
+
+/// The dark behind words goes with them.
+fn fade_shadows(mut shadows: ResMut<ExtractedBoxShadows>, fading: Extract<Fading>) {
+    if fading.none() {
+        return;
+    }
+    for shadow in &mut shadows.box_shadows {
+        shadow.color.alpha *= fading.of(shadow.main_entity.id());
     }
 }
 

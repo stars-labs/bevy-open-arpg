@@ -8,7 +8,7 @@ use crate::hero::{
 };
 use crate::input::key;
 use crate::ui::hud::{self, say::Whisper};
-use crate::ui::look::{BONE, COLD, Fill, Form, GOLD, Ink, Look, around, row, spot};
+use crate::ui::look::{BONE, COLD, FAINT, Fill, Form, GOLD, Ink, Look, around, row, spot};
 use crate::ui::motion::{Comes, Shakes};
 use crate::ui::paint::Feed;
 use crate::ui::press::{Act, Glows, key_name};
@@ -111,6 +111,10 @@ impl Tide {
         ])
     }
 }
+
+/// The lock on a slot whose first skill has not been learned.
+#[derive(Component)]
+struct Closed;
 
 /// A place for a skill; `None` is the first strike.
 #[derive(Component, Default)]
@@ -337,6 +341,11 @@ pub fn socket(
                 look.write(Ink::strong(letters).of(BONE).lit().one_line(), ""),
                 Seconds,
             ));
+            s.spawn((
+                look.sign("lock", half * 0.7, FAINT),
+                Visibility::Hidden,
+                Closed,
+            ));
         });
 }
 
@@ -415,6 +424,7 @@ fn sockets(
     mut sockets: Query<(&mut Socket, &Children)>,
     mut icons: Query<&mut Feed, With<Glows>>,
     mut words: Query<(&mut Text, &mut TextColor), With<Seconds>>,
+    mut locks: Query<&mut Visibility, With<Closed>>,
 ) {
     let Ok((arsenal, sheet)) = hero.single() else {
         return;
@@ -457,6 +467,13 @@ fn sockets(
                 let index = look.skill_index(&id);
                 let now = Feed([1.0, index, wait, 1.0, cold, socket.flash, over, dim]);
                 feed.set_if_neq(now);
+            }
+            if let Ok(mut shown) = locks.get_mut(*child) {
+                shown.set_if_neq(if dim > 0.0 {
+                    Visibility::Inherited
+                } else {
+                    Visibility::Hidden
+                });
             }
             if let Ok((mut text, mut colour)) = words.get_mut(*child) {
                 let say = seconds(left);
@@ -540,7 +557,7 @@ fn learning(
     };
     for (mut tide, mut feed) in &mut line {
         tide.follow(share, time.delta_secs());
-        *feed = tide.bar(0.0, 1.0, 10.0, 0.6);
+        *feed = tide.bar(0.0, 0.0, 10.0, 0.6);
     }
     for mut text in &mut number {
         let say = growth.level.to_string();
@@ -602,10 +619,10 @@ pub fn stat_sign(stat: Stat) -> &'static str {
 fn marks(
     mut commands: Commands,
     look: Res<Look>,
-    hero: Query<(Self_, &crate::actor::Act), With<Hero>>,
+    hero: Query<Self_, With<Hero>>,
     mut rows: Query<(Entity, &mut Signs)>,
 ) {
-    let Ok(((_, vitals, _, _, boons, memory, _), act)) = hero.single() else {
+    let Ok((_, vitals, _, _, boons, memory, _)) = hero.single() else {
         return;
     };
     for (row_, mut signs) in &mut rows {
@@ -617,7 +634,6 @@ fn marks(
                 (vitals.bleeding(), "blood", Harm::Bleeding),
                 (vitals.chill > 0.0, "icicle", Harm::Chilled),
                 (vitals.expose > 0.0, "cracked", Harm::Exposed),
-                (act.dazed > 0.0, "dazed", Harm::Dazed),
             ] {
                 if on {
                     now.push((sign, Tip::Harm(harm)));

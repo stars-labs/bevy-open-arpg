@@ -2,7 +2,9 @@
 //! choice of a hero.
 
 use super::hud::bar::centred;
-use super::look::{BONE, DIM, EMBER, FAINT, Fill, Form, GOLD, Ink, Look, column, row, spot};
+use super::look::{
+    BONE, DIM, EMBER, FAINT, Fill, Form, GOLD, Ink, Look, around, column, row, spot,
+};
 use super::motion::{Comes, Goes, smooth};
 use super::page::Open;
 use super::paint::{Fade, Feed, Scene};
@@ -15,7 +17,7 @@ use crate::hero::ClassId;
 use crate::lang::{L, Lang};
 use crate::quest::tale;
 use crate::record::Record;
-use crate::ui::tip::level_words;
+use crate::ui::tip::{level_words, passive_sign};
 use crate::wish::Wish;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
@@ -86,14 +88,14 @@ pub struct Paintings {
 
 impl Painting {
     /// `about`: width over height, what must stay in the picture, sparks, fog.
-    fn open(world: &mut World, name: &str, about: Vec4) -> Self {
+    fn open(world: &mut World, path: &str, about: Vec4) -> Self {
         let server = world.resource::<AssetServer>().clone();
-        let painting = server.load(format!("images/ui/{name}.webp"));
+        let painting = server.load(format!("{path}.webp"));
         let plain = |settings: &mut bevy::image::ImageLoaderSettings| settings.is_srgb = false;
         let depth = server
             .load_builder()
             .with_settings(plain)
-            .load(format!("images/ui/{name}_depth.webp"));
+            .load(format!("{path}_depth.webp"));
         let parts = [painting.clone(), depth.clone()];
         let scene = world.resource_mut::<Assets<Scene>>().add(Scene {
             about,
@@ -107,8 +109,16 @@ impl Painting {
 impl FromWorld for Paintings {
     fn from_world(world: &mut World) -> Self {
         Self {
-            gate: Painting::open(world, "title", Vec4::new(1672.0 / 941.0, 0.755, 1.0, 1.0)),
-            dawn: Painting::open(world, "dawn", Vec4::new(1344.0 / 768.0, 0.62, 0.35, 0.8)),
+            gate: Painting::open(
+                world,
+                "images/ui/title",
+                Vec4::new(1672.0 / 941.0, 0.755, 1.0, 1.0),
+            ),
+            dawn: Painting::open(
+                world,
+                "images/pages/dawn",
+                Vec4::new(1344.0 / 768.0, 0.62, 0.35, 0.8),
+            ),
         }
     }
 }
@@ -160,7 +170,7 @@ fn hang(
 
 /// Behind the last words of the story.
 pub fn dawn(parent: &mut ChildSpawnerCommands, paintings: &Paintings) {
-    parent.spawn(wall(&paintings.dawn, Some(0.40)));
+    parent.spawn(wall(&paintings.dawn, Some(0.16)));
 }
 
 fn clear_away<T: Component>(mut commands: Commands, old: Query<Entity, (With<T>, Without<Goes>)>) {
@@ -218,7 +228,7 @@ fn live(
             glide(scenery.sway.y, goal.y, 2.2),
         );
         // Words stand at the left on wide windows, below on tall ones.
-        let words = menu && scenery.dusk.is_none() && !form.tall();
+        let words = (menu || scenery.dusk.is_some()) && !form.tall();
         scenery.veil = glide(scenery.veil, words as u8 as f32, 2.6);
         let dusk = scenery.dusk.unwrap_or(if menu { 0.0 } else { 0.46 });
         scenery.night = glide(scenery.night, dusk, 2.0);
@@ -584,12 +594,18 @@ fn classes(root: &mut ChildSpawnerCommands, open: &Open) {
     } else if touch {
         Rect::new(left + all + 18.0, 54.0, size.x - 14.0, size.y - 66.0)
     } else {
-        let from = top + card.y + 22.0;
-        Rect::new(
-            size.x / 2.0 - all / 2.0,
-            from,
-            size.x / 2.0 + all / 2.0,
-            size.y - 104.0,
+        let from = top + card.y + 20.0;
+        let sheet = Rect::new(left, from, left + all, (from + 196.0).min(size.y - 96.0));
+        root.spawn(spot(
+            sheet.min.x,
+            sheet.min.y,
+            sheet.width(),
+            sheet.height(),
+        ))
+        .with_child(kit.glass("card", 0.86));
+        Rect::from_corners(
+            sheet.min + Vec2::new(36.0, 28.0),
+            sheet.max - Vec2::new(36.0, 20.0),
         )
     };
     let words = |c: &mut ChildSpawnerCommands| {
@@ -598,26 +614,43 @@ fn classes(root: &mut ChildSpawnerCommands, open: &Open) {
             .iter()
             .min_by_key(|skill| skill.level)
             .expect("every class has skills");
-        let part = |c: &mut ChildSpawnerCommands, sign: &str, name: &str, text: &str| {
+        let part = |c: &mut ChildSpawnerCommands, skill: Option<&str>, name: &str, text: &str| {
             c.spawn(Node {
                 align_items: AlignItems::FlexStart,
                 flex_basis: Val::Px(0.0),
                 flex_grow: 1.0,
-                ..row(kit.of(12.0, 8.0))
+                ..row(kit.of(16.0, 9.0))
             })
             .with_children(|r| {
-                r.spawn(kit.sign(sign, kit.of(28.0, 20.0), GOLD));
+                let wide = kit.of(62.0, 38.0);
+                if let Some(id) = skill {
+                    kit.medallion(r, id, wide, 0.0, true);
+                } else {
+                    r.spawn(Node {
+                        width: Val::Px(wide),
+                        height: Val::Px(wide),
+                        flex_shrink: 0.0,
+                        ..default()
+                    })
+                    .with_child((
+                        around(Vec2::splat(wide / 2.0), wide * 0.36),
+                        kit.sign_image(passive_sign(picked), GOLD),
+                    ));
+                }
                 r.spawn(Node {
                     flex_shrink: 1.0,
                     ..column(1.0)
                 })
                 .with_children(|w| {
-                    w.spawn(kit.write(kit.strong(18.0).of(GOLD).lit(), name));
-                    w.spawn(kit.write(kit.text(16.0).of(BONE).lit(), text));
+                    w.spawn(kit.write(kit.strong(20.0).of(GOLD).lit(), name));
+                    w.spawn(kit.write(kit.text(kit.of(18.0, 16.0)).of(BONE).lit(), text));
                 });
             });
         };
-        c.spawn(kit.write(kit.text(18.0).of(BONE).lit(), class.story.get()));
+        c.spawn(kit.write(
+            kit.text(kit.of(20.0, 18.0)).of(BONE).lit(),
+            class.story.get(),
+        ));
         let both = if touch {
             column(7.0)
         } else {
@@ -627,13 +660,9 @@ fn classes(root: &mut ChildSpawnerCommands, open: &Open) {
             }
         };
         c.spawn(both).with_children(|r| {
-            part(r, "hourglass", first.name.get(), first.text.get());
-            part(
-                r,
-                "diamond",
-                class.passive.name.get(),
-                class.passive.text.get(),
-            );
+            part(r, Some(first.id), first.name.get(), first.text.get());
+            let own = &class.passive;
+            part(r, None, own.name.get(), own.text.get());
         });
     };
     let (mut list, scrolls) = super::press::list();
@@ -710,7 +739,7 @@ fn portrait(
             .with_children(|p| {
                 let high = (inner.x * 1.5).max(inner.y);
                 let wide = high / 1.5;
-                let light = if lit { 1.0 } else { 0.50 };
+                let light = if lit { 1.0 } else { 0.75 };
                 p.spawn((
                     spot((inner.x - wide) / 2.0, 0.0, wide, high),
                     ImageNode {
@@ -744,15 +773,22 @@ fn portrait(
             ));
             c.spawn(Node {
                 position_type: PositionType::Absolute,
-                left: Val::Px(6.0),
-                right: Val::Px(6.0),
+                left: Val::Px(kit.of(18.0, 6.0)),
+                right: Val::Px(kit.of(18.0, 6.0)),
                 bottom: Val::Px(kit.of(20.0, 11.0)),
                 align_items: AlignItems::Center,
                 ..column(kit.of(3.0, 1.0))
             })
             .with_children(|words| {
                 let name = Ink::strong(kit.of(25.0, 16.0)).of(if lit { BONE } else { DIM });
-                words.spawn(kit.write(name.lit().centred().one_line(), class.name.get()));
+                // A long name takes two lines on the narrow cards of a phone.
+                let name = name.lit().centred();
+                let name = if kit.form.touch {
+                    name
+                } else {
+                    name.one_line()
+                };
+                words.spawn(kit.write(name, class.name.get()));
                 words.spawn(
                     kit.write(
                         kit.text(15.0)

@@ -39,7 +39,7 @@ fn sparks(p: vec2<f32>, size: f32, speed: f32, seed: f32) -> f32 {
     let at = vec2(hash(cell + seed + 1.3), hash(cell + seed + 7.1)) * 0.7 + 0.15;
     let away = fract(q) - at;
     let twinkle = 0.35 + 0.65 * pow(0.5 + 0.5 * sin(t * (1.5 + luck * 4.0) + luck * 60.0), 2.0);
-    return step(0.80, luck) * exp(-dot(away, away) * 1100.0 * size * 6.0) * twinkle;
+    return step(0.90, luck) * exp(-dot(away, away) * 1100.0 * size * 10.0) * twinkle;
 }
 
 @fragment

@@ -352,7 +352,7 @@ pub fn block(
     gap: f32,
     inside: impl FnOnce(&mut ChildSpawnerCommands, Vec2),
 ) {
-    let edge = kit.of(Vec2::new(44.0, 38.0), Vec2::new(16.0, 13.0));
+    let edge = kit.of(Vec2::new(58.0, 50.0), Vec2::new(18.0, 15.0));
     let room = at.size() - 2.0 * edge;
     parent
         .spawn((spot(at.min.x, at.min.y, at.width(), at.height()), Stops))

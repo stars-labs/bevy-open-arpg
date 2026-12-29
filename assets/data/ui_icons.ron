@@ -1,4 +1,4 @@
-// The names of the icons in assets/images/ui, in order. Written by tools/ui/icons.py.
+// The names of the icons in assets/images, in order. Written by tools/ui/icons.py.
 (
     skills: [
         "warden_basic", "rupture", "dash", "nova", "sunder", "leap", "roar", "verdict",

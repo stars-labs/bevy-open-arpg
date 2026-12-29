@@ -125,17 +125,74 @@ impl Kit<'_> {
 
     /// Gilded words over a page or a part of it, with a fine line under them.
     pub fn heading(&self, parent: &mut ChildSpawnerCommands, words: impl Into<String>) {
+        self.heading_with(parent, words, |_| {});
+    }
+
+    /// The same with something at the other end of the line.
+    pub fn heading_with(
+        &self,
+        parent: &mut ChildSpawnerCommands,
+        words: impl Into<String>,
+        more: impl FnOnce(&mut ChildSpawnerCommands),
+    ) {
         parent
             .spawn(Node {
                 flex_shrink: 0.0,
+                // The corners of the border reach in here.
+                padding: UiRect::horizontal(Val::Px(self.of(18.0, 2.0))),
                 ..column(self.of(4.0, 2.0))
             })
             .with_children(|h| {
-                h.spawn((
-                    self.write(self.title(24.0).of(GOLD).one_line(), words),
-                    gilded(),
-                ));
+                h.spawn(Node {
+                    justify_content: JustifyContent::SpaceBetween,
+                    ..row(10.0)
+                })
+                .with_children(|line| {
+                    line.spawn((
+                        self.write(self.title(24.0).of(GOLD).one_line(), words),
+                        gilded(),
+                    ));
+                    more(line);
+                });
                 self.rule(h);
+            });
+    }
+
+    /// The picture of a skill in its ring.
+    pub fn medallion(
+        &self,
+        parent: &mut ChildSpawnerCommands,
+        id: &str,
+        size: f32,
+        dim: f32,
+        lit: bool,
+    ) {
+        parent
+            .spawn(Node {
+                width: Val::Px(size),
+                height: Val::Px(size),
+                flex_shrink: 0.0,
+                ..default()
+            })
+            .with_children(|m| {
+                let ring = self.known("round_m");
+                let k = size / ring.size.x;
+                let half = ring.spot("glass").z * k + 1.0;
+                m.spawn((
+                    Node {
+                        border_radius: BorderRadius::MAX,
+                        ..around(Vec2::splat(size / 2.0), half)
+                    },
+                    MaterialNode(self.skills.clone()),
+                    Feed([1.0, self.skill_index(id), 0.0, 1.0, 0.0, 0.0, 0.0, dim]),
+                ));
+                let (node, material, mut feed) = self.scaled("round_m", Vec2::splat(size / 2.0), k);
+                if lit {
+                    [feed.0[4], feed.0[5], feed.0[6]] = [1.9, 1.35, 0.85];
+                } else if dim > 0.0 {
+                    feed.0[3] = 0.6;
+                }
+                m.spawn((node, material, feed));
             });
     }
 
@@ -185,6 +242,8 @@ impl Kit<'_> {
                     width: Val::Px(wide),
                     height: Val::Px(high),
                     flex_shrink: 0.0,
+                    // The knob reaches out at both ends.
+                    margin: UiRect::horizontal(Val::Px(12.0)),
                     ..default()
                 },
                 Act::Set(choice),
@@ -192,6 +251,7 @@ impl Kit<'_> {
             .with_children(|s| {
                 s.spawn(spot(0.0, high / 2.0 - 13.0, wide, 26.0))
                     .with_children(|groove| {
+                        groove.spawn(self.frame("track"));
                         groove
                             .spawn(Node {
                                 overflow: Overflow::clip(),
@@ -207,7 +267,6 @@ impl Kit<'_> {
                                 Feed([1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0]),
                                 Slides(choice, 0.0),
                             ));
-                        groove.spawn(self.frame("track"));
                     });
                 s.spawn((
                     Node {
@@ -322,13 +381,11 @@ impl Kit<'_> {
             },
             more,
         ));
-        place.with_children(|p| match shows {
-            Some(shows) => {
+        place.with_children(|p| {
+            let frame = if size > 80.0 { "place" } else { "slot" };
+            p.spawn((self.frame(frame), LIGHT));
+            if let Some(shows) = shows {
                 p.spawn(picture(self.look, shows, size, dim));
-                p.spawn((self.frame("slot"), LIGHT));
-            }
-            None => {
-                p.spawn((self.glass("slot", 0.42), LIGHT));
             }
         });
         place
@@ -353,7 +410,7 @@ impl Kit<'_> {
                 Stops,
             ))
             .with_children(|sheet| {
-                sheet.spawn(kit.glass("card", 0.97));
+                sheet.spawn(kit.glass("card", 1.0));
                 sheet.spawn(kit.write(kit.text(19.0).centred(), words));
                 sheet.spawn(row(kit.of(18.0, 12.0))).with_children(|r| {
                     let wide = kit.of(180.0, 128.0);

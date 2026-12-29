@@ -8,7 +8,7 @@ use crate::hero::Hero;
 use crate::lang::{L, Lang};
 use crate::loot::Rarity;
 use crate::quest::tale;
-use crate::ui::look::{BONE, DIM, GOLD, Look, column, row};
+use crate::ui::look::{BONE, DIM, GOLD, Ink, Look, column, row, spot};
 use crate::ui::motion::Comes;
 use crate::ui::paint::Gilt;
 use crate::ui::parts::{Kit, gilded};
@@ -53,8 +53,15 @@ fn watch(
 /// A great word in the middle of the night.
 fn great(parent: &mut ChildSpawnerCommands, kit: &Kit, words: &str, gilt: Gilt) {
     let look: &Look = kit.look;
+    // Narrow windows make it smaller: this wide is a letter for its height.
+    let letter = match Lang::current() {
+        Lang::Chinese => 1.05,
+        Lang::English => 0.64,
+    };
+    let fits = (kit.form.size.x - 40.0) / (words.chars().count() as f32 * letter);
+    let ink = Ink::title(kit.small(68.0).min(fits));
     parent.spawn((
-        look.write(kit.title(68.0).lit().centred().one_line(), words),
+        look.write(ink.lit().centred().one_line(), words),
         gilt,
         Comes::softly().within(0.5).grown(1.06),
     ));
@@ -69,6 +76,7 @@ fn great(parent: &mut ChildSpawnerCommands, kit: &Kit, words: &str, gilt: Gilt) 
         .with_child(kit.scaled("flourish", piece / 2.0, kit.of(0.8, 0.5)));
 }
 
+/// Everything in the middle of the window.
 fn whole(gap: f32) -> Node {
     Node {
         width: Val::Percent(100.0),
@@ -87,46 +95,44 @@ pub fn fallen(root: &mut ChildSpawnerCommands, open: &Open) {
         middle: Color::srgb(0.78, 0.14, 0.09).to_linear(),
         bottom: Color::srgb(0.34, 0.03, 0.03).to_linear(),
     };
-    root.spawn(whole(kit.of(20.0, 9.0))).with_children(|c| {
-        great(c, &kit, L("你倒下了", "You Have Fallen").get(), blood);
-        if let Some(by) = &open.last.0 {
-            let words = match Lang::current() {
-                Lang::Chinese => format!("{by}夺走了你最后一口气"),
-                Lang::English => format!("{by} took your last breath"),
-            };
-            c.spawn(kit.write(kit.text(21.0).of(BONE).lit().centred(), words));
-        }
-        c.spawn(
-            kit.write(
-                kit.text(17.0).of(DIM).lit().centred(),
-                L(
-                    "灰烬记得每一个名字。火还没有熄灭。",
-                    "The ash remembers every name. The fire has not gone out.",
-                )
-                .get(),
-            ),
-        );
+    // The words stand over the one who lies there, the ways out below.
+    let page = Node {
+        justify_content: JustifyContent::SpaceBetween,
+        padding: UiRect::axes(Val::Px(12.0), Val::Px(kit.of(kit.form.size.y * 0.16, 26.0))),
+        ..whole(0.0)
+    };
+    root.spawn(page).with_children(|c| {
         c.spawn(Node {
-            margin: UiRect::top(Val::Px(kit.of(30.0, 10.0))),
+            align_items: AlignItems::Center,
+            ..column(kit.of(20.0, 9.0))
+        })
+        .with_children(|words| {
+            great(words, &kit, L("你倒下了", "You Have Fallen").get(), blood);
+            if let Some(by) = &open.last.0 {
+                let by = match Lang::current() {
+                    Lang::Chinese => format!("{by}夺走了你最后一口气"),
+                    Lang::English => format!("{by} took your last breath"),
+                };
+                words.spawn(kit.write(kit.text(21.0).of(BONE).lit().centred(), by));
+            }
+            let hope = L(
+                "灰烬记得每一个名字。火还没有熄灭。",
+                "The ash remembers every name. The fire has not gone out.",
+            );
+            words.spawn(kit.write(kit.text(17.0).of(DIM).lit().centred(), hope.get()));
+        });
+        c.spawn(Node {
             align_items: AlignItems::Center,
             ..column(kit.of(14.0, 9.0))
         })
-        .with_children(|b| {
-            let wide = kit.of(320.0, 250.0);
-            kit.button(
-                b,
-                L("从余烬中站起", "Rise from the Embers").get(),
-                Act::Wish(Wish::Rise),
-                wide,
-                true,
-            );
-            kit.button(
-                b,
-                L("回到标题", "Back to the Title").get(),
-                Act::Wish(Wish::Leave),
-                wide,
-                true,
-            );
+        .with_children(|ways| {
+            for (words, wish) in [
+                (L("从余烬中站起", "Rise from the Embers"), Wish::Rise),
+                (L("回到标题", "Back to the Title"), Wish::Leave),
+            ] {
+                let wide = kit.of(320.0, 250.0);
+                kit.button(ways, words.get(), Act::Wish(wish), wide, true);
+            }
         });
     });
 }
@@ -139,10 +145,32 @@ pub fn told(root: &mut ChildSpawnerCommands, open: &Open) {
     };
     let tale = tale(open.chapter.0);
     crate::ui::title::dawn(root, &open.paintings);
-    root.spawn(whole(kit.of(18.0, 7.0))).with_children(|c| {
+    // Beside the open door, as on the title.
+    let upright = kit.form.tall();
+    let page = if upright {
+        whole(7.0)
+    } else {
+        Node {
+            justify_content: JustifyContent::Center,
+            align_items: AlignItems::FlexStart,
+            ..spot(
+                kit.of(116.0, 34.0),
+                0.0,
+                kit.of(690.0, 420.0),
+                kit.form.size.y,
+            )
+        }
+    };
+    let page = Node {
+        flex_direction: FlexDirection::Column,
+        row_gap: Val::Px(kit.of(18.0, 7.0)),
+        ..page
+    };
+    root.spawn(page).with_children(|c| {
         great(c, &kit, L("灰烬安息", "The Ash Rests").get(), gilded());
+        let ink = kit.text(19.0).of(BONE).lit();
         c.spawn(kit.write(
-            kit.text(19.0).of(BONE).lit().centred(),
+            if upright { ink.centred() } else { ink },
             L(
                 "钟声停了。井边的灯还亮着，有人在等你回去。",
                 "The bells are still. The lamp by the well burns on, and somebody waits for you there.",
@@ -174,22 +202,29 @@ pub fn told(root: &mut ChildSpawnerCommands, open: &Open) {
         ];
         c.spawn(Node {
             flex_wrap: FlexWrap::Wrap,
-            justify_content: JustifyContent::Center,
-            max_width: Val::Px(kit.of(860.0, 520.0)),
+            justify_content: if upright {
+                JustifyContent::Center
+            } else {
+                JustifyContent::FlexStart
+            },
             row_gap: Val::Px(kit.of(20.0, 8.0)),
             margin: UiRect::vertical(Val::Px(kit.of(22.0, 6.0))),
-            ..row(kit.of(26.0, 14.0))
+            ..row(kit.of(20.0, 14.0))
         })
         .with_children(|r| {
             for (name, value) in numbers {
                 r.spawn(Node {
-                    width: Val::Px(kit.of(250.0, 110.0)),
-                    align_items: AlignItems::Center,
+                    width: Val::Px(kit.of(210.0, 112.0)),
+                    align_items: if upright {
+                        AlignItems::Center
+                    } else {
+                        AlignItems::FlexStart
+                    },
                     ..column(2.0)
                 })
                 .with_children(|n| {
                     n.spawn((
-                        kit.write(kit.strong(30.0).lit().one_line().of(GOLD), value),
+                        kit.write(Ink::strong(kit.of(30.0, 20.0)).lit().one_line().of(GOLD), value),
                         gilded(),
                     ));
                     n.spawn(kit.write(kit.text(16.0).of(DIM).lit().one_line(), name.get()));

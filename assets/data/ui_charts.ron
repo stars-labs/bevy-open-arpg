@@ -1,5 +1,6 @@
 // Left upper corner and size of every drawn map, in metres, turned like the camera.
 // Written by tools/ui/chart.py.
 {
+    "bastion": (-150.06, -157.23, 273.17, 282.17),
     "reliquary": (-107.04, -112.93, 191.00, 198.17),
 }

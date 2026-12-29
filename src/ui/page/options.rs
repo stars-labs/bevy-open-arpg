@@ -10,48 +10,45 @@ use crate::ui::press::{Act, Choice, Front};
 use crate::wish::Wish;
 use bevy::prelude::*;
 
+/// The play stands still: everything that can be set, and the ways out.
 pub fn pause(root: &mut ChildSpawnerCommands, open: &Open) {
-    let kit = open.kit();
-    match open.desk.front {
-        Front::Options => settings(root, open),
-        Front::Credits => credits(root, open),
-        Front::Title | Front::Classes => {
-            tabs(root, &kit, Page::Pause);
-            let at = sheet(&kit, 460.0, 480.0);
-            block(root, &kit, at, kit.of(14.0, 8.0), |c, room| {
-                kit.heading(c, L("暂停", "Paused").get());
-                c.spawn(Node {
-                    align_items: AlignItems::Center,
-                    justify_content: JustifyContent::Center,
-                    flex_grow: 1.0,
-                    flex_wrap: if kit.form.touch && !kit.form.tall() {
-                        FlexWrap::Wrap
-                    } else {
-                        FlexWrap::NoWrap
-                    },
-                    column_gap: Val::Px(12.0),
-                    align_content: AlignContent::Center,
-                    ..column(kit.of(14.0, 10.0))
-                })
-                .with_children(|b| {
-                    let wide = kit.of(300.0, 250.0f32).min(room.x);
-                    let home = L(
-                        "回到标题？你的旅程会被记下。",
-                        "Back to the title? Your way so far is written down.",
-                    );
-                    let leave = Act::Ask(Box::new(Act::Wish(Wish::Leave)), home);
-                    for (words, act) in [
-                        (L("继续", "Continue"), Act::Back),
-                        (L("选项", "Options"), Act::Front(Front::Options)),
-                        (L("制作名单", "Credits"), Act::Front(Front::Credits)),
-                        (L("回到标题", "Back to the Title"), leave),
-                    ] {
-                        kit.button(b, words.get(), act, wide, true);
-                    }
-                });
-            });
-        }
+    if open.desk.front == Front::Credits {
+        return credits(root, open);
     }
+    let kit = open.kit();
+    tabs(root, &kit, Page::Pause);
+    let at = sheet(&kit, 760.0, 692.0);
+    block(root, &kit, at, kit.of(10.0, 6.0), |c, room| {
+        kit.heading(c, L("暂停", "Paused").get());
+        c.spawn(list(open, "options", kit.of(8.0, 4.0), None))
+            .with_children(|l| choices(l, &kit, &open.settings, room.x));
+        let upright = kit.form.tall();
+        let (ways, wide) = if upright {
+            (column(8.0), 250.0)
+        } else {
+            (row(kit.of(14.0, 10.0)), kit.of(204.0, 190.0))
+        };
+        c.spawn(Node {
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            flex_shrink: 0.0,
+            ..ways
+        })
+        .with_children(|b| {
+            let home = L(
+                "回到标题？你的旅程会被记下。",
+                "Back to the title? Your way so far is written down.",
+            );
+            let leave = Act::Ask(Box::new(Act::Wish(Wish::Leave)), home);
+            for (words, act) in [
+                (L("继续", "Continue"), Act::Back),
+                (L("制作名单", "Credits"), Act::Front(Front::Credits)),
+                (L("回到标题", "Back to the Title"), leave),
+            ] {
+                kit.button(b, words.get(), act, wide, true);
+            }
+        });
+    });
 }
 
 /// A sheet in the middle of the window.
@@ -87,7 +84,7 @@ fn choices(parent: &mut ChildSpawnerCommands, kit: &Kit, settings: &Settings, wi
         kit.check(r, settings.numbers, act);
     });
     let each = kit
-        .of(118.0, if kit.form.tall() { 72.0 } else { 92.0f32 })
+        .of(130.0, if kit.form.tall() { 72.0 } else { 92.0f32 })
         .min(wide / 4.0);
     line(parent, kit, L("画质", "Quality"), |r| {
         let of = |words, quality| {

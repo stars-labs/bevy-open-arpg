@@ -118,30 +118,7 @@ pub fn draw(root: &mut ChildSpawnerCommands, open: &Open) {
     };
     let both = !form.touch;
     block(root, &kit, sheet_at, kit.of(10.0, 6.0), |c, room| {
-        c.spawn(Node {
-            justify_content: JustifyContent::SpaceBetween,
-            flex_shrink: 0.0,
-            min_height: Val::Px(kit.of(36.0, 44.0)),
-            ..row(10.0)
-        })
-        .with_children(|head| {
-            if both {
-                head.spawn((
-                    kit.write(kit.title(24.0).of(GOLD).one_line(), L("行囊", "Bag").get()),
-                    gilded(),
-                ));
-            } else {
-                let side = open.desk.side;
-                let of = |i| Act::Pick(Pick::Side(i));
-                kit.choice(
-                    head,
-                    &[
-                        (L("行囊", "Bag"), side == 0, of(0)),
-                        (L("属性", "Virtues"), side == 1, of(1)),
-                    ],
-                    92.0,
-                );
-            }
+        let holds = |head: &mut ChildSpawnerCommands| {
             head.spawn(row(kit.of(18.0, 10.0))).with_children(|r| {
                 purse(r, &kit, gear.gold);
                 let full = gear.bag.len() >= ROOM;
@@ -154,9 +131,29 @@ pub fn draw(root: &mut ChildSpawnerCommands, open: &Open) {
                     ),
                 );
             });
-        });
+        };
         if both {
-            kit.rule(c);
+            kit.heading_with(c, L("行囊", "Bag").get(), holds);
+        } else {
+            c.spawn(Node {
+                justify_content: JustifyContent::SpaceBetween,
+                flex_shrink: 0.0,
+                min_height: Val::Px(44.0),
+                ..row(10.0)
+            })
+            .with_children(|head| {
+                let side = open.desk.side;
+                let of = |i| Act::Pick(Pick::Side(i));
+                kit.choice(
+                    head,
+                    &[
+                        (L("行囊", "Bag"), side == 0, of(0)),
+                        (L("属性", "Virtues"), side == 1, of(1)),
+                    ],
+                    92.0,
+                );
+                holds(head);
+            });
         }
         if both || open.desk.side == 0 {
             bag(c, open, &kit, &gear.bag, room, Use::Wear);

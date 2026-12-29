@@ -192,7 +192,7 @@ def main():
     for name, picture in sheets.items():
         picture.save(out / f"{name}.webp", quality=90 if name == "skills" else 92, method=6, exact=True)
         print(f"{name}.webp: {picture.size[0]} x {picture.size[1]}, {len(names[name])} pictures, {(out / f'{name}.webp').stat().st_size // 1024} KB")
-    lines = ["// The names of the icons in assets/images/ui, in order. Written by tools/ui/icons.py.", "("]
+    lines = ["// The names of the icons in assets/images, in order. Written by tools/ui/icons.py.", "("]
     for key, row in names.items():
         lines.append(f"    {key}: [")
         for i in range(0, len(row), COLUMNS[key]):

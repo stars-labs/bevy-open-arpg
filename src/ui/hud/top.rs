@@ -9,7 +9,8 @@ use crate::quest::{Advanced, Journey, RiftNews, Torn, tale};
 use crate::ui::hud::bar::Tide;
 use crate::ui::hud::{Hud, Shown};
 use crate::ui::look::{
-    BLOOD, BONE, COLD, DIM, EMBER, Fill, Form, GOLD, Ink, Look, around, column, middle, row, spot,
+    BLOOD, BONE, COLD, DIM, EMBER, Fill, Form, GOLD, Ink, Look, around, column, haze, middle, row,
+    spot,
 };
 use crate::ui::motion::{Comes, Goes, settle};
 use crate::ui::paint::{Fade, Feed};
@@ -518,30 +519,26 @@ fn herald(
         News::Place(_) | News::Wave(_) => 2.4,
         _ => 3.4,
     };
-    let dark = Color::srgba(0.004, 0.005, 0.010, 0.62);
-    let clear = Color::srgba(0.004, 0.005, 0.010, 0.0);
+    // The name of a chapter stands over the hero who kneels in the middle.
+    let top = match news {
+        _ if form.touch => 72.0,
+        News::Chapter => 64.0,
+        _ => 148.0,
+    };
     let place = commands
         .spawn((
             Name::new("Banner"),
             Node {
                 position_type: PositionType::Absolute,
                 left: Val::Px((form.size.x - 980.0 * k) / 2.0),
-                top: Val::Px(if form.touch { 72.0 } else { 148.0 }),
+                top: Val::Px(top),
                 width: Val::Px(980.0 * k),
                 padding: UiRect::axes(Val::Px(60.0 * k), Val::Px(30.0 * k)),
                 align_items: AlignItems::Center,
+                border_radius: BorderRadius::MAX,
                 ..column(6.0 * k)
             },
-            BackgroundGradient::from(RadialGradient {
-                position: UiPosition::CENTER,
-                shape: RadialGradientShape::Ellipse(Val::Percent(50.0), Val::Percent(50.0)),
-                stops: vec![
-                    ColorStop::percent(dark, 0.0),
-                    ColorStop::percent(dark.with_alpha(0.40), 45.0),
-                    ColorStop::percent(clear, 100.0),
-                ],
-                ..default()
-            }),
+            haze(0.46, 46.0 * k),
             Banner { age: 0.0, stays },
             Fade(0.0),
             UiTransform::default(),
@@ -592,7 +589,12 @@ fn herald(
                     }
                 }
                 News::Step(next) => {
-                    b.spawn(small(L("已达成", "It is done").get(), GOLD));
+                    let words = if next.is_empty() {
+                        L("已达成", "It is done")
+                    } else {
+                        L("新的目标", "New goal")
+                    };
+                    b.spawn(small(words.get(), GOLD));
                     flourish(b, &look, k);
                     if !next.is_empty() {
                         b.spawn(look.write(

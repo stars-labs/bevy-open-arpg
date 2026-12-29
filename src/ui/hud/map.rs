@@ -6,7 +6,7 @@ use crate::chapter::{ActiveChapter, ChapterId};
 use crate::data::load_ron;
 use crate::hero::Hero;
 use crate::input::key;
-use crate::lang::L;
+use crate::lang::{L, Lang};
 use crate::quest::{Journey, Thing, Usable, goals, tale};
 use crate::record::Record;
 use crate::ui::hud::top::News;
@@ -96,6 +96,17 @@ impl Atlas {
         let high = self.cells.len() / self.wide;
         let there = x >= 0 && y >= 0 && (x as usize) < self.wide && (y as usize) < high;
         there.then(|| y as usize * self.wide + x as usize)
+    }
+
+    /// The part of the chart that holds everything the hero has seen.
+    pub fn known(&self) -> Option<Rect> {
+        let seen = (0..self.cells.len()).filter(|cell| self.cells[*cell] > 0.0);
+        seen.map(|cell| {
+            let corner = Vec2::new((cell % self.wide) as f32, (cell / self.wide) as f32);
+            let min = self.land.min + corner * CELL;
+            Rect::from_corners(min, min + Vec2::splat(CELL))
+        })
+        .reduce(|all, square| all.union(square))
     }
 
     /// Whether the hero has seen a spot of the chart.
@@ -247,7 +258,7 @@ struct Pin(usize);
 struct PlaceName(String);
 
 #[derive(Component)]
-struct GoalLines(Option<(usize, usize)>);
+struct GoalLines(Option<(usize, usize, Lang)>);
 
 /// How many signs there are; those of the goals lie on top.
 const PINS: usize = 24;
@@ -523,13 +534,32 @@ pub fn name_of(chapter: ChapterId, map: &Map, at: Vec2, sites: &[Site]) -> L {
         return L("灰烬荒野", "The Ashen Wilds");
     }
     match map.zone(at) {
-        Some("camp") => L("守夜人营地", "Watchmen's Camp"),
-        Some("ossuary") => L("白骨原", "The Ossuary Field"),
-        Some("chapel") => L("封印礼拜堂", "The Vault Chapel"),
-        Some("cloister") => L("守护者回廊", "The Keeper's Cloister"),
-        Some("nave") => L("灰烬中殿", "The Ashen Nave"),
-        Some(_) => chapter.title(),
+        Some(part) => name_of_part(chapter, part),
         None => L("朝圣者之路", "The Pilgrims' Road"),
+    }
+}
+
+/// How a part of the land is called.
+pub fn name_of_part(chapter: ChapterId, part: &str) -> L {
+    match part {
+        "camp" => L("守夜人营地", "Watchmen's Camp"),
+        "ossuary" => L("白骨原", "The Ossuary Field"),
+        "chapel" => L("封印礼拜堂", "The Vault Chapel"),
+        "cloister" => L("守护者回廊", "The Keeper's Cloister"),
+        "nave" => L("灰烬中殿", "The Ashen Nave"),
+        "shore" => L("溺亡之岸", "The Drowned Shore"),
+        "causeway" => L("断桥", "The Broken Bridge"),
+        "gate" => L("堡垒大门", "The Bastion Gate"),
+        "court" => L("外庭", "The Outer Court"),
+        "crypt" => L("埋骨窖", "The Bone Vault"),
+        "garden" => L("墓园", "The Grave Garden"),
+        "rampart" => L("风蚀城垣", "The Windworn Rampart"),
+        "choir" => L("唱诗厅", "The Choir Hall"),
+        "bell_court" => L("钟庭", "The Bell Court"),
+        "drowned" => L("沉没之桥", "The Sunken Bridge"),
+        "font" => L("灵魂之泉", "The Soul Font"),
+        "matron" => L("空寂王座", "The Hollow Throne"),
+        _ => chapter.title(),
     }
 }
 
@@ -593,11 +623,11 @@ fn tell_goal(
             continue;
         };
         let (done, all) = journey.progress(&step.want);
-        let now = Some((journey.step, done));
+        let now = Some((journey.step, done, Lang::current()));
         if lines.0 == now {
             continue;
         }
-        let another = lines.0.is_none_or(|(step, _)| step != journey.step);
+        let another = lines.0.is_none_or(|(step, ..)| step != journey.step);
         lines.0 = now;
         commands
             .entity(entity)
