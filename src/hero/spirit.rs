@@ -8,11 +8,11 @@ use super::{Hero, Sheet, Stat};
 use crate::GameState;
 use crate::actor::{Act, Body, Deed, Fall, Looks, Marks};
 use crate::combat::{
-    Attack, Gift, Hurt, Performed, Power, Side, Swing, Vitals, What, Word, name, start,
+    Attack, Gift, Hurt, Performed, Power, Side, Swing, Vitals, What, Word, landing, name, start,
 };
 use crate::data::load_ron;
 use crate::foe::{Corpse, Mind};
-use crate::world::{Ground, TALL, way_to};
+use crate::world::{Ground, Trail, way_to};
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use serde::Deserialize;
@@ -201,6 +201,7 @@ pub fn obey(
     mut ordered: MessageReader<Ordered>,
     mut shown: MessageWriter<Performed>,
     ground: Res<Ground>,
+    trail: Res<Trail>,
     mut hero: Query<(&mut Bond, &mut Body, &mut Vitals, &Transform), (With<Hero>, Without<Spirit>)>,
     mut spirits: Query<Kindred, Without<Hero>>,
 ) {
@@ -274,12 +275,10 @@ pub fn obey(
             spirit.offers = order.order == Order::Burst;
             let mut from = here;
             if spirit.offers {
-                // It bursts where the hero points, as far as they see from where they stand.
+                // It bursts where the hero points, as far as they could leap themselves:
+                // they may change places with it.
                 let goal = at + (order.aim - at).clamp_length_max(THROW);
-                let seen = ground
-                    .first_hit(at, goal, TALL)
-                    .map(|wall| wall - way * 0.8);
-                from = ground.free_near(seen.unwrap_or(goal), body.radius);
+                from = landing(&ground, &trail, at, goal, body.radius);
                 body.jump = Some(from);
                 shown.write(sign(entity, "gather", from, way));
             }
@@ -493,6 +492,7 @@ pub fn lures<'a>(
 mod tests {
     use super::*;
     use crate::arena::Arena;
+    use crate::world::LOW;
 
     fn field(level: u32) -> Arena {
         let mut arena = Arena::new(ClassId::Soulbinder, level, Ground::flat(3), 11);
@@ -540,6 +540,20 @@ mod tests {
         assert!(now < life);
         arena.run(SPENT);
         assert!(spirit(&arena).is_some());
+    }
+
+    #[test]
+    fn it_does_not_burst_where_no_feet_lead_out() {
+        let mut arena = field(4);
+        let mut ground = arena.app.world_mut().resource_mut::<Ground>();
+        // Low stones in a ring, and room for a body between them.
+        ground.block(Vec2::new(-2.0, 3.0), Vec2::new(2.0, 7.0), LOW);
+        ground.block(Vec2::new(-1.0, 4.0), Vec2::new(1.0, 6.0), 0);
+        arena.run(0.4);
+        order(&mut arena, Order::Burst, Vec2::new(0.0, 5.0));
+        arena.run(0.1);
+        let at = arena.at(spirit(&arena).expect("a spirit"));
+        assert!(at.y < 3.0, "it bursts at {at}");
     }
 
     #[test]

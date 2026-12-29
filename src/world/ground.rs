@@ -282,23 +282,7 @@ impl Ground {
 
     /// The closest place where a body fits, looking up to eight metres around.
     pub fn free_near(&self, at: Vec2, radius: f32) -> Vec2 {
-        if self.fits(at, radius) {
-            return at;
-        }
-        for ring in 1..=32 {
-            let reach = ring as f32 * CELL;
-            let count = 6 + ring * 4;
-            let best = (0..count)
-                .map(|i| {
-                    let angle = i as f32 / count as f32 * std::f32::consts::TAU;
-                    at + Vec2::from_angle(angle) * reach
-                })
-                .find(|spot| self.fits(*spot, radius));
-            if let Some(spot) = best {
-                return spot;
-            }
-        }
-        at
+        closest(at, |spot| self.fits(*spot, radius)).unwrap_or(at)
     }
 
     /// Whether a body can walk the straight line.
@@ -407,12 +391,26 @@ fn nearest_in_cell(cell: IVec2, at: Vec2) -> Vec2 {
     at.clamp(low, low + CELL)
 }
 
+/// The first place of which that is true, in rings up to eight metres around one.
+fn closest(at: Vec2, good: impl Fn(&Vec2) -> bool) -> Option<Vec2> {
+    let rings = (1..=32).flat_map(|ring| {
+        let count = 6 + ring * 4;
+        (0..count).map(move |i| {
+            let angle = i as f32 / count as f32 * std::f32::consts::TAU;
+            at + Vec2::from_angle(angle) * (ring as f32 * CELL)
+        })
+    });
+    std::iter::once(at).chain(rings).find(good)
+}
+
 /// Walking distance to the hero for every half metre around, so that a pack
 /// can come through doors without a path search for each body.
 #[derive(Resource)]
 pub struct Trail {
     corner: IVec2,
     steps: Box<[u16]>,
+    /// The hero stands where no feet lead out.
+    shut_in: bool,
 }
 
 impl Trail {
@@ -420,6 +418,8 @@ impl Trail {
     const SIDE: i32 = 120;
     const FAR: u16 = u16::MAX;
     const BODY: f32 = 0.42;
+    /// So many spots around the hero are no room but a gap between stones.
+    const GAP: usize = 100;
 
     pub fn refresh(&mut self, ground: &Ground, target: Vec2) {
         let middle = (target / Self::GRAIN).round().as_ivec2();
@@ -463,6 +463,13 @@ impl Trail {
                 front.push(Reverse((total, next.x, next.y)));
             }
         }
+        let reached = self.steps.iter().filter(|steps| **steps != Self::FAR);
+        self.shut_in = reached.take(Self::GAP).count() < Self::GAP;
+    }
+
+    /// Where the hero stood when it was last renewed.
+    pub fn target(&self) -> Vec2 {
+        (self.corner + Self::SIDE / 2).as_vec2() * Self::GRAIN
     }
 
     fn cost(&self, node: IVec2) -> u16 {
@@ -471,6 +478,27 @@ impl Trail {
             return Self::FAR;
         }
         self.steps[(local.y * Self::SIDE + local.x) as usize]
+    }
+
+    /// Metres to walk to the hero, if there is a way.
+    pub fn distance(&self, at: Vec2) -> Option<f32> {
+        let cost = self.cost((at / Self::GRAIN).round().as_ivec2());
+        (cost != Self::FAR).then_some(cost as f32 / 10.0 * Self::GRAIN)
+    }
+
+    /// Whether feet find a way between the hero and a place. To somebody who is shut in
+    /// every place is as good.
+    pub fn leads_to(&self, at: Vec2) -> bool {
+        let corner = (at / Self::GRAIN).floor().as_ivec2();
+        let mut nodes = [IVec2::ZERO, IVec2::X, IVec2::Y, IVec2::ONE].into_iter();
+        self.shut_in || nodes.any(|side| self.cost(corner + side) != Self::FAR)
+    }
+
+    /// The closest place where a body fits and from which feet lead to the hero: whoever
+    /// joins a fight does not come out behind a wall.
+    pub fn free_near(&self, ground: &Ground, at: Vec2, radius: f32) -> Vec2 {
+        let open = |spot: &Vec2| ground.fits(*spot, radius) && self.leads_to(*spot);
+        closest(at, open).unwrap_or_else(|| ground.free_near(at, radius))
     }
 
     /// Direction of the next step towards the hero.
@@ -498,6 +526,7 @@ impl Default for Trail {
         Self {
             corner: IVec2::MAX / 2,
             steps: vec![Self::FAR; (Self::SIDE * Self::SIDE) as usize].into(),
+            shut_in: false,
         }
     }
 }

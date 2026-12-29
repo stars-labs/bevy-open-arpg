@@ -122,13 +122,11 @@ impl Chart {
 
     /// The spot some metres farther along the way.
     pub fn ahead(&self, at: Vec2, metres: f32) -> Option<Vec2> {
-        let mut here = around(node_of(at), 3).min_by_key(|node| {
-            let aside = (node.as_vec2() * GRAIN).distance(at);
-            (self.left(*node) as u32).saturating_add((aside * 4.0) as u32)
-        })?;
-        if self.left(here) == FAR {
-            return None;
-        }
+        // The nearest spot with a way: one from where it is shorter may lie behind a wall.
+        let aside = |node: &IVec2| (node.as_vec2() * GRAIN).distance(at);
+        let mut here = around(node_of(at), 3)
+            .filter(|node| self.left(*node) != FAR)
+            .min_by(|a, b| aside(a).total_cmp(&aside(b)))?;
         let mut gone = 0.0;
         while gone < metres {
             let next = around(here, 1).min_by_key(|node| self.left(*node))?;
@@ -179,6 +177,10 @@ impl Feet {
                 let next = chart.ahead(at, 9.0).unwrap_or(goal);
                 ground.path(at, next, BODY - 0.01)
             };
+            if self.corners.is_empty() {
+                // Too narrow a spot to find a way from: out of it first.
+                self.corners.push(ground.free_near(at, BODY - 0.01));
+            }
         }
         while self.corners.first().is_some_and(|c| c.distance(at) < 0.25) {
             self.corners.remove(0);
@@ -205,5 +207,25 @@ mod tests {
         }
         assert!(stairs, "not over the stairs");
         assert!(at.distance(map.anchor("gate").at()) < 5.0, "ends at {at}");
+    }
+
+    #[test]
+    fn feet_go_round_a_tent_on_one_side_of_it() {
+        let (chapter, bell) = (ChapterId::HollowBastion, Vec2::new(40.6, -44.0));
+        let ground = ground_of(chapter, Vec2::new(-60.0, -10.0), Vec2::new(50.0, 70.0));
+        for from in [(-9.2, 30.4), (-8.6, 29.2), (-10.0, 31.7), (-10.4, 31.9)] {
+            for pace in [5.8, 6.4, 6.8, 7.4] {
+                let from = Vec2::from(from);
+                let (mut feet, mut at) = (Feet::default(), from);
+                for step in 0..480 {
+                    let way = feet.toward(&ground, chapter, at, bell, step as f32 / 60.0);
+                    at = ground.walk(at, way * pace / 60.0, 0.42);
+                }
+                assert!(
+                    at.distance(from) > 15.0,
+                    "from {from} at {pace} m/s only to {at}"
+                );
+            }
+        }
     }
 }

@@ -97,6 +97,7 @@ fn arrive(
     let mut looks = Looks::new(class.figure);
     [looks.right, looks.left] = class.hands();
     let mut body = Body::new(0.42, 90.0);
+    body.slip = 1.5;
     body.look_along(ahead);
     body.facing = body.look;
     // They come from their knees: at the beginning of a story slowly, by the fire.

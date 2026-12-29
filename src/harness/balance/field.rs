@@ -97,8 +97,31 @@ fn anybody_left(arena: &mut Arena) -> bool {
     foes.iter(world).any(|vitals| !vitals.dead)
 }
 
+/// Prints every wound of the last step.
+fn tell(arena: &Arena, clock: f32) {
+    let world = arena.app.world();
+    let name = |body: Entity| match world.get::<Foe>(body) {
+        Some(foe) => format!("{} {body}", foe.id),
+        None if body == arena.hero => "hero".into(),
+        None => "companion".into(),
+    };
+    for (_, hurt) in &arena.hurts {
+        let by = hurt.by.map_or("ground".into(), name);
+        let life = world.get::<Vitals>(hurt.to).map_or(0.0, Vitals::share);
+        let lost = hurt.life + hurt.barrier;
+        let far = arena.at(arena.hero).distance(hurt.at.xz());
+        let to = name(hurt.to);
+        println!(
+            "{clock:6.2} {by:>20} {:?} {to:<20} -{lost:.0}, {:.0} % left, {far:.1} m{}",
+            hurt.source,
+            life * 100.0,
+            if hurt.killed { ", falls" } else { "" }
+        );
+    }
+}
+
 /// One fight from the first glance to the last blow.
-pub fn fight(hero: &Champion, bout: &Bout, seed: u64) -> (Fight, Run) {
+pub fn fight(hero: &Champion, bout: &Bout, seed: u64, told: bool) -> (Fight, Run) {
     let (mut arena, mut player) = field(hero, bout, seed);
     let mut run = Run::new(hero.class, hero.person, seed, ChapterId::default());
     let mut watch = Watch::new(&mut arena, &mut run);
@@ -106,6 +129,9 @@ pub fn fight(hero: &Champion, bout: &Bout, seed: u64) -> (Fight, Run) {
     while watch.clock() < LIMIT {
         player.play(&mut arena);
         arena.step();
+        if told {
+            tell(&arena, watch.clock());
+        }
         watch.look(&mut arena);
         if arena.get::<Vitals>(body).dead || !anybody_left(&mut arena) {
             break;

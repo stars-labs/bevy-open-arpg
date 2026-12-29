@@ -19,7 +19,7 @@ use crate::hero::{Growth, Hero};
 use crate::lang::L;
 use crate::quest::{Journey, Orders, Speech, tale};
 use crate::running;
-use crate::world::{Ground, NEAR, Reached, WorldBuilt, place};
+use crate::world::{Ground, NEAR, Reached, Trail, WorldBuilt, place};
 use bevy::prelude::*;
 use kind::Turn;
 
@@ -134,7 +134,7 @@ impl Plugin for FoePlugin {
 /// How much stronger an enemy of a level is than one of the first.
 pub fn growth(level: u32) -> (f32, f32) {
     let steps = level.saturating_sub(1) as f32;
-    (1.17f32.powf(steps), 1.10f32.powf(steps))
+    (1.18f32.powf(steps), 1.12f32.powf(steps))
 }
 
 /// Where and as what an enemy comes into the world.
@@ -152,8 +152,8 @@ pub struct Place {
 fn stature(rank: Rank) -> (f32, f32, f32) {
     match rank {
         Rank::Common | Rank::Boss => (1.0, 1.0, 1.0),
-        Rank::Champion => (2.3, 1.12, 1.08),
-        Rank::Elite => (4.2, 1.25, 1.18),
+        Rank::Champion => (5.8, 1.15, 1.08),
+        Rank::Elite => (3.3, 1.25, 1.18),
     }
 }
 
@@ -407,6 +407,7 @@ fn answer(
     mut dice: ResMut<Dice>,
     mut speech: ResMut<Speech>,
     ground: Res<Ground>,
+    trail: Res<Trail>,
     callers: Query<(&Foe, &Transform)>,
 ) {
     for call in called.read() {
@@ -419,9 +420,9 @@ fn answer(
         let begin = dice.between(0.0, std::f32::consts::TAU);
         for (i, id) in call.turn.call.iter().enumerate() {
             let angle = begin + i as f32 / call.turn.call.len() as f32 * std::f32::consts::TAU;
-            let spot = ground.free_near(middle + Vec2::from_angle(angle) * 6.5, 0.5);
+            let spot = middle + Vec2::from_angle(angle) * 6.5;
             let place = Place {
-                at: spot,
+                at: trail.free_near(&ground, spot, 0.5),
                 level: call.level,
                 pack: call.pack,
                 facing: angle,

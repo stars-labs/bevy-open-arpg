@@ -28,6 +28,10 @@ pub struct Body {
     pub wish: Vec2,
     /// Thrown by a blow, metres per second; dies away.
     pub shove: Vec2,
+    /// Metres that blows can carry it until it takes a step of its own.
+    pub slip: f32,
+    /// Metres that they have carried it.
+    pub(super) slipped: f32,
     /// How fast it went on its own legs.
     pub velocity: Vec2,
     /// Metres above the ground: leaping or floating. Low things do not stop it then.
@@ -51,6 +55,8 @@ impl Body {
             weight,
             wish: Vec2::ZERO,
             shove: Vec2::ZERO,
+            slip: f32::INFINITY,
+            slipped: 0.0,
             lift: 0.0,
             jump: None,
             velocity: Vec2::ZERO,
@@ -89,8 +95,14 @@ fn walk(time: Res<Time>, ground: Res<Ground>, mut bodies: Query<(&mut Body, &mut
             to = ground.walk(from, body.wish * dt, body.radius);
         }
         body.velocity = (to - from) / dt;
+        if body.wish.length_squared() > 1e-6 {
+            body.slipped = 0.0;
+        }
         if body.shove.length_squared() > 0.01 {
-            to = ground.walk(to, body.shove * dt, body.radius);
+            let before = to;
+            let left = (1.0 - body.slipped / body.slip).max(0.0);
+            to = ground.walk(to, body.shove * dt * left, body.radius);
+            body.slipped += to.distance(before);
             body.shove *= (-7.0 * dt).exp();
         } else {
             body.shove = Vec2::ZERO;

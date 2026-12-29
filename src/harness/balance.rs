@@ -7,9 +7,9 @@
 //! balance still skeleton,skeleton --levels 1,5         how long somebody lasts who only stands
 //! balance worth --levels 14                            each skill, rune, talent, virtue against none
 //! ```
-//! All take `--class`, `--player`, `--seeds`, `--from`, `--threads`; `chapter` also `--tell`,
-//! `--wander 0` (the share of the roads into the wilderness that are followed) and `--chapter 2`,
-//! which may stand in the variable CHAPTER as well.
+//! All take `--class`, `--player`, `--seeds`, `--from`, `--threads`; `chapter` and `pack` also
+//! `--tell`, and `chapter` `--wander 0` (the share of the roads into the wilderness that are
+//! followed) and `--chapter 2`, which may stand in the variable CHAPTER as well.
 
 mod field;
 mod table;
@@ -39,7 +39,7 @@ struct Order {
     threads: usize,
     /// Minutes of play after which a run is given up.
     limit: f32,
-    /// Tells every run as a story of its own.
+    /// Tells every run as a story of its own, and every wound of a single fight.
     tell: bool,
     levels: Vec<u32>,
     rank: Rank,
@@ -118,8 +118,9 @@ pub fn balance(mut args: impl Iterator<Item = String>) {
         foes.extend(names.split(',').map(str::to_string));
     }
     let order = Order::read(args);
-    // One builder for the land: what is asked for first is there first, every time.
-    AsyncComputeTaskPool::get_or_init(|| TaskPoolBuilder::new().num_threads(1).build());
+    // Every hero waits for their own land.
+    let builders = TaskPoolBuilder::new().num_threads(order.threads);
+    AsyncComputeTaskPool::get_or_init(|| builders.build());
     match what.as_str() {
         "chapter" => chapter(&order),
         "pack" => pack(&order, foes),
@@ -198,7 +199,7 @@ fn pack(order: &Order, foes: Vec<String>) {
             rank: order.rank,
             level: hero.level,
         };
-        field::fight(hero, &bout, *seed)
+        field::fight(hero, &bout, *seed, order.tell)
     });
     println!("{:?} {}", order.rank, foes.join(" "));
     table::of_fights(&jobs, &fights);
@@ -247,7 +248,7 @@ fn worth(order: &Order) {
         })
         .collect();
     let fights = side_by_side(&jobs, order.threads, |(hero, bout, seed)| {
-        field::fight(hero, bout, *seed).0
+        field::fight(hero, bout, *seed, false).0
     });
     let each = fights.len() / parts.len().max(1);
     for ((class, part, level), fights) in parts.iter().zip(fights.chunks(each)) {
@@ -320,7 +321,6 @@ fn walk(
             let end = go_through(&mut arena, &mut player, &mut watch, order.limit);
             watch.close(end);
             run.snags = std::mem::take(&mut player.snags);
-            run.searched = std::mem::take(&mut player.searched);
             if end != End::Done {
                 break;
             }

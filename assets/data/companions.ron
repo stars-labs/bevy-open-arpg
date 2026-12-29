@@ -5,7 +5,7 @@
     // The spirit that is bound to the Soulbinder.
     "spirit": (
         figure: "spirit",
-        life: 0.75, strength: 0.62, armour: 0.18, poise: 42,
+        life: 0.75, strength: 0.75, armour: 0.18, poise: 42,
         radius: 0.42, weight: 85, run: 8.2, pause: 0.34,
         strikes: [
             (clip: "slash_a", windup: 0.24, recovery: 0.26, kind: Soul, shake: 10, push: 2.5, lunge: (1.6, 0.16),

@@ -19,6 +19,8 @@ mod wild;
 #[cfg(test)]
 pub use chunk::on_foot;
 pub use fire::Burning;
+#[cfg(test)]
+pub use ground::LOW;
 pub use ground::{Ground, STEP, TALL, Trail, way_to};
 pub use map::{Map, Pack};
 pub use material::{KitMaterial, WorldMaterials};
@@ -27,6 +29,7 @@ pub use sites::{Site, plans};
 pub use view::{LENS, ViewRig, follow_hero, from_screen};
 
 use crate::GameState;
+use crate::actor::Body;
 use crate::chapter::{ActiveChapter, ChapterId};
 use crate::hero::Hero;
 use crate::quest::Journey;
@@ -267,6 +270,13 @@ pub fn find_site(world: &World, plan: &str, from: Vec2) -> Option<Site> {
         .min_by(|a, b| a.at.distance(from).total_cmp(&b.at.distance(from)))
 }
 
+/// Whether every square of the land that was asked for is built.
+#[cfg(any(test, feature = "harness"))]
+pub fn is_built(world: &World) -> bool {
+    let realm = world.get_resource::<Realm>();
+    realm.is_none_or(|realm| realm.coming.values().all(Task::is_finished))
+}
+
 /// The roads that begin within some metres: the points each leads through, and the place at
 /// its end.
 #[cfg(feature = "harness")]
@@ -376,8 +386,10 @@ fn stream(
     let realm = &mut *realm;
     let at = hero.translation.xz();
     let middle = chunk_of(at);
+    let mut begun = Vec::new();
     for chunk in around(middle) {
         if !realm.roots.contains_key(&chunk) && !realm.coming.contains_key(&chunk) {
+            begun.push(chunk);
             let (land, small) = (realm.land.clone(), realm.small.clone());
             let task = async move { chunk::build(&land, &small, chunk) };
             realm
@@ -386,10 +398,13 @@ fn stream(
         }
     }
     // One square a frame is enough; the nearest first if the hero is about to enter it.
+    // Those begun just now have to wait, or it would be chance which of them is there.
     let mut ready = None;
     for (chunk, task) in &mut realm.coming {
         let built = if *chunk == middle {
             Some(block_on(task))
+        } else if begun.contains(chunk) {
+            None
         } else {
             block_on(poll_once(task))
         };
@@ -486,14 +501,21 @@ fn refresh_trail(
     mut wait: Local<f32>,
     ground: Res<Ground>,
     mut trail: ResMut<Trail>,
-    hero: Query<&Transform, With<Hero>>,
+    hero: Query<(&Transform, &Body), With<Hero>>,
 ) {
     *wait -= time.delta_secs();
-    if let Ok(hero) = hero.single()
-        && *wait <= 0.0
-    {
+    let Ok((hero, body)) = hero.single() else {
+        return;
+    };
+    // It starts from the ground, not from the air above the stones.
+    if body.lift > 0.0 {
+        return;
+    }
+    let at = hero.translation.xz();
+    // Whoever is suddenly somewhere else does not wait for it.
+    if *wait <= 0.0 || trail.target().distance(at) > 5.0 {
         *wait = 0.2;
-        trail.refresh(&ground, hero.translation.xz());
+        trail.refresh(&ground, at);
     }
 }
 

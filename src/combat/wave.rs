@@ -17,6 +17,8 @@ pub struct Wave {
     pub speed: f32,
     /// How far it has come.
     pub radius: f32,
+    /// Whom it has struck: its push carries them along with it.
+    struck: Vec<Entity>,
 }
 
 impl Wave {
@@ -27,6 +29,7 @@ impl Wave {
                 range,
                 speed,
                 radius: 0.0,
+                struck: Vec::new(),
             },
             Transform::from_xyz(at.x, 0.0, at.y),
             Visibility::default(),
@@ -56,7 +59,8 @@ pub fn spread(
         let load = wave.load;
         for (body, there) in touched(&targets, &ground, load.side, now, at, Vec2::Y) {
             let far = there.distance(at);
-            if far > last && far <= wave.radius {
+            if far > last && far <= wave.radius && !wave.struck.contains(&body) {
+                wave.struck.push(body);
                 let away = (there - at).normalize_or(Vec2::Y);
                 blows.write(load.blow(body, there, away, &mut dice));
             }

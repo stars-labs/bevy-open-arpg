@@ -4,7 +4,7 @@ use super::{Attack, Blow, Power, Swing, Vitals, start};
 use crate::actor::{Act, Body};
 use crate::arena::{Arena, STEP};
 use crate::hero::ClassId;
-use crate::world::{Ground, TALL};
+use crate::world::{Ground, LOW, TALL};
 use bevy::prelude::*;
 
 /// A hero in the middle and targets that only stand there.
@@ -202,6 +202,61 @@ fn nobody_leaps_or_blinks_through_a_wall() {
 }
 
 #[test]
+fn nobody_leaps_or_blinks_to_where_no_feet_lead_out() {
+    for what in ["Leap(range: 9, radius: 2)", "Blink(range: 9, radius: 2)"] {
+        let mut ground = Ground::flat(1);
+        // Low stones in a ring around (0, 5), and two metres of room between them.
+        ground.block(Vec2::new(-2.0, 3.0), Vec2::new(2.0, 7.0), LOW);
+        ground.block(Vec2::new(-1.0, 4.0), Vec2::new(1.0, 6.0), 0);
+        let (mut arena, _) = field(ground, &[]);
+        let attack = format!(r#"(clip: "leap_slam", windup: 0.4, recovery: 0.2, what: {what})"#);
+        strike(&mut arena, &attack, Vec2::new(0.0, 5.0));
+        arena.run(1.2);
+        let end = arena.at(arena.hero);
+        assert!((1.5..3.0).contains(&end.y), "{what} ended at {end}");
+        // Whoever is in there for another reason gets out that way.
+        let hero = arena.hero;
+        arena.change::<Transform>(hero, |place| place.translation = Vec3::new(0.0, 0.0, 5.0));
+        arena.run(0.4);
+        strike(&mut arena, &attack, Vec2::new(0.0, 9.0));
+        arena.run(1.2);
+        let end = arena.at(hero);
+        assert!(end.y > 7.0, "{what} ended at {end}");
+    }
+}
+
+#[test]
+fn a_leap_that_is_broken_off_does_not_end_between_the_stones() {
+    let mut ground = Ground::flat(1);
+    ground.block(Vec2::new(-2.0, 3.0), Vec2::new(2.0, 7.0), LOW);
+    ground.block(Vec2::new(-1.0, 4.0), Vec2::new(1.0, 6.0), 0);
+    let (mut arena, _) = field(ground, &[]);
+    let hero = arena.hero;
+    strike(
+        &mut arena,
+        r#"(clip: "leap_slam", windup: 0.6, recovery: 0.2, what: Leap(range: 12, radius: 2))"#,
+        Vec2::new(0.0, 10.0),
+    );
+    arena.run(0.4);
+    let over = arena.at(hero);
+    assert!((4.4..5.6).contains(&over.y), "not above it but at {over}");
+    arena.app.world_mut().write_message(Blow {
+        by: None,
+        to: hero,
+        damage: 1.0,
+        kind: default(),
+        crit: false,
+        push: Vec2::ZERO,
+        shake: 1e3,
+        gift: default(),
+        source: default(),
+    });
+    arena.run(0.5);
+    let end = arena.at(hero);
+    assert!((1.5..3.0).contains(&end.y), "ended at {end}");
+}
+
+#[test]
 fn a_mighty_blow_throws_the_unbalanced_on_their_backs() {
     for (push, falls) in [(1, false), (9, true)] {
         let (mut arena, targets) = field(Ground::flat(1), &[(0.0, 2.0)]);
@@ -216,6 +271,18 @@ fn a_mighty_blow_throws_the_unbalanced_on_their_backs() {
         arena.run(1.2);
         assert!(!arena.get::<Act>(targets[0]).busy(), "up again");
     }
+}
+
+#[test]
+fn a_ring_strikes_those_it_carries_along_only_once() {
+    let (mut arena, targets) = field(Ground::flat(1), &[(0.0, 3.0)]);
+    strike(
+        &mut arena,
+        r#"(clip: "roar", windup: 0.2, recovery: 0.2, push: 12, what: Wave(range: 14, speed: 7))"#,
+        Vec2::Y,
+    );
+    arena.run(2.5);
+    assert_eq!(arena.struck(targets[0]), 1);
 }
 
 #[test]
