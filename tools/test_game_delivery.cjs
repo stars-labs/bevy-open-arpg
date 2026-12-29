@@ -34,29 +34,37 @@ async function serve() {
   return {url: `http://127.0.0.1:${server.address().port}/`, close: () => server.close()};
 }
 
-/** Takes a picture; there has to be something in it. */
+/** Takes a picture; there has to be something in it. Returns a small copy. */
 async function picture(page, name) {
   const image = await page.screenshot({path: path.join(OUT, name + '.jpg'), type: 'jpeg', quality: 84, timeout: 90_000});
-  const shades = await page.evaluate(async data => {
+  const pixels = await page.evaluate(async data => {
     const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(data), c => c.charCodeAt(0))])), side = 64;
     const paper = new OffscreenCanvas(side, side).getContext('2d');
     paper.drawImage(bitmap, 0, 0, side, side);
-    const {data: pixels} = paper.getImageData(0, 0, side, side), seen = new Set();
-    for (let i = 0; i < pixels.length; i += 4) seen.add([pixels[i], pixels[i + 1], pixels[i + 2]].map(c => c >> 3).join());
-    return seen.size;
+    return [...paper.getImageData(0, 0, side, side).data];
   }, image.toString('base64'));
-  assert(shades > 24, `${name}: nothing is drawn (${shades} shades)`);
+  const shades = new Set();
+  for (let i = 0; i < pixels.length; i += 4) shades.add([pixels[i], pixels[i + 1], pixels[i + 2]].map(c => c >> 3).join());
+  assert(shades.size > 24, `${name}: nothing is drawn (${shades.size} shades)`);
+  return pixels;
 }
+
+/** Whether something large has come up between two pictures: fire and fog alone change them by 1 to 3 of 255. */
+const opened = (before, after, name) => {
+  const change = before.reduce((sum, value, i) => sum + Math.abs(value - after[i]), 0) / before.length;
+  assert(change > 8, `${name}: nothing has opened (the picture changed by ${change.toFixed(1)})`);
+};
 
 const shows = (page, state) => page.waitForFunction(state => window.arpgViewState === state, state, PATIENCE);
 const at = (page, x, y) => ({x: page.viewportSize().width * x, y: page.viewportSize().height * y});
-const passed = what => console.log('ok  ', what);
+const passed = what => { console.log('ok  ', what); assert.deepEqual(faults, []); };
 
-async function finger(page, from, to = from, ms = 200) {
+/** A tap, or a pull that then rests for a while. What rests on a button only asks what it does. */
+async function finger(page, from, to = from, ms = 90) {
   const session = await page.context().newCDPSession(page);
   const send = (type, ...touchPoints) => session.send('Input.dispatchTouchEvent', {type, touchPoints});
   await send('touchStart', {...from, id: 1});
-  for (let k = 1; k <= 5; k++) {
+  for (let k = 1; k <= 5 && to !== from; k++) {
     await page.waitForTimeout(40);
     await send('touchMove', {x: from.x + (to.x - from.x) * k / 5, y: from.y + (to.y - from.y) * k / 5, id: 1});
   }
@@ -113,12 +121,12 @@ async function firstVisit(page, url) {
   await page.mouse.move(700, 300);
   await page.keyboard.press('KeyQ', {delay: 80});
   await page.waitForTimeout(400);
-  await picture(page, 'desk-6-road');
+  const road = await picture(page, 'desk-6-road');
   passed('frames on the road: ' + await pace(page, 6));
   for (const [key, name] of [['KeyI', 'hero'], ['KeyK', 'skills'], ['KeyJ', 'journal']]) {
     await page.keyboard.press(key, {delay: 80});
     await page.waitForTimeout(1500);
-    await picture(page, 'desk-7-' + name);
+    opened(road, await picture(page, 'desk-7-' + name), name);
     await page.keyboard.press('Escape', {delay: 80});
     await page.waitForTimeout(600);
   }
@@ -138,11 +146,11 @@ async function nextVisit(page, url) {
   await page.waitForTimeout(5000);
   await picture(page, 'phone-3-camp');
   await finger(page, at(page, 0.15, 0.72), at(page, 0.19, 0.50), 2500);
-  await picture(page, 'phone-4-road');
+  const road = await picture(page, 'phone-4-road');
   passed('frames on the phone: ' + await pace(page, 4));
   await finger(page, at(page, 0.697, 0.075));
   await page.waitForTimeout(1500);
-  await picture(page, 'phone-5-hero');
+  opened(road, await picture(page, 'phone-5-hero'), 'hero');
   await finger(page, at(page, 0.963, 0.07));
   await page.setViewportSize(UPRIGHT);
   await page.waitForTimeout(2500);
