@@ -5,6 +5,7 @@ use super::figure::{Figure, TRUNK, pictures};
 use super::pose::Bone;
 use super::rig::{Looks, Rig};
 use super::skin::{FigureMaterial, Look, Wardrobe};
+use crate::door::Curtain;
 use bevy::asset::{AssetLoader, LoadContext, RenderAssetUsages, io::Reader};
 use bevy::camera::primitives::Aabb;
 use bevy::camera::visibility::NoAutoAabb;
@@ -86,6 +87,8 @@ pub struct Cloak {
     /// Share of the length that is left at every drawn column.
     hem: [f32; WIDE],
     clock: f32,
+    /// Where the chest was in the body's own axes.
+    chest: Vec3,
 }
 
 /// A part of the body the cloth cannot enter: from a point to another, thick there and there.
@@ -137,6 +140,14 @@ const ROUNDS: usize = 4;
 const NAPE: f32 = 0.18;
 /// Farther than this nobody walks between two pictures.
 const LEAP: f32 = 1.2;
+/// Metres per second at which a chest moves only if the body takes another pose at once.
+const SNAP: f32 = 16.0;
+/// Seconds after which cloth that was hung up anew has come to rest.
+const REST: f32 = 1.6;
+/// Metres from the middle of the cloth to the back of a fold at the hem.
+const FOLD: f32 = 0.042;
+/// How many folds it falls in.
+const FOLDS: f32 = 4.0;
 
 impl Sheet {
     fn new(shoulders: f32, cut: &Cut, scale: f32) -> Self {
@@ -170,7 +181,7 @@ impl Sheet {
     fn advance(&mut self, pins: &[Vec3; ACROSS], around: &Around, dt: f32) {
         if self.step == 0.0 || self.now[0].distance(pins[0]) > LEAP {
             self.hang(pins, around.back);
-            for _ in 0..40 {
+            for _ in 0..(REST * 60.0) as usize {
                 self.go(1.0 / 60.0, around);
             }
         }
@@ -193,6 +204,7 @@ impl Sheet {
             let beat = around.clock * 8.0 - row * 0.9;
             let flutter = (beat + column * 0.55).sin() + 0.6 * (beat * 1.7 - column * 0.8).sin();
             let gust = around.back * flutter * (0.25 + 0.20 * speed.length().min(9.0));
+            let gust = gust * (0.55 + 0.9 * row / DOWN as f32);
             speed += (around.wind + gust - speed) * slowed + GRAVITY * dt;
             self.before[i] = self.now[i];
             self.now[i] += speed * dt;
@@ -285,17 +297,34 @@ impl Sheet {
                 places[row * WIDE + column] = down.map(|(i, share)| line[i] * share).iter().sum();
             }
         }
-        let normals = (0..WIDE * LONG)
-            .map(|i| {
-                let (row, column) = (i / WIDE, i % WIDE);
-                let at = |row: usize, column: usize| places[row * WIDE + column];
-                let u = at(row, (column + 1).min(WIDE - 1)) - at(row, column.saturating_sub(1));
-                let v = at((row + 1).min(LONG - 1), column) - at(row.saturating_sub(1), column);
-                u.cross(v).normalize_or(Vec3::NEG_Z)
-            })
-            .collect();
+        let normals = directions(&places);
         (places, normals)
     }
+}
+
+/// Which way the drawn sheet looks at each of its points.
+fn directions(places: &[Vec3]) -> Vec<Vec3> {
+    let at = |row: usize, column: usize| places[row * WIDE + column];
+    (0..WIDE * LONG)
+        .map(|i| {
+            let (row, column) = (i / WIDE, i % WIDE);
+            let u = at(row, (column + 1).min(WIDE - 1)) - at(row, column.saturating_sub(1));
+            let v = at((row + 1).min(LONG - 1), column) - at(row.saturating_sub(1), column);
+            u.cross(v).normalize_or(Vec3::NEG_Z)
+        })
+        .collect()
+}
+
+/// Cloth falls in folds: none where it is sewn on, deep ones at the hem.
+fn fold(places: &mut [Vec3], normals: &mut Vec<Vec3>, scale: f32) {
+    for (i, place) in places.iter_mut().enumerate() {
+        let down = (i / WIDE) as f32 / (LONG - 1) as f32;
+        let across = (i % WIDE) as f32 / (WIDE - 1) as f32;
+        let bent = across * FOLDS * std::f32::consts::TAU + (down * 3.1).sin() * 0.9;
+        let deep = FOLD * scale * down * (0.75 + 0.25 * (across * 7.0).sin());
+        *place += normals[i] * bent.cos() * deep;
+    }
+    *normals = directions(places);
 }
 
 /// The four points a smooth line runs between at a place, and what each counts.
@@ -407,6 +436,7 @@ pub fn sew(
             sheet: Sheet::new(shoulders, &cloth.cut, looks.scale()),
             hem: tatters(cloth.cut.torn),
             clock: 0.0,
+            chest: Vec3::ZERO,
         });
     }
 }
@@ -415,6 +445,7 @@ pub fn sew(
 pub fn blow(
     time: Res<Time>,
     page: Res<State<crate::Page>>,
+    curtain: Option<Res<Curtain>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut bodies: Query<(&Transform, &Looks, &Rig, &mut Cloak)>,
 ) {
@@ -429,6 +460,16 @@ pub fn blow(
         let world = |at: Vec3| place.transform_point(at * scale);
         let bone = |bone: Bone| world(rig.spots[bone as usize].at);
         let chest = rig.spots[Bone::Chest as usize];
+        // Before the curtain rises everybody takes their places; the cloth is hung up after
+        // that, and anew whenever a body is suddenly somewhere else.
+        let jump = chest.at.distance(cloak.chest) * scale / dt;
+        cloak.chest = chest.at;
+        if curtain.is_some() || jump > SNAP {
+            cloak.sheet.step = 0.0;
+        }
+        if curtain.is_some() {
+            continue;
+        }
         let pins = cloak.pins.map(|pin| world(chest.point(pin)));
         let limb = |from, to, a: f32, b: f32| Limb {
             from: bone(from),
@@ -455,7 +496,8 @@ pub fn blow(
             clock,
         };
         cloak.sheet.advance(&pins, &around, dt);
-        let (places, normals) = cloak.sheet.draw(&cloak.hem);
+        let (mut places, mut normals) = cloak.sheet.draw(&cloak.hem);
+        fold(&mut places, &mut normals, scale);
         let Some(mut mesh) = meshes.get_mut(&cloak.mesh) else {
             continue;
         };
@@ -605,5 +647,32 @@ mod tests {
         // It looks away from the back.
         assert!(normals[WIDE * 6 + WIDE / 2].z < -0.3);
         assert_eq!(places.len(), blank().count_vertices());
+    }
+
+    #[test]
+    fn folds_grow_from_the_shoulders_to_the_hem() {
+        let (sheet, _) = walked(0.0, 1.0);
+        let (flat, mut normals) = sheet.draw(&[1.0; WIDE]);
+        let mut folded = flat.clone();
+        fold(&mut folded, &mut normals, 1.0);
+        let deep = |row: usize| {
+            (0..WIDE)
+                .map(|i| flat[row * WIDE + i].distance(folded[row * WIDE + i]))
+                .fold(0.0, f32::max)
+        };
+        assert!(deep(0) < 1e-4, "{}", deep(0));
+        assert!(deep(LONG - 1) > FOLD * 0.7, "{}", deep(LONG - 1));
+    }
+
+    #[test]
+    fn cloth_that_was_hung_up_is_at_rest_at_once() {
+        let mut sheet = sheet();
+        sheet.advance(&pins(Vec3::ZERO), &around(), 1.0 / 60.0);
+        let before = sheet.now;
+        sheet.advance(&pins(Vec3::ZERO), &around(), 1.0 / 60.0);
+        for (now, before) in sheet.now.iter().zip(before) {
+            let speed = now.distance(before) * 60.0;
+            assert!(speed < 0.6, "{speed} m/s");
+        }
     }
 }

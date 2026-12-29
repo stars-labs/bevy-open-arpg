@@ -5,7 +5,7 @@ import math
 import numpy as np
 
 from pieces import crate_at, lantern, piece, sheet
-from shapes import BONE, CLOTH, IRON, PLANKS, STEEL, STRAW, UP, WAX, turn, unit
+from shapes import BARK, BONE, CLOTH, GLOW, IRON, PLANKS, STEEL, STRAW, UP, WAX, turn, unit
 
 LINEN = np.array([0.78, 0.72, 0.62])
 WOOL = np.array([0.46, 0.20, 0.16])
@@ -34,17 +34,78 @@ def cushion(m, at, size, mat, tint, spin=0.0, sag=0.0, count=(9, 5)):
 
 @piece("bedroll", variants=2, soft=True)
 def bedroll(m):
-    """A sleeping place: straw, a blanket, a rolled coat for the head."""
+    """A sleeping place: a sack of straw, a blanket thrown back, a rolled coat for the head."""
     r = m.rng
     k = int(m.name[-1])
-    cushion(m, (0, 0, 0), (0.95, 0.16, 2.05), CLOTH, HIDE)
-    cushion(m, (0.02, 0.07, 0.24), (1.02, 0.17, 1.35), CLOTH, WOOL if k == 1 else np.array([0.30, 0.34, 0.42]), sag=0.1)
-    m.rod([(-0.36, 0.22, -0.82), (0, 0.24, -0.84), (0.36, 0.22, -0.80)], [0.10, 0.125, 0.10], CLOTH, 10, LINEN * 0.8)
+    cushion(m, (0, 0, 0), (0.92, 0.24, 2.0), CLOTH, HIDE * 0.85)
+    ease = lambda t: (lambda c: c * c * (3 - 2 * c))(min(max(t, 0.0), 1.0))
+    waves = [(r.uniform(3, 10), r.uniform(-7, 7), r.uniform(0, 6.3), r.uniform(0.008, 0.020)) for _ in range(6)]
+    nx, nz = 27, 21
+    p, uv = [], []
+    for j in range(nz):
+        for i in range(nx):
+            u, v = i / (nx - 1) * 2 - 1, j / (nz - 1)
+            # It lies on the sack, falls over its sides and drags on the ground.
+            flat = min(abs(u) * 0.80, 0.38) + max(abs(u) * 0.80 - 0.38, 0) * 0.55
+            x = math.copysign(flat, u) + 0.05 * math.sin(v * 5 + k)
+            z = -0.36 + 0.14 * math.sin(u * 1.9 + k * 2) + v * 1.42
+            high = 0.225 * (1 - ease((abs(x) - 0.36) / 0.20)) * (1 - ease((z - 0.86) / 0.24))
+            folds = sum(a * math.sin(fx * x + fz * z + s) for fx, fz, s, a in waves)
+            back = 0.065 * math.exp(-((v / 0.09) ** 2))
+            p.append((x, max(high + abs(folds) + back, 0.0) + 0.012, z))
+            uv.append((u * 0.8, v * 1.42))
+    sheet(m, np.array(p), np.array(uv), nx, nz, CLOTH, WOOL * 0.62 if k == 1 else np.array([0.19, 0.22, 0.26]))
+    m.rod([(-0.36, 0.27, -0.80), (0, 0.29, -0.83), (0.36, 0.27, -0.78)], [0.11, 0.135, 0.11], CLOTH, 10, LINEN * 0.62)
     for i in range(34):
         a, q = r.uniform(0, 6.3), r.uniform(0.8, 1.15)
         at = np.array([0.52 * q * math.cos(a), 0.02, 1.08 * q * math.sin(a)])
         d = unit([r.normal(), r.uniform(0, 0.25), r.normal()]) * r.uniform(0.08, 0.17)
         m.rod([at - d, at + d], 0.006, STRAW, 3, r.uniform(0.8, 1.3), cap=False)
+
+
+@piece("woodpile", variants=1)
+def woodpile(m):
+    """Split logs stacked between stakes, and the block on which they were split."""
+    r = m.rng
+    for row in range(5):
+        count = 9 - row % 2 - 2 * (row == 4)
+        for i in range(count):
+            x = (i - (count - 1) / 2) * 0.20 + r.normal(0, 0.012)
+            y, q, half = 0.095 + row * 0.168, r.uniform(0.078, 0.102), r.uniform(0.40, 0.50)
+            a, b = np.array([x, y, -half]), np.array([x + r.normal(0, 0.015), y + r.normal(0, 0.01), half])
+            m.rod([a, b], q, BARK, 7, r.uniform(0.7, 1.0))
+            for end, s in ((a, -1), (b, 1)):
+                m.rod([end, end + np.array([0, 0, 0.008 * s])], q * 0.84, PLANKS, 7, r.uniform(1.0, 1.35))
+    for s in (-1, 1):
+        for z in (-0.28, 0.28):
+            m.beam((s * 0.98, 0, z), (s * 1.02, 1.08, z), 0.06, 0.06)
+    m.lathe([(0.27, 0.0), (0.25, 0.10), (0.235, 0.42)], BARK, 12, wobble=0.05, centre=(-1.55, 0, 0.30))
+    m.lathe([(0.225, 0.421), (0.02, 0.428)], PLANKS, 12, centre=(-1.55, 0, 0.30), tint=1.2)
+    head = np.array([-1.55, 0.50, 0.30])
+    grip = unit([0.62, 0.72, 0.30])
+    m.rod([head - grip * 0.05, head + grip * 0.62], 0.016, PLANKS, 6, 0.9)
+    m.beam(head + np.array([-0.05, -0.10, 0.0]), head + np.array([0.03, 0.07, 0.0]), 0.03, 0.09, STEEL, 0.004)
+
+
+@piece("lanterns", variants=1, fire=(0, 1.97, 0))
+def lanterns(m):
+    """A rope between two poles: three lanterns, and the ribbons of those who passed."""
+    r = m.rng
+    hang = lambda x: 2.90 - 0.42 * (1 - (x / 3.0) ** 2)
+    for s in (-1, 1):
+        m.rod([(s * 3.06, -0.1, 0), (s * 3.02, 1.5, 0.02), (s * 2.98, 3.08, 0)], [0.052, 0.045, 0.036], PLANKS, 7, 0.8)
+        m.rod([(s * 3.0, 2.90, 0), (s * 3.95, 0.0, 0.3)], 0.010, STRAW, 5, 0.7, cap=False)
+        m.beam((s * 3.90, -0.05, 0.27), (s * 4.00, 0.22, 0.33), 0.045, 0.045)
+    m.rod([(x, hang(x), 0) for x in np.linspace(-3, 3, 19)], 0.012, STRAW, 5, 0.75, cap=False)
+    for x in (-1.65, 0.0, 1.65):
+        lantern(m, (x, hang(x) - 0.68, 0))
+        if x:
+            m.lathe([(0.004, 0.205), (0.017, 0.235), (0.012, 0.27), (0.002, 0.31)], GLOW, 7, centre=(x, hang(x) - 0.68, 0), tint=np.array([1.0, 0.42, 0.10]))
+    for x in (-2.55, -2.2, -0.95, -0.7, 0.62, 0.9, 2.3, 2.62):
+        long, wide = r.uniform(0.26, 0.52), r.uniform(0.045, 0.075)
+        colour = [np.array([0.62, 0.10, 0.07]), np.array([0.75, 0.66, 0.50]), np.array([0.20, 0.28, 0.42])][r.integers(3)]
+        p = [((x + (i - 0.5) * wide), hang(x) - long * j / 5, 0.05 * math.sin(j * 1.1 + x) * j / 5) for j in range(6) for i in range(2)]
+        sheet(m, np.array(p), np.array([(q[0], q[1]) for q in p]), 2, 6, CLOTH, colour)
 
 
 @piece("table", variants=1)

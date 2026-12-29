@@ -149,8 +149,6 @@ jobs:
           cache-targets: true
           cache-on-failure: false
       - name: Check Bevy web feature path
-        env:
-          RUSTFLAGS: --cfg getrandom_backend="wasm_js"
         run: cargo check --locked --target wasm32-unknown-unknown --no-default-features --features webgpu
       - name: Build wasm bundle
         run: bash scripts/build_web.sh

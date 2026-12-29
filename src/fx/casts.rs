@@ -8,14 +8,18 @@ use crate::actor::{Act, Body};
 use crate::combat::{
     Fallen, Kind, Landed, Performed, Shape, Shot, Side, Swing, Vitals, Warded, What, Zone,
 };
+use crate::hero::Hero;
 use crate::world::Ground;
 use bevy::prelude::*;
 
 /// The colour of danger on the ground.
 const DANGER: Vec3 = Vec3::new(0.90, 0.050, 0.018);
+/// The light of the Stalker's bone arrows: their heart, and the veil around it.
+const BONE_LIGHT: Vec3 = Vec3::new(2.3, 2.1, 1.9);
+const BONE_VEIL: Vec3 = Vec3::new(0.62, 0.48, 1.35);
 
 /// The moment of an attack has come.
-pub fn performed(mut done: MessageReader<Performed>, mut fx: Fx) {
+pub fn performed(mut done: MessageReader<Performed>, mut fx: Fx, heroes: Query<(), With<Hero>>) {
     for cast in done.read() {
         let ember = hue_of(Kind::Ember);
         let from = fx.ground.place(cast.from);
@@ -111,10 +115,10 @@ pub fn performed(mut done: MessageReader<Performed>, mut fx: Fx) {
             "gather" | "part" => {
                 let soul = hue_of(Kind::Soul);
                 let comes = cast.look == "gather";
-                let seal = Mark::round(Sign::Seal, cast.from, 1.25)
-                    .light(soul.body * 0.9)
-                    .cover(0.5)
-                    .life(if comes { 1.1 } else { 0.6 });
+                let seal = Mark::round(Sign::Seal, cast.from, 0.85)
+                    .light(soul.body * 0.6)
+                    .cover(0.4)
+                    .life(if comes { 0.8 } else { 0.45 });
                 fx.marks.add(seal);
                 wisps(&mut fx, from, 0.7, if comes { 18 } else { 26 }, soul);
                 if comes {
@@ -181,11 +185,46 @@ pub fn performed(mut done: MessageReader<Performed>, mut fx: Fx) {
                 fx.star(at, 0.45, soul.hot * 0.35);
                 fx.flashes.add(at, soul.lamp, 130_000.0, 6.0, 0.18);
             }
+            "arrow" if heroes.contains(cast.by) => {
+                let at = from + way * 0.7 + Vec3::Y * 1.25;
+                fx.star(at, 0.42, BONE_VEIL * 1.4);
+            }
             "piercer" => {
-                let at = from + way * 0.7 + Vec3::Y * 1.2;
-                fx.star(at, 0.7, hue_of(Kind::Bone).hot * 0.5);
-                fx.dust(from, 0.9, 5);
-                fx.shake(from, 0.14);
+                let at = from + way * 0.7 + Vec3::Y * 1.25;
+                fx.star(at, 1.2, BONE_LIGHT * 0.9);
+                fx.motes.add(
+                    Mote::new(Form::Shell, at)
+                        .life(0.22)
+                        .size(0.25, 0.95)
+                        .light(BONE_VEIL * 1.2, BONE_VEIL * 0.1),
+                );
+                shock(&mut fx, from, 1.9, BONE_VEIL * 0.7, 0.28);
+                fx.dust(from, 1.1, 8);
+                fx.flashes.add(at, BONE_VEIL, 260_000.0, 7.0, 0.22);
+                fx.shake(from, 0.18);
+            }
+            // The volley leaves the bow, and the ground shows where it will come down.
+            "rain" => {
+                let What::Blast(blast) = cast.what else {
+                    continue;
+                };
+                let secs = blast.delay + blast.every * blast.count as f32;
+                let circle = Mark::round(Sign::Stand, cast.aim, blast.scatter + blast.radius)
+                    .light(BONE_VEIL * 1.1)
+                    .life(secs + 0.3);
+                fx.marks.add(circle);
+                let bow = from + way * 0.4 + Vec3::Y * 1.7;
+                fx.star(bow, 0.9, BONE_LIGHT * 0.7);
+                fx.flashes.add(bow, BONE_VEIL, 180_000.0, 7.0, 0.25);
+                fx.motes.burst(9, |dice, i| {
+                    let rise = (Vec3::Y + way * 0.30 + anywhere(dice) * 0.10).normalize();
+                    Mote::new(Form::Spark, bow)
+                        .speed(rise * 30.0, 0.0)
+                        .after(i as f32 * 0.018)
+                        .life(0.42)
+                        .size(0.055, 0.040)
+                        .light(BONE_LIGHT, BONE_VEIL)
+                });
             }
             "wave" => {
                 fx.dust(from + way, 1.2, 6);
@@ -382,7 +421,7 @@ fn fire_ring(fx: &mut Fx, at: Vec3, radius: f32, hue: Hue) {
             .size(0.20, dice.between(0.40, 0.70))
             .tall(dice.between(1.2, 1.9))
             .light(hue.body, hue.body * 0.6)
-            .cover(0.03, 0.0)
+            .cover(0.40, 0.12)
     });
     fx.embers(at + Vec3::Y * 0.5, radius * 0.8, 18, hue);
     fx.flashes
@@ -580,14 +619,16 @@ pub fn coming(mut fx: Fx, zones: Query<(&Zone, &Transform), Added<Zone>>) {
                         ..default()
                     };
                     fx.workshop.put(&mut fx.commands, "arrow", start, prop);
-                    fx.motes.add(
-                        Mote::new(Form::Spark, spot + slant * 11.0)
-                            .speed(-slant * 11.0 / secs, 0.0)
-                            .after(wait)
-                            .life(secs)
-                            .size(0.030, 0.030)
-                            .light(Vec3::new(0.9, 0.9, 1.0), Vec3::new(0.9, 0.9, 1.0)),
-                    );
+                    for (size, light) in [(0.14, BONE_VEIL * 0.8), (0.055, BONE_LIGHT)] {
+                        fx.motes.add(
+                            Mote::new(Form::Spark, spot + slant * 11.0)
+                                .speed(-slant * 11.0 / secs, 0.0)
+                                .after(wait)
+                                .life(secs)
+                                .size(size, size)
+                                .light(light, light),
+                        );
+                    }
                 }
             }
             "verdict" => {
@@ -702,7 +743,7 @@ pub fn fallen(mut falls: MessageReader<Fallen>, mut fx: Fx) {
                         .size(0.40, dice.between(0.45, 0.75))
                         .tall(dice.between(1.8, 2.8))
                         .light(hue.body, hue.body * 0.6)
-                        .cover(0.03, 0.0)
+                        .cover(0.40, 0.12)
                 });
                 fx.motes.add(
                     Mote::new(Form::Pillar, at)
@@ -765,8 +806,23 @@ pub fn fallen(mut falls: MessageReader<Fallen>, mut fx: Fx) {
                 fx.shake(at, 0.7);
             }
             "rain" => {
-                fx.dust(at, radius * 0.45, 3);
-                fx.sparks(at + Vec3::Y * 0.1, Vec3::Y, 3, 4.0, hue);
+                fx.dust(at, radius * 0.45, 4);
+                fx.star(at + Vec3::Y * 0.15, 0.65, BONE_VEIL * 1.6);
+                shock(&mut fx, at, radius * 0.8, BONE_VEIL * 0.55, 0.26);
+                fx.motes.burst(5, |dice, _| {
+                    Mote::new(Form::Splinter, at + Vec3::Y * 0.1)
+                        .speed(anywhere(dice) * 2.6 + Vec3::Y * dice.between(2.0, 4.6), 0.8)
+                        .lift(-13.0)
+                        .life(dice.between(0.35, 0.8))
+                        .size(dice.between(0.02, 0.05), 0.015)
+                        .tall(dice.between(1.6, 2.8))
+                        .turn(dice.between(0.0, 6.3), dice.between(-12.0, 12.0))
+                        .light(hue.body * 1.3, hue.body * 0.7)
+                        .cover(0.9, 0.7)
+                        .lands()
+                });
+                fx.flashes
+                    .add(at + Vec3::Y * 0.5, BONE_VEIL, 90_000.0, 5.0, 0.16);
             }
             _ => {
                 explosion(&mut fx, at, radius, hue);
@@ -826,6 +882,10 @@ pub fn landed(mut ends: MessageReader<Landed>, mut fx: Fx) {
         }
         match end.load.look {
             "arrow" | "piercer" => {
+                if end.load.side == Side::Hero {
+                    fx.star(end.at, 0.75, BONE_VEIL * 1.8);
+                    fx.embers(end.at, 0.15, 5, veil_hue());
+                }
                 if end.missed {
                     fx.sparks(end.at, back, 5, 6.0, hue_of(Kind::Steel));
                     let turn = Quat::from_rotation_arc(Vec3::Y, flat(end.way));
@@ -907,26 +967,30 @@ pub fn in_the_air(
                         .with_scale(Vec3::splat(size)),
                     ));
                 }
-                let pale = if shot.load.side == Side::Hero {
-                    Vec3::new(0.85, 0.90, 1.05)
+                let (heart, veil) = if shot.load.side == Side::Hero {
+                    (BONE_LIGHT, BONE_VEIL)
                 } else {
-                    Vec3::new(1.05, 0.50, 0.30)
+                    (Vec3::new(1.5, 0.75, 0.45), Vec3::new(0.75, 0.22, 0.08))
                 };
-                streak(
-                    &mut canvas,
-                    Form::Spark,
-                    0.55 * size,
-                    0.028 * size,
-                    pale * 0.6 * size,
-                    0.0,
-                );
+                let wide = 0.055 * size;
+                streak(&mut canvas, Form::Wisp, 0.95 * size, wide * 4.4, veil, 0.0);
+                streak(&mut canvas, Form::Spark, 0.75 * size, wide, heart, 0.0);
+                if shot.load.side == Side::Hero {
+                    fx.flashes.glow(at, veil, 26_000.0 * size, 4.0);
+                }
                 if shot.load.look == "burst_arrow" {
                     fx.embers(at, 0.05, 1, hue);
                     fx.flashes.glow(at, hue.lamp, 70_000.0, 5.0);
                     streak(&mut canvas, Form::Wisp, 0.7, 0.28, hue.body, 0.0);
                 }
+                // The heavy arrow leaves torn rings of air behind it.
                 if shot.load.look == "piercer" && fx.motes.dice.chance(dt * 45.0) {
-                    fx.star(at - way * 0.6, 0.35, pale * 0.5);
+                    fx.motes.add(
+                        Mote::new(Form::Shell, at - way * 0.5)
+                            .life(0.30)
+                            .size(0.12, 0.52)
+                            .light(veil * 0.8, veil * 0.1),
+                    );
                 }
             }
             "wave" => {
@@ -962,7 +1026,7 @@ pub fn in_the_air(
                         .size(0.24, 0.52)
                         .tall(1.5)
                         .light(hue.body, hue.body * 0.5)
-                        .cover(0.03, 0.0)
+                        .cover(0.40, 0.12)
                 });
                 fx.flashes.glow(at, hue.lamp, 60_000.0, 5.0);
             }
@@ -997,6 +1061,15 @@ pub fn in_the_air(
                 }
             }
         }
+    }
+}
+
+/// What glows around the Stalker's arrows, as the colours of a blow.
+fn veil_hue() -> Hue {
+    Hue {
+        hot: BONE_LIGHT,
+        body: BONE_VEIL,
+        lamp: BONE_VEIL,
     }
 }
 

@@ -90,8 +90,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) outside: bool) -> FragmentO
     let normal = normalize((t * bump.x - u * bump.y) * fit + form * up);
 
     var s: Surface;
-    // White hair in the light of a fire is not a lamp.
-    s.albedo = min(colour * look.tint.rgb, vec3(0.60));
+    // Bodies stay in the middle of the scale whatever their pictures say: black steel is
+    // lifted, and white hair in the light of a fire is not a lamp.
+    let full = colour * look.tint.rgb;
+    let strength = max(dot(full, vec3(0.21, 0.72, 0.07)), 1e-4);
+    s.albedo = min(full * 0.42 * (1.0 - exp(-4.2 * strength)) / strength, vec3(0.55));
     s.metal = stuff.z;
     s.rough = calm(normal, clamp(stuff.y, 0.22, 1.0));
     s.open = stuff.x;

@@ -96,9 +96,12 @@ pub fn shimmer(
             Find::Item(item) => {
                 let light = gleam(item.rarity);
                 let rarity = item.rarity;
-                let share = if rarity == Rarity::Common { 0.25 } else { 0.55 };
                 fx.marks
-                    .show(Mark::round(Sign::Pool, at.xz(), 1.1).light(light * share));
+                    .show(Mark::round(Sign::Pool, at.xz(), 0.75).light(light * 0.22));
+                if rarity > Rarity::Common {
+                    fx.marks
+                        .show(Mark::round(Sign::Stand, at.xz(), 0.46).light(light * 0.9));
+                }
                 if fx.motes.dice.chance(dt * 0.4) {
                     let spot = at + anywhere(&mut fx.motes.dice) * 0.2 + Vec3::Y * 0.2;
                     fx.star(spot, 0.22, light * 1.6);

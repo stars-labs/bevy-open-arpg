@@ -105,10 +105,6 @@ ron = "0.12"
 serde = { version = "1", features = ["derive"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-# rand 0.10 reaches getrandom 0.4, which needs an explicit JS backend on
-# wasm32-unknown-unknown (paired with RUSTFLAGS --cfg getrandom_backend="wasm_js"
-# in scripts/build_web.sh).
-getrandom = { version = "0.4", features = ["wasm_js"] }
 # Browser cache, language and runtime readiness bridge.
 web-sys = { version = "0.3", features = ["Window", "Location", "Storage", "Document", "Element", "DomRect"] }
 js-sys = "0.3"

@@ -8,7 +8,7 @@ use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 
 /// Seconds the path stays in the air.
-const STAY: f32 = 0.20;
+const STAY: f32 = 0.16;
 /// Seconds before and after the blow in which the weapon leaves it.
 const WINDOW: (f32, f32) = (0.15, 0.13);
 
@@ -126,7 +126,7 @@ impl Traces {
                         more: [0.0; 4],
                         colour: (trace.light * strength).extend(trace.cover * strength),
                     };
-                    let low = sheet.point(hilt.lerp(point, 0.25), Vec2::new(age, 0.0), &paint);
+                    let low = sheet.point(hilt.lerp(point, 0.40), Vec2::new(age, 0.0), &paint);
                     let high = sheet.point(point, Vec2::new(age, 1.0), &paint);
                     if let Some((before_low, before_high)) = last {
                         sheet.join([before_low, before_high, low]);

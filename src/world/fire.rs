@@ -71,7 +71,7 @@ fn burn(piece: &str) -> Burn {
         match piece.trim_end_matches(|c: char| c == '_' || c.is_numeric()) {
             "brazier" => (Some(Vec2::new(1.05, 0.72)), 430_000.0, 9.0, 0.25),
             "firebowl" => (Some(Vec2::new(2.3, 1.75)), 1_050_000.0, 12.5, 0.55),
-            "campfire" => (Some(Vec2::new(1.35, 1.05)), 950_000.0, 13.0, 0.35),
+            "campfire" => (Some(Vec2::new(1.35, 1.05)), 1_500_000.0, 15.0, 0.35),
             "altar" => (Some(Vec2::new(1.6, 1.15)), 850_000.0, 12.0, 0.40),
             "candles" => (Some(Vec2::new(0.13, 0.05)), 42_000.0, 5.0, 0.06),
             _ => (None, 220_000.0, 8.0, 0.08),
