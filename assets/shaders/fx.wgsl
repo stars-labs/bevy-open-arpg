@@ -113,6 +113,27 @@ fn fracture(p: vec2<f32>, reach: f32, seed: f32) -> f32 {
     return open;
 }
 
+fn segment(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>) -> f32 {
+    let along = b - a;
+    return length(p - a - along * saturate(dot(p - a, along) / dot(along, along)));
+}
+
+// A letter of the old script: a stem and the branches that grow from it. How far p lies
+// from its strokes; the letter is 2 high and up to 1.4 wide.
+fn letter(p: vec2<f32>, number: f32) -> f32 {
+    let h = hash22(vec2(number, number * 0.37 + 5.0));
+    let stem = floor(h.x * 3.0) * 0.5 - 0.5;
+    let out = select(stem + 0.95, stem - 0.95, stem > 0.2 || (stem > -0.2 && h.y > 0.5));
+    var near = segment(p, vec2(stem, -1.0), vec2(stem, 1.0));
+    for (var k = 0; k < 2; k += 1) {
+        let g = hash22(vec2(number + 17.0, f32(k) * 9.0 + 1.0));
+        let from_height = floor(g.x * 3.0) * 0.5 - 0.25 + f32(k) * -0.35;
+        let to_height = from_height + select(-0.62, 0.62, g.y > 0.45);
+        near = min(near, segment(p, vec2(stem, from_height), vec2(out, to_height)));
+    }
+    return near;
+}
+
 fn band(x: f32, at: f32, width: f32) -> f32 {
     let d = (x - at) / width;
     return exp(-d * d);
@@ -260,7 +281,10 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
             let y = in.uv.y;
             let across = abs(q.x);
             let flow = noise(vec2(q.x * 3.0 + seed * 20.0, y * 2.2 - t * 2.8)) * 0.6 + noise(vec2(q.x * 7.0, y * 5.0 - t * 5.0)) * 0.4;
-            let body = exp(-across * across * 5.0) * (0.45 + 0.9 * flow) * (1.0 - y) * smoothstep(0.0, 0.05, y);
+            // Strands of light in a thin veil, not a solid column.
+            let strand = smoothstep(0.38, 0.85, flow);
+            let veil = exp(-across * across * 5.0) * (0.16 + 0.75 * strand) + exp(-across * across * 55.0) * 0.5;
+            let body = veil * (1.0 - y) * (1.0 - y) * smoothstep(0.0, 0.05, y);
             return vec4(c * body, body * cover);
         }
 
@@ -394,12 +418,11 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
             let w = 0.055 / in.more.x;
             let shown = smoothstep(0.0, 0.22, age);
             var ink = band(d, 0.97, w) + band(d, 0.80, w * 0.8) + band(d, 0.40, w * 0.8) * 0.8;
-            // Signs between the two outer rings: strokes on a small grid.
-            let slot = fract((turn + t * 0.012) * 28.0);
-            let number = floor((turn + t * 0.012) * 28.0);
-            let cell = vec2(floor(slot * 4.0), floor((d - 0.82) / 0.13 * 4.0));
-            let stroke = step(0.48, hash21(cell + number * 7.3 + seed * 11.0)) * step(0.12, slot) * step(slot, 0.88);
-            ink += stroke * step(0.825, d) * step(d, 0.945) * 0.8;
+            // Letters between the two outer rings.
+            let slot = (turn + t * 0.012) * 36.0;
+            let small = 0.056;
+            let at = vec2((fract(slot) - 0.5) / 36.0 * TAU * 0.885, d - 0.885) / small;
+            ink += smoothstep(0.24, 0.10, letter(at, floor(slot) + floor(seed * 90.0))) * 0.9;
             // Two triangles that turn the other way.
             for (var k = 0; k < 2; k += 1) {
                 let a = (turn - t * 0.018 + f32(k) / 6.0) * TAU;

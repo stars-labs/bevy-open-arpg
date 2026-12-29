@@ -182,7 +182,7 @@ impl Plugin for QuestRenderPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             OnEnter(GameState::Playing),
-            scene::raise_curtain.after(WorldBuilt),
+            scene::open_on_hero.after(WorldBuilt),
         )
         .add_systems(
             Update,

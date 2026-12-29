@@ -10,6 +10,8 @@
 
 mod script;
 
+use crate::actor::{Looks, Rig};
+use crate::door::Curtain;
 use crate::options::Options;
 use crate::world::Ground;
 use crate::{GameState, app};
@@ -135,14 +137,23 @@ impl Stage {
         stage
     }
 
-    /// Lets the loading screen finish in real time without running its clock out.
+    /// Lets everything arrive in real time without running the clock out.
     fn load(&mut self) {
         self.step_by(Duration::from_millis(1));
-        while *self.app.world().resource::<State<GameState>>().get() == GameState::Loading {
+        while self.waits() {
             std::thread::sleep(Duration::from_millis(10));
             self.app.update();
         }
         self.step_by(Duration::from_secs_f32(1.0 / STEPS));
+    }
+
+    /// The door is shut, the curtain is down, or somebody has no figure yet.
+    fn waits(&mut self) -> bool {
+        let world = self.app.world_mut();
+        let mut bare = world.query_filtered::<(), (With<Looks>, Without<Rig>)>();
+        *world.resource::<State<GameState>>().get() == GameState::Loading
+            || world.contains_resource::<Curtain>()
+            || bare.iter(world).next().is_some()
     }
 
     fn step_by(&mut self, step: Duration) {
@@ -292,6 +303,7 @@ impl Stage {
             Command::World(change) => {
                 change.apply(self.app.world_mut());
                 self.app.update();
+                self.load();
             }
         }
     }

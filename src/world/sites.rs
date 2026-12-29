@@ -47,6 +47,14 @@ pub struct Plan {
     pub chest: Option<(f32, f32, f32)>,
 }
 
+impl Plan {
+    /// Who waits there in a chapter, and how far they stand apart.
+    pub fn pack(&self, chapter: ChapterId) -> Option<(&[String], f32)> {
+        let (members, spread) = self.packs.get(&chapter)?;
+        Some((members, *spread))
+    }
+}
+
 pub fn plans() -> &'static [Plan] {
     static PLANS: OnceLock<Vec<Plan>> = OnceLock::new();
     PLANS.get_or_init(|| load_ron("sites.ron"))
@@ -123,8 +131,7 @@ impl Site {
 
     /// Who waits here in a chapter, and how far they stand apart.
     pub fn pack(&self, chapter: ChapterId) -> Option<(&'static [String], f32)> {
-        let (members, spread) = self.plan.packs.get(&chapter)?;
-        Some((members, *spread))
+        self.plan.pack(chapter)
     }
 
     /// Where its chest stands, and how it is turned.

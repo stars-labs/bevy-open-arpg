@@ -5,9 +5,10 @@
     mesh_bindings::mesh,
     mesh_functions,
     mesh_types::MESH_FLAGS_SHADOW_RECEIVER_BIT,
+    mesh_view_bindings::view,
     view_transformations::position_world_to_clip,
 }
-#import "shaders/world.wgsl"::{Mood, Scan, Surface, calm, cloud, lit, noise, scan, slate}
+#import "shaders/world.wgsl"::{Mood, Scan, Surface, calm, cloud, lit, night, noise, scan, slate}
 
 @group(#{MATERIAL_BIND_GROUP}) @binding(0) var<uniform> mood: Mood;
 @group(#{MATERIAL_BIND_GROUP}) @binding(1) var colours: texture_2d_array<f32>;
@@ -165,7 +166,7 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
 
     // Damp everywhere, water in the hollows.
     let water = in.more.y * mood.focus.z;
-    let level = water * 1.45 - 0.12 + (broad - 0.5) * 0.5;
+    let level = min(water * 1.2, 0.85) - 0.10 + (broad - 0.5) * 0.9 + (fine - 0.5) * 0.25;
     let puddle = smoothstep(0.0, 0.14, level - height * 0.72) * smoothstep(0.93, 0.985, form.y) * smoothstep(0.05, 0.25, water);
     let damp = clamp(water * 1.2 + puddle, 0.0, 1.0);
     colour *= mix(1.0, 0.48, damp);
@@ -180,6 +181,9 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     s.normal = normal;
     s.form = form;
     s.open = in.more.w * mix(0.62 + 0.38 * height, 1.0, puddle);
-    s.glow = vec3(0.0);
+    // Still water shows the clouds: a black mirror would look like a hole.
+    let up = reflect(normalize(p - view.world_position), normal);
+    let clouds = mix(0.45, 1.35, cloud(p.xz * 0.05 + up.xz * 2.2));
+    s.glow = night(mood, up, 0.12) * clouds * 0.32 * smoothstep(0.2, 0.7, puddle) * in.more.w;
     return lit(mood, s, in.position, in.world, MESH_FLAGS_SHADOW_RECEIVER_BIT);
 }

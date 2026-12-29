@@ -2,10 +2,12 @@
 
 use super::cloak::Cloth;
 use super::figure::Figure;
+use super::rig::Looks;
 use crate::world::Mood;
+use bevy::asset::UntypedAssetId;
 use bevy::mesh::MeshVertexBufferLayoutRef;
 use bevy::pbr::{MaterialPipeline, MaterialPipelineKey};
-use bevy::platform::collections::HashMap;
+use bevy::platform::collections::{HashMap, HashSet};
 use bevy::prelude::*;
 use bevy::render::render_resource::{
     AsBindGroup, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError,
@@ -98,12 +100,49 @@ impl Marks {
     }
 }
 
-/// Figures that are loaded or on their way, by name.
+/// Figures that are there or on their way, by name.
 #[derive(Resource, Default)]
 pub struct Wardrobe {
-    pub figures: HashMap<&'static str, Handle<Figure>>,
-    pub cloths: HashMap<&'static str, Handle<Cloth>>,
+    figures: HashMap<&'static str, Handle<Figure>>,
+    cloths: HashMap<&'static str, Handle<Cloth>>,
     pub materials: HashMap<&'static str, Handle<FigureMaterial>>,
+}
+
+impl Wardrobe {
+    pub fn figure(&mut self, server: &AssetServer, name: &'static str) -> &Handle<Figure> {
+        self.figures
+            .entry(name)
+            .or_insert_with(|| server.load(format!("figures/{name}.fig")))
+    }
+
+    pub fn cloth(&mut self, server: &AssetServer, name: &'static str) -> &Handle<Cloth> {
+        self.cloths
+            .entry(name)
+            .or_insert_with(|| server.load(format!("figures/{name}.cloak")))
+    }
+
+    /// Sends for these figures and their cloaks, and gives all others away.
+    pub fn make_ready(&mut self, server: &AssetServer, cast: &HashSet<&'static str>) {
+        let cloaks: HashSet<&str> = cast
+            .iter()
+            .filter_map(|name| Looks::new(name).cloak)
+            .collect();
+        self.figures.retain(|name, _| cast.contains(name));
+        self.cloths.retain(|name, _| cloaks.contains(name));
+        self.materials
+            .retain(|name, _| cast.contains(name) || cloaks.contains(name));
+        for name in cast {
+            self.figure(server, name);
+        }
+        for name in cloaks {
+            self.cloth(server, name);
+        }
+    }
+
+    pub fn sent_for(&self) -> impl Iterator<Item = UntypedAssetId> {
+        let figures = self.figures.values().map(|one| one.id().untyped());
+        figures.chain(self.cloths.values().map(|one| one.id().untyped()))
+    }
 }
 
 /// The light of the place falls on the figures too.

@@ -8,6 +8,7 @@ use super::pose::{BONES, Bone, Pose, Spot};
 use super::skin::{CARRIED, FigureMaterial, Look, Marks, Wardrobe};
 use crate::combat::{Word, held};
 use crate::data::load_ron;
+use crate::door::Needed;
 use crate::world::{KitMeshes, KitRules, WorldMaterials};
 use bevy::camera::primitives::Aabb;
 use bevy::camera::visibility::NoAutoAabb;
@@ -163,11 +164,7 @@ pub fn dress(
     bare: Query<(Entity, &Looks), Without<Rig>>,
 ) {
     for (body, looks) in &bare {
-        let handle = wardrobe
-            .figures
-            .entry(looks.name)
-            .or_insert_with(|| server.load(format!("figures/{}.fig", looks.name)))
-            .clone();
+        let handle = wardrobe.figure(&server, looks.name).clone();
         let Some(figure) = figures.get(&handle) else {
             continue;
         };
@@ -703,8 +700,10 @@ impl Rig {
 #[derive(Resource)]
 pub struct Library(Handle<Moves>);
 
-pub fn open_library(mut commands: Commands, server: Res<AssetServer>) {
-    commands.insert_resource(Library(server.load("figures/moves.bin")));
+pub fn open_library(mut commands: Commands, server: Res<AssetServer>, mut needed: ResMut<Needed>) {
+    let moves = server.load("figures/moves.bin");
+    needed.chapter.push(moves.clone().untyped());
+    commands.insert_resource(Library(moves));
 }
 
 /// Sends what happened to a body along with its mesh.

@@ -28,6 +28,7 @@ use crate::actor::{Act, Body, Looks, Marks, Posture};
 use crate::chapter::{ActiveChapter, ChapterId};
 use crate::combat::Vitals;
 use crate::dice::Dice;
+use crate::door::enter_chapter;
 use crate::foe::{self, Rank};
 use crate::hero::{Arsenal, ClassId, Hero};
 use crate::quest::{Journey, tale};
@@ -104,9 +105,7 @@ impl WorldChange {
         match self {
             Self::Play(chapter) => {
                 world.resource_mut::<ActiveChapter>().0 = chapter;
-                world
-                    .resource_mut::<NextState<GameState>>()
-                    .set(GameState::Playing);
+                enter_chapter(world);
             }
             Self::Hero(class, level) => world.insert_resource(Record::new(class, level)),
             Self::Story(step) => {

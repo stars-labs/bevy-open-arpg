@@ -8,6 +8,7 @@ use crate::actor::{Act, Body, Deed, Looks, Marks};
 use crate::chapter::ActiveChapter;
 use crate::combat::Vitals;
 use crate::dice::Dice;
+use crate::door::Bound;
 use crate::foe::{self, Rank};
 use crate::hero::{Arsenal, Boons, FLASKS, Growth, Hero, Route, Stat};
 use crate::input::Intent;
@@ -293,6 +294,7 @@ pub struct Hands<'w, 's> {
     record: ResMut<'w, Record>,
     page: ResMut<'w, NextState<Page>>,
     state: ResMut<'w, NextState<GameState>>,
+    bound: ResMut<'w, Bound>,
     write: MessageWriter<'w, WriteDown>,
     used: MessageWriter<'w, Used>,
 }
@@ -442,6 +444,7 @@ pub fn make_use(
                 &mut chapter,
                 &mut world.record,
                 &mut journey,
+                &mut world.bound,
                 &mut world.state,
             );
         }

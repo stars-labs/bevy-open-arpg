@@ -13,7 +13,7 @@ pub use class::{Class, ClassId, Order, Rune, Skill, Slot};
 pub use fight::{Arsenal, FLASKS, Ordered, Refused};
 pub use growth::{Boons, Growth, LAST_LEVEL, Risen, needed};
 pub use sheet::{Sheet, Stat, Virtue};
-pub use spirit::{Bond, LURE, Spirit, lures};
+pub use spirit::{Bond, LURE, Spirit, companions, lures};
 pub use steer::{Focus, Route};
 pub use talent::{Branch, ROW, Talent, branches};
 pub use virtue::{Arced, Memory, Tolled};

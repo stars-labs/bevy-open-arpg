@@ -9,6 +9,7 @@ mod tracks;
 use crate::GameState;
 use crate::data::load_ron;
 use crate::dice::Dice;
+use crate::door::Needed;
 use crate::hero::Hero;
 use crate::settings::Settings;
 use crate::world::from_screen;
@@ -139,15 +140,17 @@ impl Plugin for SoundPlugin {
 }
 
 /// Finds all files at once, so that nothing is missing in the first fight.
-fn open(mut commands: Commands, server: Res<AssetServer>) {
+fn open(mut commands: Commands, server: Res<AssetServer>, mut needed: ResMut<Needed>) {
     let table: HashMap<String, Sound> = load_ron("sounds.ron");
-    let files = table
+    let files: HashMap<String, Vec<Handle<AudioSource>>> = table
         .iter()
         .map(|(name, sound)| {
             let files = (1..=sound.files).map(|i| server.load(format!("audio/{name}_{i}.ogg")));
             (name.clone(), files.collect())
         })
         .collect();
+    let all = files.values().flatten().cloned();
+    needed.chapter.extend(all.map(Handle::untyped));
     commands.insert_resource(Sounds {
         table,
         files,

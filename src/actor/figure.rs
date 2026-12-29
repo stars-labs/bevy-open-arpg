@@ -31,6 +31,8 @@ pub struct Figure {
     pub cape: Vec<Vec3>,
     /// How far the back stands out behind the line from the chest to the hips, in equal steps.
     pub back: [f32; TRUNK],
+    /// How far the left and the right shoulder piece stand out behind the joint of the arm.
+    pub pads: [f32; 2],
 }
 
 pub const TRUNK: usize = 5;
@@ -81,7 +83,28 @@ fn back_of(parts: impl Iterator<Item = (Vec3, u16)>, chest: Vec3, hips: Vec3) ->
     back
 }
 
-fn read_figure(bytes: &[u8]) -> Result<(Mesh, Vec<Mat4>, FigureHeader, [f32; TRUNK]), String> {
+/// What an arm wears around its joint and stands out behind it.
+fn pad_of(parts: impl Iterator<Item = (Vec3, u16)>, arm: Bone, joint: Vec3) -> f32 {
+    let collar = arm as u16 - 1;
+    parts
+        .filter(|(place, bone)| (collar..=arm as u16).contains(bone) && place.distance(joint) < PAD)
+        .map(|(place, _)| joint.z - place.z)
+        .fold(0.0, f32::max)
+}
+
+/// No shoulder piece reaches farther than this from the joint.
+const PAD: f32 = 0.26;
+
+/// The body of a file: its mesh, the bones as it was made, and its shape from behind.
+struct Read {
+    mesh: Mesh,
+    bind: Vec<Mat4>,
+    header: FigureHeader,
+    back: [f32; TRUNK],
+    pads: [f32; 2],
+}
+
+fn read_figure(bytes: &[u8]) -> Result<Read, String> {
     let (header, body): (FigureHeader, _) = open(bytes, b"FIGR")?;
     let (count, corners) = (header.vertices, header.triangles * 3);
     if body.len() != count * ROW + corners * 2 || header.rest.len() != BONES {
@@ -109,17 +132,20 @@ fn read_figure(bytes: &[u8]) -> Result<(Mesh, Vec<Mat4>, FigureHeader, [f32; TRU
             f32::from(row[24 + i]) / 255.0
         }));
     }
-    let parts = places.iter().zip(&joints).zip(&weights);
-    let back = back_of(
-        parts.map(
+    let parts: Vec<(Vec3, u16)> = places
+        .iter()
+        .zip(&joints)
+        .zip(&weights)
+        .map(
             |((place, joints), weights): ((&Triple, &[u16; 4]), &[f32; 4])| {
                 let strongest = (0..4).max_by(|a, b| weights[*a].total_cmp(&weights[*b]));
                 (Vec3::from(*place), joints[strongest.unwrap_or(0)])
             },
-        ),
-        header.rest[Bone::Chest as usize].0.into(),
-        header.rest[Bone::Hips as usize].0.into(),
-    );
+        )
+        .collect();
+    let joint = |bone: Bone| Vec3::from(header.rest[bone as usize].0);
+    let back = back_of(parts.iter().copied(), joint(Bone::Chest), joint(Bone::Hips));
+    let pads = [Bone::ArmL, Bone::ArmR].map(|arm| pad_of(parts.iter().copied(), arm, joint(arm)));
     let corners = corners
         .chunks_exact(2)
         .map(|c| u16::from_le_bytes([c[0], c[1]]))
@@ -144,7 +170,13 @@ fn read_figure(bytes: &[u8]) -> Result<(Mesh, Vec<Mat4>, FigureHeader, [f32; TRU
             Mat4::from_rotation_translation(Quat::from_array(turn), at.into()).inverse()
         })
         .collect();
-    Ok((mesh, bind, header, back))
+    Ok(Read {
+        mesh,
+        bind,
+        header,
+        back,
+        pads,
+    })
 }
 
 #[derive(Default, TypePath)]
@@ -163,7 +195,13 @@ impl AssetLoader for FigureLoader {
     ) -> Result<Figure, BevyError> {
         let mut bytes = Vec::new();
         reader.read_to_end(&mut bytes).await?;
-        let (mesh, bind, header, back) = read_figure(&bytes)?;
+        let Read {
+            mesh,
+            bind,
+            header,
+            back,
+            pads,
+        } = read_figure(&bytes)?;
         let rest: [Spot; BONES] = std::array::from_fn(|i| Spot {
             at: header.rest[i].0.into(),
             turn: Quat::from_array(header.rest[i].1),
@@ -179,6 +217,7 @@ impl AssetLoader for FigureLoader {
             rest,
             cape: header.cape.iter().map(|&at| at.into()).collect(),
             back,
+            pads,
         })
     }
 
@@ -352,5 +391,20 @@ mod tests {
             back.map(|out| (out * 100.0).round()),
             [10.0, 0.0, 24.0, 0.0, 12.0]
         );
+    }
+
+    #[test]
+    fn a_shoulder_piece_is_measured_behind_its_joint() {
+        let joint = Vec3::new(0.2, 1.5, 0.0);
+        let parts = [
+            (Vec3::new(0.2, 1.55, -0.11), Bone::ArmL as u16 - 1),
+            (Vec3::new(0.25, 1.5, -0.17), Bone::ArmL as u16),
+            // The back, the elbow and the other arm do not count.
+            (Vec3::new(0.1, 1.5, -0.20), Bone::Chest as u16),
+            (Vec3::new(0.5, 1.4, -0.30), Bone::ArmL as u16),
+            (Vec3::new(0.2, 1.5, -0.22), Bone::ArmR as u16),
+        ];
+        let pad = pad_of(parts.into_iter(), Bone::ArmL, joint);
+        assert!((pad - 0.17).abs() < 1e-5, "{pad}");
     }
 }

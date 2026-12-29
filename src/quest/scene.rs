@@ -54,7 +54,7 @@ fn number_of(chapter: ActiveChapter, at: &str) -> usize {
 }
 
 /// A story opens close to the hero, who kneels by the fire.
-pub fn raise_curtain(
+pub fn open_on_hero(
     chapter: Res<ActiveChapter>,
     journey: Res<Journey>,
     ground: Res<Ground>,
