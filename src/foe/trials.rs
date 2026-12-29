@@ -1,5 +1,6 @@
 //! Enemies on a flat field: do they behave like a pack?
 
+use super::mind::State;
 use super::{Foe, Mind, Role, foe_kind};
 use crate::GameState;
 use crate::actor::{Act, Body};
@@ -186,6 +187,19 @@ fn every_foe_of_the_data_finds_something_to_do() {
         assert!(foe_kind(id).1.role != Role::Thief);
         assert!(arena.struck(arena.hero) >= 2, "{id} never hits");
     }
+}
+
+#[test]
+fn whoever_was_lured_too_far_goes_home_and_does_not_stand_about() {
+    let mut arena = Arena::new(ClassId::Stalker, 5, Ground::flat(3), 3);
+    let foe = arena.foe("skeleton", Vec2::new(0.0, 6.0), 5);
+    arena.change::<Mind>(foe, |mind| {
+        mind.home = Vec2::new(0.0, 42.0);
+        mind.state = State::Fighting;
+    });
+    arena.run(3.0);
+    let gone = arena.at(foe).y - 6.0;
+    assert!(gone > 5.0, "{gone} m toward home in three seconds");
 }
 
 #[test]
