@@ -88,6 +88,19 @@ async function pace(page, seconds) {
   return `middle ${share(0.5)} ms, one in ten ${share(0.9)} ms, worst ${share(1)} ms`;
 }
 
+/** Keeps hold of the program's memory. It never shrinks: its size is its peak. */
+const watchMemory = () => {
+  for (const name of ['instantiate', 'instantiateStreaming']) {
+    const own = WebAssembly[name];
+    WebAssembly[name] = async (...given) => {
+      const made = await own.apply(WebAssembly, given);
+      window.programMemory = (made.instance ?? made).exports.memory;
+      return made;
+    };
+  }
+};
+const weight = async page => `${(await page.evaluate(() => window.programMemory.buffer.byteLength) / 1e6).toFixed(0)} MB of memory`;
+
 async function firstVisit(page, url) {
   await page.goto(url);
   await page.locator('#start').waitFor();
@@ -98,7 +111,7 @@ async function firstVisit(page, url) {
   await page.waitForTimeout(2500);
   await picture(page, 'desk-2-title');
   const loaded = asked.reduce((sum, own) => sum + own.bytes, 0);
-  passed(`the title is there after ${(loaded / 1e6).toFixed(1)} MB`);
+  passed(`the title is there after ${(loaded / 1e6).toFixed(1)} MB, with ${await weight(page)}`);
 
   const click = async (x, y) => { const spot = at(page, x, y); await page.mouse.move(spot.x, spot.y); await page.waitForTimeout(250); await page.mouse.click(spot.x, spot.y, {delay: 80}); };
   await click(0.111, 0.692);
@@ -122,7 +135,7 @@ async function firstVisit(page, url) {
   await page.keyboard.press('KeyQ', {delay: 80});
   await page.waitForTimeout(400);
   const road = await picture(page, 'desk-6-road');
-  passed('frames on the road: ' + await pace(page, 6));
+  passed('frames on the road: ' + await pace(page, 6) + ', ' + await weight(page));
   for (const [key, name] of [['KeyI', 'hero'], ['KeyK', 'skills'], ['KeyJ', 'journal']]) {
     await page.keyboard.press(key, {delay: 80});
     await page.waitForTimeout(1500);
@@ -147,7 +160,7 @@ async function nextVisit(page, url) {
   await picture(page, 'phone-3-camp');
   await finger(page, at(page, 0.15, 0.72), at(page, 0.19, 0.50), 2500);
   const road = await picture(page, 'phone-4-road');
-  passed('frames on the phone: ' + await pace(page, 4));
+  passed('frames on the phone: ' + await pace(page, 4) + ', ' + await weight(page));
   await finger(page, at(page, 0.697, 0.075));
   await page.waitForTimeout(1500);
   opened(road, await picture(page, 'phone-5-hero'), 'hero');
@@ -170,6 +183,7 @@ async function nextVisit(page, url) {
       viewport: size, hasTouch: phone, isMobile: phone,
     });
     const page = await context.newPage();
+    await page.addInitScript(watchMemory);
     page.on('pageerror', error => { if (!/Using exceptions for control flow/.test(error.message)) faults.push(error.message); });
     page.on('console', message => {
       told.push(`${message.type()}: ${message.text()}`);
