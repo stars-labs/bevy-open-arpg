@@ -5,6 +5,7 @@ use crate::chapter::{ActiveChapter, ChapterId};
 use crate::combat::Vitals;
 use crate::dice::Dice;
 use crate::door::Bound;
+use crate::foe::{Foe, Rank};
 use crate::hero::{Arsenal, ClassId, Growth, Hero};
 use crate::loot::{Find, Gear, Item, Luck, Place, Rarity, Stock, drop_beside};
 use crate::quest::{Journey, tale};
@@ -152,6 +153,7 @@ fn go(
     mut state: ResMut<NextState<GameState>>,
     mut bound: ResMut<Bound>,
     hero: Query<(&Growth, &Gear, &Arsenal, &Vitals), With<Hero>>,
+    foes: Query<(&Foe, &Vitals)>,
 ) {
     for wish in wishes.read() {
         let done = match wish {
@@ -166,6 +168,14 @@ fn go(
                 };
                 if may {
                     record.take_down(growth, gear, arsenal, *luck);
+                    if *wish == Wish::Rise {
+                        let before = |(foe, vitals): &(&Foe, &Vitals)| {
+                            foe.rank == Rank::Boss && !vitals.dead
+                        };
+                        for (foe, vitals) in foes.iter().filter(before) {
+                            journey.leave_wound(foe.id, vitals.share());
+                        }
+                    }
                     journey.leave_unfinished(tale(chapter.0));
                     if let Wish::Travel(well) = wish {
                         journey.settle(well);

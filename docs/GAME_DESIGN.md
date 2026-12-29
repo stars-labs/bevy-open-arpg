@@ -46,7 +46,7 @@ The tale is told while walking: people and enemies speak in lines below the pict
 
 ## Failing and saving
 
-Whoever falls rises at the last place of rest; what was killed stays dead, an unfinished boss begins anew. The game saves by itself, one hero for each class. `src/record.rs`.
+Whoever falls rises at the last place of rest; what was killed stays dead, and a boss has to be called again, but half of what it lost in the last fight stays lost: nobody runs against the same wall for ever. The game saves by itself, one hero for each class. `src/record.rs`.
 
 ## The picture
 

@@ -2,8 +2,8 @@
 
 use super::Open;
 use crate::GameState;
-use crate::combat::Hurt;
-use crate::foe::Foe;
+use crate::combat::{Hurt, Vitals};
+use crate::foe::{Foe, Mind, Rank};
 use crate::hero::Hero;
 use crate::lang::{L, Lang};
 use crate::loot::Rarity;
@@ -17,9 +17,12 @@ use crate::ui::tip;
 use crate::wish::Wish;
 use bevy::prelude::*;
 
-/// What has felled the hero.
+/// Who has felled the hero, and in the fight with which boss.
 #[derive(Resource, Clone, Debug, Default)]
-pub struct Felled(Option<String>);
+pub struct Felled {
+    by: Option<String>,
+    boss: Option<String>,
+}
 
 pub fn plugin(app: &mut App) {
     app.init_resource::<Felled>().add_systems(
@@ -34,7 +37,7 @@ pub fn plugin(app: &mut App) {
 fn watch(
     mut hurts: MessageReader<Hurt>,
     hero: Query<Entity, With<Hero>>,
-    foes: Query<&Foe>,
+    foes: Query<(&Foe, &Mind, &Vitals)>,
     mut felled: ResMut<Felled>,
 ) {
     let Ok(hero) = hero.single() else {
@@ -44,9 +47,13 @@ fn watch(
         if hurt.to != hero {
             continue;
         }
-        if let Some(foe) = hurt.by.and_then(|by| foes.get(by).ok()) {
-            felled.0 = Some(foe.name());
+        if let Some((foe, ..)) = hurt.by.and_then(|by| foes.get(by).ok()) {
+            felled.by = Some(foe.name());
         }
+        let boss = foes
+            .iter()
+            .find(|(foe, mind, vitals)| foe.rank == Rank::Boss && !vitals.dead && mind.fights());
+        felled.boss = boss.map(|(foe, ..)| foe.name());
     }
 }
 
@@ -102,18 +109,26 @@ pub fn fallen(root: &mut ChildSpawnerCommands, open: &Open) {
         })
         .with_children(|words| {
             great(words, &kit, L("你倒下了", "You Have Fallen").get(), blood);
-            if let Some(by) = &open.last.0 {
+            if let Some(by) = &open.last.by {
                 let by = match Lang::current() {
                     Lang::Chinese => format!("{by}夺走了你最后一口气"),
                     Lang::English => format!("{by} took your last breath"),
                 };
                 words.spawn(kit.write(kit.text(21.0).of(BONE).lit().centred(), by));
             }
-            let hope = L(
-                "灰烬记得每一个名字。火还没有熄灭。",
-                "The ash remembers every name. The fire has not gone out.",
-            );
-            words.spawn(kit.write(kit.text(17.0).of(DIM).lit().centred(), hope.get()));
+            let hope = match (&open.last.boss, Lang::current()) {
+                (Some(boss), Lang::Chinese) => format!("你给{boss}留下的伤，有一半再也不会愈合。"),
+                (Some(boss), Lang::English) => {
+                    format!("Half of the wounds you gave {boss} will never close.")
+                }
+                (None, _) => L(
+                    "灰烬记得每一个名字。火还没有熄灭。",
+                    "The ash remembers every name. The fire has not gone out.",
+                )
+                .get()
+                .to_string(),
+            };
+            words.spawn(kit.write(kit.text(17.0).of(DIM).lit().centred(), hope));
         });
         c.spawn(Node {
             align_items: AlignItems::Center,

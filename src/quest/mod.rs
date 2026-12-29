@@ -17,7 +17,7 @@ pub use things::{Awakened, Bar, Near, Usable, Used};
 
 use crate::chapter::ActiveChapter;
 use crate::combat::{BlowSet, Vitals};
-use crate::foe::{self, Foe, Packs, Rank, Slain};
+use crate::foe::{self, Foe, Mind, Packs, Rank, Slain};
 use crate::fx::FxSet;
 use crate::hero::Hero;
 use crate::record::{Record, WriteDown};
@@ -44,7 +44,13 @@ pub struct Journey {
     emptied: Vec<IVec2>,
     /// The anchor at which a fallen hero comes back.
     rest: Option<String>,
+    /// The share of its life that a boss has lost for good to a hero who fell before it.
+    wounds: Vec<(String, f32)>,
 }
+
+/// What a boss does not get back of what a fallen hero took from it, and what it always keeps.
+const STAYS: f32 = 0.5;
+const KEEPS: f32 = 0.3;
 
 /// A step is done and the next one begins.
 #[derive(Message, Clone, Copy, Debug)]
@@ -79,6 +85,21 @@ impl Journey {
 
     pub fn has_used(&self, thing: &str) -> bool {
         self.used.iter().any(|own| own == thing)
+    }
+
+    pub fn wound_of(&self, boss: &str) -> f32 {
+        let own = self.wounds.iter().find(|(own, _)| own == boss);
+        own.map_or(0.0, |(_, wound)| *wound)
+    }
+
+    /// The hero has fallen before a boss that has this share of its life left. Half of what
+    /// it lost since it was called stays open, so that every fight brings its end nearer.
+    pub fn leave_wound(&mut self, boss: &str, share: f32) {
+        let old = self.wound_of(boss);
+        let lost = (1.0 - old - share).max(0.0);
+        self.wounds.retain(|(own, _)| own != boss);
+        let wound = (old + lost * STAYS).min(1.0 - KEEPS);
+        self.wounds.push((boss.to_string(), wound));
     }
 
     /// Whether anything has been done in it yet.
@@ -280,6 +301,7 @@ impl Plugin for QuestPlugin {
                     things::look_around,
                     things::make_use,
                     things::wake,
+                    bear_wounds,
                     rift::pour,
                     count_the_fallen.after(BlowSet),
                     advance,
@@ -326,6 +348,23 @@ fn count_the_fallen(
             && !journey.is_quiet(square)
         {
             journey.quiet.push(square);
+        }
+    }
+}
+
+/// A boss comes with the wounds that have stayed open. The turns of its fight that the hero
+/// has already lived through do not come again.
+fn bear_wounds(journey: Res<Journey>, mut new: Query<(&Foe, &mut Mind, &mut Vitals), Added<Foe>>) {
+    for (foe, mut mind, mut vitals) in &mut new {
+        if foe.rank == Rank::Boss {
+            let share = 1.0 - journey.wound_of(foe.id);
+            vitals.life = vitals.most * share;
+            mind.turned = foe
+                .kind
+                .turns
+                .iter()
+                .filter(|turn| share < turn.below)
+                .count();
         }
     }
 }

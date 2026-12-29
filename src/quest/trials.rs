@@ -5,6 +5,7 @@ use super::*;
 use crate::arena::Arena;
 use crate::chapter::ChapterId;
 use crate::hero::{Arsenal, ClassId, Growth, Slot, needed};
+use crate::wish::Wish;
 use crate::world::{Ground, find_site, ground_of, on_foot};
 use bevy::platform::collections::HashMap;
 use std::collections::VecDeque;
@@ -243,6 +244,40 @@ fn the_second_chapter_can_be_walked_to_its_end() {
         .set(Page::None);
     arena.run(2.0);
     assert_eq!(page(&arena), Page::None, "and is told once");
+}
+
+/// Calls Malrec, takes his life down to a share and falls; with how much he had come.
+fn fall_before_malrec(arena: &mut Arena, share: f32) -> f32 {
+    go_and_use(arena, "altar");
+    arena.run(2.0);
+    let world = arena.app.world_mut();
+    let mut foes = world.query::<(Entity, &Foe)>();
+    let malrec = foes.iter(world).find(|(_, foe)| foe.id == "malrec");
+    let (malrec, _) = malrec.expect("Malrec");
+    let came = arena.get::<Vitals>(malrec).share();
+    arena.change::<Vitals>(malrec, |vitals| vitals.life = vitals.most * share);
+    arena.change::<Vitals>(arena.hero, |vitals| {
+        vitals.life = 0.0;
+        vitals.dead = true;
+    });
+    arena.app.world_mut().write_message(Wish::Rise);
+    arena.run(0.5);
+    assert!(!arena.get::<Vitals>(arena.hero).dead, "the hero rises");
+    came
+}
+
+#[test]
+fn a_boss_keeps_half_of_the_wounds_of_a_lost_fight() {
+    let mut arena = Arena::on_map(ClassId::Warden, 12, ChapterId::AshenReliquary, 15);
+    arena.app.world_mut().resource_mut::<Journey>().seals = 3;
+    beat(&mut arena, "nave_b");
+    let came = [0.4, 0.3, 0.1].map(|share| fall_before_malrec(&mut arena, share));
+    for (came, share) in came.into_iter().zip([1.0, 0.7, 0.5]) {
+        assert!(
+            (came - share).abs() < 0.02,
+            "he comes with {came}, not {share}"
+        );
+    }
 }
 
 #[test]
