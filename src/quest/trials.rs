@@ -240,6 +240,35 @@ fn the_second_chapter_can_be_walked_to_its_end() {
 }
 
 #[test]
+fn no_boss_carries_off_a_hero_who_stands_still() {
+    let fights = [
+        (ChapterId::AshenReliquary, "nave_b", "altar"),
+        (ChapterId::HollowBastion, "bells", "great_bell"),
+        (ChapterId::HollowBastion, "hall", "throne"),
+    ];
+    let carried = fights.map(|(chapter, guard, altar)| {
+        let mut arena = Arena::on_map(ClassId::Embercaller, 14, chapter, 13);
+        arena.app.world_mut().resource_mut::<Journey>().seals = 3;
+        beat(&mut arena, guard);
+        go_and_use(&mut arena, altar);
+        let (hero, from) = (arena.hero, arena.at(arena.hero));
+        let mut far = 0.0f32;
+        for _ in 0..2400 {
+            arena.change::<Vitals>(hero, |vitals| vitals.life = vitals.most);
+            arena.step();
+            let at = arena.at(hero);
+            let ground = arena.app.world().resource::<Ground>();
+            assert!(ground.fits(at, 0.4), "{altar}: off the floor at {at}");
+            far = far.max(at.distance(from));
+        }
+        let blows = arena.struck(hero);
+        assert!(blows > 10, "{altar}: only {blows} blows");
+        (altar, far, arena.at(hero))
+    });
+    assert!(carried.iter().all(|(_, far, _)| *far < 5.0), "{carried:?}");
+}
+
+#[test]
 fn the_wilderness_remembers_who_has_fallen_and_what_was_opened() {
     let mut arena = Arena::on_map(ClassId::Warden, 9, ChapterId::AshenReliquary, 11);
     let spawn = arena.at(arena.hero);
