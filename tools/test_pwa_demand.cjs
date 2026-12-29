@@ -12,6 +12,7 @@ const {rpc: fullRpc, waiting, install} = require('./test_pwa_cache.cjs');
 const rpc = (page, target, type, extra = {}) => fullRpc(page, target, type, {groups: undefined, ...extra});
 const ROOT = path.resolve(__dirname, '..');
 const OUTPUT = path.resolve(process.env.PWA_TEST_OUTPUT || 'target/pwa-demand-tests');
+const WALLS = 'one stone upon another, '.repeat(500);
 const passed = [], receipts = [];
 const pass = message => { passed.push(message); console.log('PASS ' + message); };
 const read = (page, file) => page.evaluate(file => fetch('./' + file).then(async r => { if (!r.ok) throw Error(String(r.status)); return r.text(); }), file);
@@ -40,13 +41,14 @@ async function main() {
     const directory = path.join(temporary, revision);
     await fs.mkdir(path.join(directory, 'pkg'), {recursive:true});
     await fs.mkdir(path.join(directory, 'assets/models'), {recursive: true});
-    await fs.mkdir(path.join(directory, 'assets/data'), {recursive: true});
+    await fs.mkdir(path.join(directory, 'assets/shaders'), {recursive: true});
     await fs.mkdir(path.join(directory, 'THIRD_PARTY_NOTICES'), {recursive: true});
     const shell = revision === 'v1' ? 'v1' : 'v2';
     await fs.writeFile(path.join(directory, 'index.html'), `<!doctype html><html><head><link rel="icon" href="data:,"></head><body><h1>${shell}</h1><p>On-demand update integration fixture</p></body></html>`);
     await fs.writeFile(path.join(directory, 'assets/models/enemy.glb'), revision === 'v1' ? 'enemy-v1' : revision === 'v4' ? 'enemy-v4' : 'enemy-v2');
     await fs.writeFile(path.join(directory, 'assets/models/shared.glb'), 'shared-model');
-    await fs.writeFile(path.join(directory, 'assets/data/campaign.json'), JSON.stringify({damage: revision === 'v1' || revision === 'v2' ? 1 : 2}));
+    await fs.writeFile(path.join(directory, 'assets/models/walls.glb'), WALLS);
+    await fs.writeFile(path.join(directory, 'assets/shaders/sky.wgsl'), revision === 'v1' || revision === 'v2' ? 'dusk' : 'dawn');
     await fs.writeFile(path.join(directory, 'THIRD_PARTY_NOTICES/license.txt'), 'optional-license-' + revision);
     const engine = Buffer.from('same-engine-for-data-only-update');
     await fs.writeFile(path.join(directory, 'pkg/bevy_open_arpg_bg.wasm'), engine);
@@ -69,7 +71,7 @@ async function main() {
     response.setHeader('Service-Worker-Allowed', '/game/');
     if (!pathname.startsWith('/game/') || transport.includes('..')) { response.writeHead(404).end(); return; }
     try {
-      let bytes = await fs.readFile(path.join(immutable?.directory || fixtures[current].directory, relative));
+      let bytes = await fs.readFile(path.join(immutable?.directory || fixtures[current].directory, immutable ? transport : relative));
       if (corrupt && immutable?.file.path === 'assets/models/enemy.glb' && immutable.directory === fixtures.v4.directory) bytes = Buffer.alloc(bytes.length, 88);
       response.setHeader('Content-Type', relative.endsWith('.js') ? 'text/javascript' : relative.endsWith('.html') ? 'text/html' : relative.endsWith('.json') ? 'application/json' : 'application/octet-stream');
       if (holdCombat && relative === 'assets/models/shared.glb') {
@@ -130,7 +132,11 @@ async function main() {
     assert.equal(requests.filter(r => r.path === 'assets/models/enemy.glb').length, 1, 'verified earlier file survives cancel and is reused');
     assert.equal(requests.filter(r => r.path === 'assets/models/shared.glb').length, 2, 'partial file is fetched again');
     pass('canceling chapter download leaves launcher usable and retry reuses already verified files');
-    assert.deepEqual([...new Set(requests.filter(r => r.path !== 'sw.js').map(r => r.path))].sort(), ['assets/models/enemy.glb', 'assets/models/shared.glb']);
+    assert.deepEqual([...new Set(requests.filter(r => r.path !== 'sw.js').map(r => r.path))].sort(), ['assets/models/enemy.glb', 'assets/models/shared.glb', 'assets/models/walls.glb']);
+    assert.equal(await read(page, 'assets/models/walls.glb'), WALLS);
+    const walls = fixtures.v2.manifest.files.find(file => file.path === 'assets/models/walls.glb');
+    assert.ok(walls.packed && walls.bytes < WALLS.length / 10);
+    pass('packed models travel small and are unpacked before the game reads them');
     assert.equal(await read(page, 'assets/models/enemy.glb'), 'enemy-v2');
     save('first-chapter-combat');
     assert.equal((await rpc(page, 'controller', 'PREPARE', {target: 'current', groups: ['combat']})).downloadBytes, 0);
@@ -140,9 +146,9 @@ async function main() {
     current = 'v3'; await candidate(page); requests.length = 0;
     await accept(page, ['core', 'combat']);
     pass('installed group ledger survives worker activation before navigation or status can reconstruct it');
-    assert.deepEqual(requests.filter(r => r.path !== 'sw.js').map(r => r.path), ['assets/data/campaign.json'], JSON.stringify(requests));
-    assert.deepEqual(JSON.parse(await read(page, 'assets/data/campaign.json')), {damage: 2});
-    save('data-only-upgrade'); pass('chapter balance-only update downloads one JSON file and no engine, model or unused optional files');
+    assert.deepEqual(requests.filter(r => r.path !== 'sw.js').map(r => r.path), ['assets/shaders/sky.wgsl'], JSON.stringify(requests));
+    assert.equal(await read(page, 'assets/shaders/sky.wgsl'), 'dawn');
+    save('shader-only-upgrade'); pass('an update of one shader downloads this file and no engine, model or unused optional files');
 
     current = 'v4'; await candidate(page); corrupt = true; requests.length = 0;
     const rejected = await rpc(page, 'waiting', 'PREPARE');

@@ -8,6 +8,7 @@ use crate::actor::{Act, Body, Deed, Looks, Marks};
 use crate::chapter::ActiveChapter;
 use crate::combat::Vitals;
 use crate::dice::Dice;
+use crate::door::Bound;
 use crate::foe::{self, Rank};
 use crate::hero::{Arsenal, Boons, FLASKS, Growth, Hero, Route, Stat, Taught};
 use crate::input::Intent;
@@ -304,6 +305,7 @@ pub struct Hands<'w, 's> {
     record: ResMut<'w, Record>,
     page: ResMut<'w, NextState<Page>>,
     state: ResMut<'w, NextState<GameState>>,
+    bound: ResMut<'w, Bound>,
     write: MessageWriter<'w, WriteDown>,
     used: MessageWriter<'w, Used>,
     taught: MessageWriter<'w, Taught>,
@@ -337,10 +339,14 @@ pub fn make_use(
     }
     let way = (stand.translation - hero.translation).xz();
     body.look_along(way);
-    act.begin(Deed::new("interact", 0.22, 0.30));
     let at = stand.translation;
     let placing = thing.placing;
     let what = &placing.what;
+    act.begin(if matches!(what, Thing::Chest { .. }) {
+        Deed::new("open", 0.0, 0.70)
+    } else {
+        Deed::new("interact", 0.22, 0.30)
+    });
     let class = arsenal.class.id;
     let level = growth.level;
     match what {
@@ -453,6 +459,7 @@ pub fn make_use(
                 &mut chapter,
                 &mut world.record,
                 &mut journey,
+                &mut world.bound,
                 &mut world.state,
             );
         }

@@ -31,7 +31,7 @@ pub struct Mood {
 /// stone a sheen, and far enough to the left that no puddle mirrors it into the picture.
 pub const MOON: Vec3 = Vec3::new(-0.02, 0.72, -0.69);
 /// Radius of the opening in walls that hide the hero, in metres.
-const OPENING: f32 = 3.4;
+const OPENING: f32 = 2.6;
 /// Share of the way to the next mood that is walked in a second.
 const GLIDE: f32 = 1.1;
 
@@ -44,6 +44,8 @@ struct Place {
     sky: Rgb,
     horizon: Rgb,
     bounce: Rgb,
+    /// Share of the moonlight that lies on what faces the viewer.
+    front: f32,
     /// How clearly smooth things mirror the sky.
     mirror: f32,
     /// What a white wall looks like that faces the moon; how much of it passing clouds
@@ -86,7 +88,7 @@ impl Light {
             mood: Mood {
                 sky: with(place.sky, place.mirror),
                 horizon: with(place.horizon, place.halo),
-                bounce: with(place.bounce, 0.0),
+                bounce: with(place.bounce, place.front),
                 moon: MOON.normalize().extend(place.glint),
                 moonlight: with(place.moonlight, place.clouds),
                 mist: with(place.mist, place.mist_thick),

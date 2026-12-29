@@ -4,6 +4,7 @@
 use crate::chapter::{ActiveChapter, ChapterId};
 use crate::combat::Vitals;
 use crate::dice::Dice;
+use crate::door::Bound;
 use crate::hero::{Arsenal, ClassId, Growth, Hero};
 use crate::loot::{Find, Gear, Item, Luck, Place, Rarity, Stock, drop_beside};
 use crate::quest::{Journey, tale};
@@ -139,6 +140,7 @@ fn go(
     mut write: MessageWriter<WriteDown>,
     mut page: ResMut<NextState<Page>>,
     mut state: ResMut<NextState<GameState>>,
+    mut bound: ResMut<Bound>,
     hero: Query<(&Growth, &Gear, &Arsenal, &Vitals), With<Hero>>,
 ) {
     for wish in wishes.read() {
@@ -180,7 +182,7 @@ fn go(
                     *luck = new.luck;
                     *record = new;
                     write.write(WriteDown);
-                    state.set(GameState::Playing);
+                    bound.enter_chapter(&mut state);
                 }
                 done
             }
@@ -202,13 +204,14 @@ pub fn set_out_for(
     chapter: &mut ActiveChapter,
     record: &mut Record,
     journey: &mut Journey,
+    bound: &mut Bound,
     state: &mut NextState<GameState>,
 ) {
     *journey = Journey::default();
     record.journey = journey.clone();
     record.chapter = to;
     chapter.0 = to;
-    state.set(GameState::Playing);
+    bound.enter_chapter(state);
 }
 
 #[cfg(test)]

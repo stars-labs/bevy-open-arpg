@@ -72,8 +72,11 @@ impl Default for ViewRig {
 }
 
 impl ViewRig {
+    /// Metres from the eye to what it looks at.
     pub fn distance(&self) -> f32 {
-        self.reach().0
+        let usual = self.reach().0;
+        let glance = self.glance.as_ref();
+        glance.map_or(usual, |glance| usual.lerp(glance.distance, glance.share()))
     }
 
     /// Metres to the hero and degrees it looks down.
@@ -99,6 +102,15 @@ impl ViewRig {
             hold,
             time: 0.0,
         });
+    }
+
+    /// Begins close to something; then the eye rises to its place.
+    pub fn open(&mut self, at: Vec3, distance: f32, pitch: f32, hold: f32) {
+        self.jump();
+        self.glance(at, distance, pitch, hold);
+        if let Some(glance) = &mut self.glance {
+            glance.time = SWING;
+        }
     }
 
     /// Stands somewhere else than the player may go.
@@ -128,11 +140,11 @@ impl ViewRig {
 
     fn stand(&self) -> Transform {
         let mut focus = self.focus;
-        let (mut distance, mut pitch) = self.reach();
+        let distance = self.distance();
+        let mut pitch = self.reach().1;
         if let Some(glance) = &self.glance {
             let share = glance.share();
             focus = focus.lerp(glance.at, share);
-            distance = distance.lerp(glance.distance, share);
             pitch = pitch.lerp(glance.pitch, share);
         }
         let (sin, cos) = pitch.to_radians().sin_cos();

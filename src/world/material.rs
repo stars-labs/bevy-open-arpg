@@ -95,7 +95,8 @@ impl Material for KitMaterial {
         _: &MeshVertexBufferLayoutRef,
         _: MaterialPipelineKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
-        descriptor.primitive.cull_mode = Some(Face::Back);
+        // One looks into a stone where a wall is broken open around the hero.
+        descriptor.primitive.cull_mode = None;
         Ok(())
     }
 }

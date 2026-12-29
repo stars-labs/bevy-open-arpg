@@ -42,7 +42,7 @@ pub struct Attack {
     pub clip: Word,
     /// Seconds until the blow falls.
     pub windup: f32,
-    /// Seconds after it.
+    /// Seconds after the last blow.
     pub recovery: f32,
     /// Compared with the attacker's strength.
     #[serde(default = "one")]
@@ -76,6 +76,13 @@ pub struct Attack {
     pub look: Word,
     #[serde(skip)]
     pub source: Source,
+}
+
+impl Attack {
+    /// Seconds from its beginning until the body is free again.
+    pub fn secs(&self) -> f32 {
+        self.windup + self.again.0 as f32 * self.again.1 + self.recovery
+    }
 }
 
 fn one() -> f32 {

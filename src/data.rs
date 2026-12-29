@@ -8,11 +8,22 @@ pub fn load_ron<T: DeserializeOwned>(name: &str) -> T {
     ron::de::from_bytes(&bytes).unwrap_or_else(|error| panic!("assets/data/{name}: {error}"))
 }
 
-/// The folder that holds `assets`: where the program was built, or what the engine's own
-/// variable says.
+/// The folder that holds `assets`: what the engine's own variable says, beside the program
+/// when it was unpacked from a release, else where it was built.
 #[cfg(not(target_arch = "wasm32"))]
-pub fn home() -> String {
-    std::env::var("BEVY_ASSET_ROOT").unwrap_or_else(|_| env!("CARGO_MANIFEST_DIR").to_string())
+pub fn home() -> &'static str {
+    static HOME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    HOME.get_or_init(|| {
+        let beside = || {
+            let folder = std::env::current_exe().ok()?.parent()?.to_path_buf();
+            let there = folder.join("assets/data").is_dir();
+            there.then(|| folder.to_string_lossy().into_owned())
+        };
+        std::env::var("BEVY_ASSET_ROOT")
+            .ok()
+            .or_else(beside)
+            .unwrap_or_else(|| env!("CARGO_MANIFEST_DIR").to_string())
+    })
 }
 
 /// The bytes of a file under `assets`.

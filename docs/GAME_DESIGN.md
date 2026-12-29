@@ -1,53 +1,57 @@
-# 暗影圣匣 · 总策划
+# Game design
 
-本文件是全游戏策划的入口：定位、核心循环、系统总览、缺口与路线。各系统的详细设计放在同目录的专题文档里。
+What the game wants to be, how its parts serve that, and where each part is written down. Numbers are not repeated here: they live in `assets/data/*.ron`.
 
-## 定位
+## In one paragraph
 
-原创暗黑奇幻俯视角 ARPG。一局 20–40 分钟的章节推进，两章战役循环 + 无边荒野 + 裂隙/试炼等终局玩法。
-右键移动、左键攻击、Q/E/R 三个主动技能、Shift 闪避、Y 蓄能爆发。默认中文。
+One hero, two chapters, 20 to 40 minutes: a lone warden of a burnt country goes from a camp fire to the altar under the ash gate, and from a drowned shore to the bell tower of a hollow fortress. It is played from above, with few buttons that each do much, against packs that surround, shoot, charge and call. Every fight is short and readable, every level gives something to choose, and what is found changes how the hero fights and looks.
 
-三条体验支柱：
+## Three promises
 
-1. **出手有重量**：伤害在动作接触帧结算；近战卡刀拖刀，远程以命中后坐、接触碎屑和音效表达。
-2. **选择改变下一次出手**：职业、技能、符文、天赋、装备的每个选择都必须在下一场战斗里看得见。
-3. **每升一级都有新东西**：1–6 级每级解锁一个技能，之后巅峰等级持续给天赋点。
+1. **What you see is what happens.** A blow lands when the blade arrives, in the shape its trail draws. A red mark on the ground is exactly where it will hurt. A wall that is drawn stops a foot and an arrow, water stops a foot only.
+2. **A choice shows in the next fight.** Skills, runes, talents and legendary things change shapes, numbers of shots, trails and rhythm, not only sums.
+3. **No filler.** No errands, no daily tasks, no currencies beside gold. Side ways lead to something seen from afar: a chest, a shrine, a page of the tale, a rift.
 
-## 核心循环
+## Heroes
 
-```
-选职业 → 进章节 → 清怪/精英/事件 → 升级解锁技能 + 掉落装备 → 配技能与符文、点天赋
-      → 章节首领 → 下一章 / 更高难度 → 裂隙、试炼、悬赏等终局循环
-```
+Four classes, seven skills each (two movements, two for an area, two finishers, one great skill), of which four are on the keys; two runes for every skill, of which one is worn; three branches of five talents whose fifth is a crown, and only one crown is worn.
 
-## 系统总览
-
-| 系统 | 现状 | 详细设计 |
+| Class | Weapon | What it plays like |
 | --- | --- | --- |
-| 职业（3 个）、资源、职业特性 | 本轮新增 | `CLASS_SKILL_DESIGN.md` |
-| 技能书（每职业 6 主动 + 普攻）、槽位选配、符文 | 本轮新增（原为 3 个写死技能） | `CLASS_SKILL_DESIGN.md` |
-| 天赋（愤怒/活力/专注，各 8 阶，4/8 阶精通） | 已有，全职业通用 | `COMBAT_GROWTH.md` |
-| 命中表现（卡刀拖刀、六种符文接触语言） | 已有，扩展到投射物与落点技能 | `COMBAT_GROWTH.md` |
-| 等级 1–6 + 余烬巅峰 | 已有；1–6 级改为逐级解锁技能 | `CLASS_SKILL_DESIGN.md` |
-| 装备（7 部位、品质、宝石、淬炼、传奇之力、典籍、军械库） | 已有；武器名按职业显示 | — |
-| 圣匣共鸣套装、连招（引子 → 终结） | 已有；连招改为按槽位定义 | `CLASS_SKILL_DESIGN.md` |
-| 战役（两章 18 幕剧情、首领、无边荒野） | 已有 | README |
-| 终局（裂隙、试炼、方尖碑、悬赏、里程碑、挑战、图鉴、精通） | 已有 | README |
-| 同伴、药水、灵药、传送、死亡守护 | 已有，全职业通用 | README |
-| 存档（单槽 F5/F9）、难度记录 | 已有；新增职业与技能配置 | — |
+| Ashbound Warden | greatsword | goes in, breaks the ranks, knocks down what staggers, is hard to stop while striking |
+| Boneshot Stalker | bow | keeps moving, lines them up, bursts what is alone |
+| Embercaller | staff | paints the ground with fire and frost, explodes what burns, is thin |
+| Soulbinder | staff | commands a warden of souls, trades places with it, pays with it |
 
-## 已知缺口与后续路线（不在本轮范围）
+Evading has two charges and passes through blows. Four flasks refill at a well and by killing champions. `src/hero/`, `classes.ron`, `talents.ron`, `companions.ron`.
 
-- 手柄没有技能键位绑定。
-- 存档只有单槽，没有多角色列表；换职业需要开新局。
-- 武器外观不随掉落变化（每职业固定一把武器模型）。
-- 没有技能等级/技能点（成长由天赋与符文承担）；若后续要做，放在技能书每个技能下。
-- 没有职业专属装备词缀与职业套装。
-- 音效仍需人工试听验收。
+## Enemies
 
-## 设计约束
+A pack has roles, not only numbers: fighters that hold the front in a ring of places instead of a clump, prowlers that circle, shooters that keep a line, heavies with a long wind-up that breaks a careless hero. Champions and elites carry one or two curses that can be read from their light and answered by moving. Bosses have three phases, each with a new pattern, and lines of their own. Only so many attack at once; the rest wait where they can be seen. `src/foe/`, `foes.ron`.
 
-- 数值进 `assets/data/*.ron`，不写死在代码里。
-- 模型由 Blender 生成器产出，音效由音频生成器产出，不手改二进制。
-- 原创设计，不复刻任何商业游戏的专有素材、名称或图标。
-- 界面语言单一：中文界面不出现英文残留。
+## Things
+
+Seven places on the body. Plain, magic, rare and legendary things; a legendary carries a rule of its own. A weapon, helm or armour that is worn is seen on the hero. Plain things stop falling when they no longer matter, long luck is evened out, and the first thing of a boss is at least rare. Vey buys, sells and tempers. `src/loot/`, `loot.ron`.
+
+## The chapters
+
+The steps, words and packs of both are in `chapters.ron`, the places in `tools/world/`.
+
+- **The Ashen Reliquary.** The camp of Steward Edda, the road, the Saint's Crossing; from there three seals in the order the player likes (ossuary, chapel, cloister with Vhal, Seal Warden); then the round door, the nave and the altar of Malrec, Keeper of Ash. Ember orange in a steel-blue night.
+- **The Hollow Bastion.** A drowned shore, causeway, bell gate and court; the choir and Vesper, Bell Warden; the bridge, the font of souls and Nyxara, the Hollow Matron. Teal light and candle gold.
+
+Around both lies a wilderness without an edge. Old roads with lanterns lead out of the map and join chapels, towers, graves, circles and gates, each with a pack and sometimes a chest. The same place looks the same whenever one comes back. `src/world/{land,road,sites}.rs`, `sites.ron`.
+
+The tale is told while walking: people and enemies speak in lines below the picture, pages are found on the way, and the journal keeps both. Nothing has to be read to go on.
+
+## Failing and saving
+
+Whoever falls rises at the last place of rest; what was killed stays dead, an unfinished boss begins anew. The game saves by itself, one hero for each class. `src/record.rs`.
+
+## The picture
+
+One idea leads all: the game looks like its own title painting. Monumental black ruins, wet stone that mirrors fire bowls, hooded saints, deep blue mist. Figures are lighter than the ground and carry a cold rim from the moon behind the scene; warm light belongs to people, danger is red, souls are teal, gold is a reward. Walls in front of the hero open block by block. `moods.ron` holds the light of every place, `docs/UI_STYLE.md` the look of the interface.
+
+## Balance
+
+Targets, checked by the bots in `src/arena.rs` and the balance run: a plain enemy falls after two to four strikes, a pack after 6 to 14 seconds, a boss after 45 to 90; both chapters take 20 to 40 minutes and end near level 20; a practised player falls up to three times; the four classes lie within about 15 % of each other.

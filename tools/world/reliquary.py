@@ -147,11 +147,14 @@ L.put("rack", -8.6, 68.2, 332)
 L.put("stores_1", -11.0, 60.8, 40)
 L.put("goods", -11.0, 54.0, 78)
 # the merchant's corner
-L.put("cart", 9.6, 56.6, 205)
+L.put("awning", 10.4, 58.4, 284, 1.12)
+L.put("goods", 11.4, 59.4, 14, 0.9)
+L.put("stores_2", 11.3, 57.3, 95, 0.9)
+L.put("sacks_2", 10.2, 57.0, 60, 0.9)
+L.put("cart", 9.2, 54.6, 196)
 L.put("table", 6.2, 59.4, 320)
-L.put("goods", 10.8, 60.6, 84)
-L.put("stores_2", 8.2, 54.6, 95)
-L.put("sacks_1", 9.7, 63.4, 200)
+L.put("stores_1", 11.4, 62.2, 95)
+L.put("sacks_1", 9.9, 62.4, 200)
 L.put("lamp_post", 4.7, 56.0, 60)
 L.put("candles_1", 4.9, 58.0, 10, 0.9)
 L.put("brazier", 10.6, 53.4)
@@ -159,14 +162,22 @@ L.put("well", 7.6, 67.0)
 L.put("rubble_2", -11.6, 69.4, 30)
 L.put("rubble_3", 11.4, 70.4, 80)
 L.put("lamp_post", -4.6, 52.6, 200)
+L.put("lamp_post", -8.7, 60.6, 300)
+L.put("brazier", 4.9, 52.9)
+L.put("lamp_post", 2.9, 70.6, 30)
+# A mourner of stone keeps watch over the well.
+L.put("mourner", 9.4, 65.0, 316, 1.15)
+L.put("candles_1", 8.7, 65.9, 40, 0.8)
+L.put("candles_2", 10.2, 66.0, 10, 0.7)
 L.put("signpost", 3.6, 48.6, 20)
 for x, z, t in ((-13.0, 65.0, 90), (-3.4, 75.2, 12), (5.6, 75.0, -14)):
     L.put("stakes", x, z, t)
-L.anchor("spawn", -0.6, 64.6, 180)
+L.anchor("spawn", -3.2, 65.3, 192)
 L.anchor("merchant", 7.4, 58.0, 320)
 L.anchor("well", 7.6, 67.0)
 L.anchor("watch", 2.4, 52.6, 320)
 L.anchor("camp", 0, 62)
+L.anchor("out_south", 3, 80, 0)
 L.zone("camp", 0, 62, 30, 26)
 
 # ---- the road above the gorge
@@ -176,8 +187,10 @@ L.put("wall_block_low", -11.4, 49.6)
 L.put("parapet", -14.0, 35.6, 84)
 L.put("parapet", -13.6, 27.6, 98)
 L.put("blocks_1", -13.0, 38.4, 20)
-L.put("blocks_2", -12.4, 31.4, 70)
+L.put("blocks_2", -13.2, 29.6, 70)
 L.put("scatter", -10.6, 38.0)
+# One of the great saints of the bridge has lost its head: it lies beside the road.
+L.put("fallen_head", -12.4, 33.2, 322, 1.7)
 for x, z, t in ((-15.4, 46.5, 100), (-17.8, 38, 80), (-17.2, 30, 95), (-19, 21.5, 60), (-24, 51.5, 170), (-34, 22, 20)):
     L.put("crag", x, z, t, 0.8, -5.6, keep=0)
 L.put("lamp_post", -1.6, 45.6, 150)
@@ -212,6 +225,7 @@ L.put("bones_1", -4.6, 37.8)
 L.put("bones_2", -7.8, 28.6)
 L.cover(FLAGS, L.mask(L.rect(HX - 2.4, 33, 4.4, 26), 0.8, 0.7) * 0.85)
 L.anchor("shrine_road", 1.9, 37.4, 320)
+L.anchor("ravens_road", -9.0, 32.0)
 L.pack("road_a", -5.6, 36.0, ["skeleton", "skeleton", "skeleton"], 2.4)
 L.pack("road_b", -5.0, 24.6, ["skeleton", "skeleton", "bonestalker", "acolyte"], 3.0)
 
@@ -219,6 +233,7 @@ L.pack("road_b", -5.0, 24.6, ["skeleton", "skeleton", "bonestalker", "acolyte"],
 
 L.put("dais", 0, 1, 0, 0.9, 0.0, keep=3)
 L.put("plinth", 0, 1, 0, 1.15, 0.32)
+L.put("saint", 0, 1, 322, 1.2, 0.32 + 1.10 * 1.15, keep=0)
 for k in range(4):
     a = math.radians(45 + 90 * k)
     L.put("brazier", 6.6 * math.cos(a), 1 - 6.6 * math.sin(a), 45 + 90 * k, 1.1)
@@ -254,7 +269,6 @@ L.put("banner_1", -4.6, -8.98, 0)
 L.put("banner_2", 4.6, -8.98, 0)
 L.put("tomb_1", -8.6, 12.6, 20)
 L.anchor("crossing", 0, 1)
-L.anchor("statue", 0, 1)
 L.put("lectern", 0, 5.8, 320)
 L.anchor("lore_0", 0, 5.8, 320)
 L.pack("crossing", 2.0, -3.0, ["skeleton", "skeleton", "acolyte", "acolyte", "marksman"], 4.0)
@@ -339,6 +353,11 @@ L.put("brazier", mx - 2.6, mz + 1.2)
 L.put("brazier", mx + 2.6, mz + 1.2)
 L.put("plinth", mx, mz - 1.4)
 L.anchor("cache", mx, mz - 1.4, 0)
+# The boundary stone of the field; mourners sit by its entry.
+L.put("obelisk", -36.6, 6.4, 318, 1.3)
+L.put("candles_2", -35.6, 7.6, 0, 0.9)
+L.put("mourner", -26.4, -5.6, 330, 1.2)
+L.put("mourner", -26.2, 8.0, 312, 1.2)
 L.put("lectern", -30, 4.6, 320)
 L.anchor("lore_1", -30, 4.6, 320)
 L.pack("field_a", -32, -3, ["skeleton", "skeleton", "bonestalker"], 3.0)
@@ -347,7 +366,8 @@ L.pack("cache", mx + 1, mz + 2, ["brute", "skeleton", "skeleton", "acolyte"], 3.
 L.zone("ossuary", -45, -1, 46, 46)
 L.put("rift_shards", -60, 13)
 L.anchor("rift", -60, 13)
-L.anchor("gate_west", -70, -17)
+L.anchor("ravens_graves", -39.0, 3.0)
+L.anchor("out_west", -70, -17, 270)
 
 # ---- the vault chapel
 
@@ -384,7 +404,8 @@ L.anchor("lore_2", 33, -5.9, 330)
 L.pack("chapel_a", 30, 1, ["acolyte", "acolyte", "skeleton", "skeleton"], 3.0)
 L.pack("chapel_b", 42, 2, ["marksman", "marksman", "bonestalker", "bonestalker"], 3.0)
 L.zone("chapel", 37, 1, 32, 20)
-L.anchor("gate_east", 70, 34)
+L.anchor("out_east", 70, 34, 90)
+L.anchor("ravens_east", 41.5, 17.5)
 
 # ---- the cloister
 
@@ -427,10 +448,16 @@ for x, z in ((-16.8, -21), (17.4, -21), (-17.0, -51), (17.4, -51)):
     L.put("brazier", x, z, 0, 1.1)
 L.put("lamp_post", -11.4, -26.6, 200)
 L.put("plinth", 0, -36)
+# Four saints look into the garth from its corners.
+for x in (-10.4, 10.4):
+    for z in (-44.8, -27.2):
+        L.put("plinth", x, z, 0, 0.95)
+        L.put("saint", x, z, math.degrees(math.atan2(-x, -36 - z)), 1.05, 1.10 * 0.95, keep=0)
 L.put("shrine", 17.6, -36, 320)
 L.anchor("weapon_shrine", 0, -36, 0)
 L.anchor("sanctum", 0, -36, 0)
 L.anchor("storm", 17.6, -36, 320)
+L.anchor("ravens_garth", -7.5, -41.0)
 L.pack("sanctum", 0, -39, ["vhal", "skeleton", "skeleton", "acolyte"], 4.0)
 L.zone("cloister", 0, -36, 44, 40)
 
@@ -441,14 +468,13 @@ L.wall(7, N, W, N, ["wall", "wall_window", "wall", "wall_window"], bay=3.5)
 for x in (-5.6, 5.6):
     L.put("wall_block", x, N, 0, 1.35)
     L.put("pinnacle", x, N, 0, 1.2, 6.2, keep=0)
-    L.put("plinth", x * 1.06, N + 3.2, 0, 1.1)
+    L.put("plinth", x * 1.06, N + 3.2, 0, 1.25)
+    L.put("saint", x * 1.06, N + 3.2, -14 if x > 0 else 14, 1.75, 1.10 * 1.25, keep=0)
     L.put("firebowl", x * 1.75, N + 3.4, 0, 0.9)
 L.put("wall_block", -W, N)
 L.put("wall_block", W, N)
 L.put("gate_ring", 0, N)
 L.anchor("gate", 0, N, 0)
-L.anchor("saint_left", -5.9, N + 3.2, 0)
-L.anchor("saint_right", 5.9, N + 3.2, 0)
 
 # ---- the nave
 
@@ -476,6 +502,10 @@ L.put("dais", 0, -99, 0, 1.0, -0.36, keep=0)
 L.put("altar", 0, -103.6, 0, 1.15)
 L.put("firebowl", -5.0, -104.6, 0, 1.0)
 L.put("firebowl", 5.0, -104.6, 0, 1.0)
+# The two founders behind the altar, lit from below.
+for x in (-7.8, 7.8):
+    L.put("plinth", x, -107.8, 0, 1.35)
+    L.put("saint", x, -107.8, -10 if x > 0 else 10, 1.95, 1.10 * 1.35, keep=0)
 for z in (-64, -76, -88):
     L.put("brazier", 4.4, z, 0, 1.15)
     L.put("brazier", -4.4, z - 6, 0, 1.15)

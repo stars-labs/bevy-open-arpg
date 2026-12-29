@@ -1,13 +1,14 @@
 //! The figure that shows a body: its bones follow what the body does.
 
-use super::act::{Act, Posture};
+use super::act::{Act, Deed, Posture};
 use super::body::Body;
 use super::cloak::Cloak;
 use super::figure::{Clip, Figure, Moves};
 use super::pose::{BONES, Bone, Pose, Spot};
-use super::skin::{FigureMaterial, Look, Marks, Wardrobe};
+use super::skin::{CARRIED, FigureMaterial, Look, Marks, Wardrobe};
 use crate::combat::{Word, held};
 use crate::data::load_ron;
+use crate::door::Needed;
 use crate::world::{KitMeshes, KitRules, WorldMaterials};
 use bevy::camera::primitives::Aabb;
 use bevy::camera::visibility::NoAutoAabb;
@@ -163,11 +164,7 @@ pub fn dress(
     bare: Query<(Entity, &Looks), Without<Rig>>,
 ) {
     for (body, looks) in &bare {
-        let handle = wardrobe
-            .figures
-            .entry(looks.name)
-            .or_insert_with(|| server.load(format!("figures/{}.fig", looks.name)))
-            .clone();
+        let handle = wardrobe.figure(&server, looks.name).clone();
         let Some(figure) = figures.get(&handle) else {
             continue;
         };
@@ -295,6 +292,7 @@ pub fn hand_over(
                 .spawn((
                     Mesh3d(forms.form(&rules, name)),
                     MeshMaterial3d(materials.kit.clone()),
+                    MeshTag(CARRIED),
                     place,
                     ChildOf(rig.bones[hand as usize]),
                 ))
@@ -310,7 +308,8 @@ pub fn hand_over(
         let mut piece = |name: &'static str, place: Transform, on: Entity| {
             let form = Mesh3d(forms.form(&rules, name));
             let look = MeshMaterial3d(materials.kit.clone());
-            commands.spawn((form, look, place, ChildOf(on))).id()
+            let tag = MeshTag(CARRIED);
+            commands.spawn((form, look, tag, place, ChildOf(on))).id()
         };
         let crown = rig.crown.map(|(name, _)| name);
         let shoulders = rig.shoulders.map(|(name, _)| name);
@@ -345,27 +344,63 @@ fn wrapped(angle: f32) -> f32 {
     (angle + PI).rem_euclid(TAU) - PI
 }
 
-/// Where in its clip a deed is: the clip's moment of contact falls on the rules' one.
-/// The wind-up is stretched while the weapon is raised, the blow keeps its own speed.
-fn share_of(clip: &Clip, length: f32, time: f32, windup: f32, recovery: f32) -> f32 {
-    let before = clip.hit * length;
-    if time < windup {
-        let blow = 0.15f32.min(before * 0.7).min(windup * 0.7);
-        let raise = windup - blow;
-        let at = if time < raise {
-            let t = time / raise.max(1e-4);
-            (before - blow) * (1.0 - (1.0 - t) * (1.0 - t))
+/// Tips something upright towards `way`, by as many radians as it is long. It may fade to nothing.
+fn leaning(way: Vec2) -> Quat {
+    Quat::from_rotation_x(way.y) * Quat::from_rotation_z(-way.x)
+}
+
+/// Seconds before a contact that run at the clip's own speed.
+const BLOW: f32 = 0.15;
+
+/// Where in its clip a deed is: the moments of contact fall on the rules' ones. The wind-up is
+/// stretched while the weapon is raised, the blow keeps its own speed. A deed with more blows
+/// than the clip shows raises the weapon the way it came and strikes the same blow again.
+fn share_of(clip: &Clip, length: f32, deed: &Deed) -> f32 {
+    let hit = |beat: u32| {
+        let hit = clip.hits.get(beat as usize).or(clip.hits.last());
+        hit.map_or(0.0, |share| share * length)
+    };
+    let (count, gap) = deed.again;
+    let since = deed.time - deed.windup;
+    let at = if since < 0.0 {
+        // The weapon comes to rest when it is raised, then it strikes.
+        let hit = hit(0);
+        let blow = BLOW.min(hit * 0.7).min(deed.windup * 0.7);
+        let raise = deed.windup - blow;
+        if deed.time < raise {
+            let t = 1.0 - deed.time / raise.max(1e-4);
+            (hit - blow) * (1.0 - t * t)
         } else {
-            before - blow + (time - raise)
-        };
-        at / length
+            hit - blow + (deed.time - raise)
+        }
+    } else if since < count as f32 * gap {
+        let beat = (since / gap) as u32;
+        let (from, to, t) = (hit(beat), hit(beat + 1), since - beat as f32 * gap);
+        if to > from {
+            from + (to - from) * t / gap
+        } else {
+            let past = (gap * 0.3).min(BLOW).min(length - from);
+            let (up, down) = ((gap - past) * 0.55, (gap - past) * 0.45);
+            let start = (from - (down * 1.6).min(0.35)).max(0.0);
+            if t < past {
+                from + t
+            } else if t < past + up {
+                let t = (t - past) / up;
+                from + past + (start - from - past) * t * t * (3.0 - 2.0 * t)
+            } else {
+                let t = (t - past - up) / down;
+                start + (from - start) * (0.4 * t + 0.6 * t * t)
+            }
+        }
     } else {
+        let before = hit(count);
         let after = length - before;
-        let t = ((time - windup) / recovery.max(1e-4)).min(1.0);
+        let t = ((deed.time - deed.last_beat()) / deed.recovery.max(1e-4)).min(1.0);
         // Follows through at the clip's speed, then takes the time that is left.
-        let start = (recovery / after.max(1e-4)).clamp(0.4, 1.9);
-        (before + after * (start * t + (1.0 - start) * t * t)) / length
-    }
+        let start = (deed.recovery / after.max(1e-4)).clamp(0.4, 1.9);
+        before + after * (start * t + (1.0 - start) * t * t)
+    };
+    at / length
 }
 
 /// How far from the grip the second hand may hold a weapon, along its length.
@@ -378,6 +413,9 @@ fn second_grip(name: &str) -> Option<(f32, f32)> {
         _ => None,
     }
 }
+
+/// How much of a shield arm stays before the body whatever the rest of it does.
+const GUARD: f32 = 0.8;
 
 /// So near to the weapon the other hand takes hold of it; farther away it is free.
 const TAKES: (f32, f32) = (0.26, 0.52);
@@ -444,7 +482,7 @@ pub fn animate(
         } else if let Some(deed) = act.deed() {
             let clip = moves.clip(deed.clip);
             let length = moves.length(clip);
-            let share = share_of(clip, length, deed.time, deed.windup, deed.recovery);
+            let share = share_of(clip, length, deed);
             let change = (deed.windup * 0.6).clamp(0.05, 0.14);
             (
                 Shown::Deed(act.serial()),
@@ -452,8 +490,11 @@ pub fn animate(
                 change,
             )
         } else {
-            (Shown::Gait, gait, 0.20)
+            (Shown::Gait, gait, 0.26)
         };
+        if act.fall.is_none() && rig.shield_is_free(act.deed()) {
+            pose.mix_left_arm(&moves.pose(moves.clip("idle_shield"), 0.0), GUARD);
+        }
         if shown != rig.shown {
             rig.gap = pose.gap_to(&rig.last);
             rig.change = (change, 0.0);
@@ -473,10 +514,9 @@ pub fn animate(
         rig.sway += rig.sway_speed * dt;
         let sway = rig.sway.clamp_length_max(0.5);
         if act.fall.is_none() && sway.length_squared() > 1e-6 {
-            let turn = |share: f32| Quat::from_scaled_axis(Vec3::new(sway.y, 0.0, -sway.x) * share);
-            pose.bend(Bone::Spine2, turn(0.5));
-            pose.bend(Bone::Chest, turn(0.4));
-            pose.bend(Bone::Head, turn(0.5));
+            pose.bend(Bone::Spine2, leaning(sway * 0.5));
+            pose.bend(Bone::Chest, leaning(sway * 0.4));
+            pose.bend(Bone::Head, leaning(sway * 0.5));
         }
 
         rig.spots = pose.spots(&figure.joints);
@@ -504,6 +544,20 @@ pub fn animate(
 }
 
 impl Rig {
+    /// Everything in the hands, on the head and on the shoulders.
+    fn carried(&self) -> impl Iterator<Item = Entity> {
+        let held = self.held.iter().flatten().map(|held| held.item);
+        let crown = self.crown.iter().map(|(_, item)| *item);
+        let shoulders = self.shoulders.iter().flat_map(|(_, items)| *items);
+        held.chain(crown).chain(shoulders)
+    }
+
+    /// The left arm carries a shield, and the move is none that strikes with it.
+    fn shield_is_free(&self, deed: Option<&Deed>) -> bool {
+        self.held[1].is_some_and(|held| held.name.ends_with("shield"))
+            && !deed.is_some_and(|deed| matches!(deed.clip, "shield_bash" | "charge"))
+    }
+
     /// The left hand goes to a weapon for two hands whenever the move brings it near.
     fn take_hold(&mut self, rest: &[Spot; BONES]) {
         let [Some(held), None] = &self.held else {
@@ -610,8 +664,7 @@ impl Rig {
             let slowly = 1.0 - (-9.0 * dt).exp();
             self.lean += ((push * 0.010).clamp_length_max(0.22) - self.lean) * slowly;
         }
-        let lean = Quat::from_scaled_axis(Vec3::new(self.lean.y, 0.0, -self.lean.x));
-        pose.bend(Bone::Spine1, lean);
+        pose.bend(Bone::Spine1, leaning(self.lean));
         pose
     }
 
@@ -647,8 +700,10 @@ impl Rig {
 #[derive(Resource)]
 pub struct Library(Handle<Moves>);
 
-pub fn open_library(mut commands: Commands, server: Res<AssetServer>) {
-    commands.insert_resource(Library(server.load("figures/moves.bin")));
+pub fn open_library(mut commands: Commands, server: Res<AssetServer>, mut needed: ResMut<Needed>) {
+    let moves = server.load("figures/moves.bin");
+    needed.chapter.push(moves.clone().untyped());
+    commands.insert_resource(Library(moves));
 }
 
 /// Sends what happened to a body along with its mesh.
@@ -661,10 +716,12 @@ pub fn mark(
         if marks.flash > 0.0 {
             marks.flash = (marks.flash - time.delta_secs() * 9.0).max(0.0);
         }
-        let parts = [Some(rig.skin), cloak.map(|cloak| cloak.drawn)];
-        for part in parts.into_iter().flatten() {
+        let skin = [Some(rig.skin), cloak.map(|cloak| cloak.drawn)];
+        let skin = skin.into_iter().flatten().map(|part| (part, 0));
+        let carried = rig.carried().map(|part| (part, CARRIED));
+        for (part, own) in skin.chain(carried) {
             if let Ok(mut tag) = tags.get_mut(part) {
-                tag.set_if_neq(MeshTag(marks.packed()));
+                tag.set_if_neq(MeshTag(marks.packed() | own));
             }
         }
     }
@@ -674,18 +731,22 @@ pub fn mark(
 mod tests {
     use super::*;
 
-    fn clip(hit: f32) -> Clip {
+    fn clip(hits: &str) -> Clip {
         ron::from_str(&format!(
-            "(name:\"x\",first:0,frames:31,hit:{hit},stride:0,lead:0,loop:false)"
+            "(name:\"x\",first:0,frames:31,hits:[{hits}],stride:0,lead:0,loop:false)"
         ))
         .unwrap()
+    }
+
+    fn shares(clip: &Clip, deed: Deed) -> impl Fn(f32) -> f32 {
+        move |time| share_of(clip, 1.0, &Deed { time, ..deed })
     }
 
     #[test]
     fn the_blow_of_a_clip_falls_on_the_moment_of_the_rules() {
         for (hit, windup, recovery) in [(0.4, 0.3, 0.4), (0.4, 1.2, 0.2), (0.7, 0.08, 0.9)] {
-            let clip = clip(hit);
-            let at = |time| share_of(&clip, 1.0, time, windup, recovery);
+            let clip = clip(&hit.to_string());
+            let at = shares(&clip, Deed::new("x", windup, recovery));
             assert!((at(windup) - hit).abs() < 1e-3);
             assert!((at(windup - 1e-4) - hit).abs() < 1e-3);
             assert!((at(windup + recovery) - 1.0).abs() < 1e-3);
@@ -694,6 +755,28 @@ mod tests {
                 .collect();
             assert!(steps.windows(2).all(|pair| pair[0] <= pair[1] + 1e-5));
         }
+    }
+
+    #[test]
+    fn every_blow_of_a_deed_is_seen_to_land() {
+        let deed = Deed {
+            again: (2, 0.5),
+            ..Deed::new("x", 0.4, 0.3)
+        };
+        for (hits, places) in [("0.5", [0.5, 0.5, 0.5]), ("0.3,0.5,0.7", [0.3, 0.5, 0.7])] {
+            let clip = clip(hits);
+            let at = shares(&clip, deed);
+            for (beat, place) in places.into_iter().enumerate() {
+                let moment = 0.4 + beat as f32 * 0.5;
+                assert!((at(moment - 1e-4) - place).abs() < 2e-3, "{hits} {beat}");
+                assert!((at(moment + 1e-4) - place).abs() < 2e-3, "{hits} {beat}");
+            }
+            let jumps = (0..1700).map(|i| (at((i + 1) as f32 * 1e-3) - at(i as f32 * 1e-3)).abs());
+            assert!(jumps.fold(0.0, f32::max) < 0.005, "{hits} jumps");
+        }
+        // Shown once: the weapon is raised again in between.
+        let clip = clip("0.5");
+        assert!(shares(&clip, deed)(0.4 + 0.5 - 0.16) < 0.36);
     }
 
     #[test]
@@ -716,6 +799,18 @@ mod tests {
         let mut arm = start;
         reach(&mut arm, Vec3::Y, Quat::IDENTITY, 0.0);
         assert!(arm[2].at.distance(start[2].at) < 1e-4);
+    }
+
+    #[test]
+    fn a_lean_goes_the_right_way_and_may_vanish() {
+        let top = leaning(Vec2::new(0.1, 0.2)) * Vec3::Y;
+        assert!(
+            (top.x - 0.1).abs() < 0.01 && (top.z - 0.2).abs() < 0.01,
+            "{top}"
+        );
+        for small in [0.0, 1e-30, 1e-42] {
+            assert!(leaning(Vec2::splat(small)).is_normalized());
+        }
     }
 
     #[test]

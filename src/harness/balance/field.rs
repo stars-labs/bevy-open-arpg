@@ -72,14 +72,15 @@ fn muster(In(bout): In<Bout>, mut commands: Commands, mut dice: ResMut<Dice>, gr
     }
 }
 
-/// Sets the field: a hero who has put everything in order, and those who wait for them.
+/// Sets the field: a hero who stands and has put everything in order, and those who wait
+/// for them.
 fn field(hero: &Champion, bout: &Bout, seed: u64) -> (Arena, Player) {
     let mut arena = Arena::new(hero.class, hero.level, Ground::flat(2), seed);
     let mut dice = Dice::new(seed.wrapping_mul(7_919));
     let body = arena.hero;
     arena.change::<Gear>(body, |gear| dress(gear, hero, &mut dice));
     let mut player = Player::new(&mut arena, hero.person, hero.taste, seed);
-    for _ in 0..120 {
+    for _ in 0..240 {
         player.play(&mut arena);
         arena.step();
     }

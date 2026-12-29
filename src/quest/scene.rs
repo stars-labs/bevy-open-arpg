@@ -8,7 +8,7 @@ use crate::chapter::ActiveChapter;
 use crate::combat::Kind;
 use crate::fx::{Form, Fx, Hue, Mark, Mote, Sign, Workshop, anywhere, flat, hue_of};
 use crate::hero::Hero;
-use crate::world::Burning;
+use crate::world::{Burning, Ground, ViewRig, place};
 use bevy::prelude::*;
 use std::f32::consts::{PI, TAU};
 
@@ -51,6 +51,19 @@ fn number_of(chapter: ActiveChapter, at: &str) -> usize {
         .iter()
         .filter(|placing| matches!(placing.what, Thing::Seal { .. }));
     1 + seals.take_while(|placing| placing.at != at).count()
+}
+
+/// A story opens close to the hero, who kneels by the fire.
+pub fn open_on_hero(
+    chapter: Res<ActiveChapter>,
+    journey: Res<Journey>,
+    ground: Res<Ground>,
+    mut view: ResMut<ViewRig>,
+) {
+    if !journey.has_begun() {
+        let hero = ground.place(journey.rest(place(chapter.0)).0);
+        view.open(hero + Vec3::Y * 0.8, 6.6, 20.0, 1.9);
+    }
 }
 
 /// Gives every new thing its parts.

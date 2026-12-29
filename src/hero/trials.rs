@@ -17,7 +17,7 @@ const ONCE: Press = Press {
 /// A hero with half their life among four enemies who do not fall.
 fn field(class: ClassId) -> (Arena, Vec<Entity>) {
     let mut arena = Arena::new(class, LEVEL, Ground::flat(2), 5);
-    arena.run(0.5);
+    arena.get_up();
     let spots = [(0.0, 2.4), (1.8, 1.6), (-1.6, 1.8), (0.4, 3.4)];
     let foes = spots.map(|(x, z)| arena.foe("skeleton", Vec2::new(x, z), 2));
     for foe in foes {

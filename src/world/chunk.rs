@@ -3,7 +3,7 @@
 use super::ground::{
     CELL, CELLS, CHUNK, DROP, GroundChunk, LOW, SAMPLES, STEEP, STEP, TALL, WATER,
 };
-use super::land::{Land, Prop};
+use super::land::{Land, Prop, Survey};
 use super::map::{PAINTS, Sample};
 use bevy::asset::RenderAssetUsages;
 use bevy::mesh::{Indices, MeshVertexAttribute, PrimitiveTopology, VertexAttributeValues};
@@ -148,12 +148,12 @@ struct Lattice {
 impl Lattice {
     const SIDE: usize = SAMPLES + 2;
 
-    fn new(land: &Land, chunk: IVec2) -> Self {
+    fn new(survey: &Survey, chunk: IVec2) -> Self {
         let first = chunk * (SAMPLES as i32 - 1) - 1;
         let samples = (0..Self::SIDE * Self::SIDE)
             .map(|i| {
                 let (x, z) = ((i % Self::SIDE) as i32, (i / Self::SIDE) as i32);
-                land.sample(first + IVec2::new(x, z))
+                survey.sample(first + IVec2::new(x, z))
             })
             .collect();
         Self { samples }
@@ -171,9 +171,10 @@ impl Lattice {
 
 pub fn build(land: &Land, small: &[Option<SmallMesh>], chunk: IVec2) -> Built {
     let corner = chunk.as_vec2() * CHUNK;
-    let lattice = Lattice::new(land, chunk);
     let around = 9.0;
-    let props = land.props_in(corner - around, corner + CHUNK + around);
+    let survey = land.survey(corner - around, corner + CHUNK + around);
+    let lattice = Lattice::new(&survey, chunk);
+    let props = survey.props();
     let plans = Plans::new(land, corner, &props);
     let shade = plans.shade();
 

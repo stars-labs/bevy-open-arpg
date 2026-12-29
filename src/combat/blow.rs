@@ -239,6 +239,9 @@ pub struct Hurt {
     pub way: Vec2,
 }
 
+/// Metres per second at which a body that has lost its balance is thrown on its back.
+const THROWN: f32 = 5.5;
+
 /// How long the two bodies stand still when a blow lands.
 fn stop_of(weight: f32, crit: bool) -> f32 {
     (0.030 + 0.045 * weight.min(1.4)) * if crit { 1.35 } else { 1.0 }
@@ -305,12 +308,15 @@ pub fn land(
         } else if staggered {
             vitals.poise_left = vitals.poise;
             body.look_along(-way);
-            let clip = if dice.chance(0.5) {
-                "hit_chest"
+            // A hero keeps standing: being unable to act is no fun.
+            let thrown = vitals.side == Side::Foe && blow.push.length() * heft >= THROWN;
+            act.begin(if thrown {
+                body.facing = body.look;
+                Deed::new("knocked", 0.0, 1.15)
             } else {
-                "hit_head"
-            };
-            act.begin(Deed::new(clip, 0.0, 0.42));
+                let reels = ["hit_chest", "hit_head"];
+                Deed::new(reels[dice.below(reels.len())], 0.0, 0.42)
+            });
         }
         let stop = stop_of(weight, blow.crit || killed);
         act.hold(stop);

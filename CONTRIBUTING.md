@@ -1,43 +1,15 @@
 # Contributing
 
-Thanks for your interest in improving **bevy-open-arpg**.
-
-## Quick start
-
-```bash
-cargo fmt -- --check
-cargo check --locked
-cargo clippy --all-features -- -D warnings
-cargo test --locked
-```
-
-Before opening a PR, run at least:
-
-```bash
-cargo fmt --all
-cargo test --locked
-```
-
-## Runtime checks
-
-When you add gameplay or rendering behavior, verify at least:
-
-- Headed launch: `cargo run`
-- No-window smoke: `BEVY_OPEN_ARPG_HEADLESS_SMOKE=1 BEVY_OPEN_ARPG_AUDIO=0 cargo run`
-- Web check: `bash scripts/build_web.sh`
+Thank you for your interest in improving **Bevy Open ARPG**. [AGENTS.md](AGENTS.md) holds the commands, the layout and the rules of the house; they apply to people as well.
 
 ## Pull requests
 
-- Keep changes scoped and include clear test notes in the PR description.
-- For gameplay balance changes, include rationale and references to tuning files in `assets/data/*.ron`.
-- For generated assets (models/audio), regenerate only via the project scripts:
-  - `python3 tools/blender/generate_assets.py` (requires Blender)
-  - `python3 tools/audio/generate_sfx.py`
+- One subject for each pull request. Say what changed and why, and which commands you ran.
+- Format, check, Clippy, tests and the headless run must pass; for rendering, assets or anything the browser touches, build the web bundle too.
+- Show pictures of visible changes: the `capture` program makes them.
+- For balance, name the numbers in `assets/data/*.ron` and give the figures of a balance run before and after.
+- For assets, commit the program in `tools/` together with what it wrote.
 
-## Reporting issues
+## Reporting problems
 
-Use the issue templates with:
-- steps to reproduce
-- observed output logs
-- platform/backend (`linux x11`, `linux wayland`, `windows`, `wasm`)
-- expected vs actual behavior
+Use the issue templates: steps to reproduce, the log, platform and graphics backend, and what you expected instead.

@@ -113,6 +113,27 @@ fn fracture(p: vec2<f32>, reach: f32, seed: f32) -> f32 {
     return open;
 }
 
+fn segment(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>) -> f32 {
+    let along = b - a;
+    return length(p - a - along * saturate(dot(p - a, along) / dot(along, along)));
+}
+
+// A letter of the old script: a stem and the branches that grow from it. How far p lies
+// from its strokes; the letter is 2 high and up to 1.4 wide.
+fn letter(p: vec2<f32>, number: f32) -> f32 {
+    let h = hash22(vec2(number, number * 0.37 + 5.0));
+    let stem = floor(h.x * 3.0) * 0.5 - 0.5;
+    let out = select(stem + 0.95, stem - 0.95, stem > 0.2 || (stem > -0.2 && h.y > 0.5));
+    var near = segment(p, vec2(stem, -1.0), vec2(stem, 1.0));
+    for (var k = 0; k < 2; k += 1) {
+        let g = hash22(vec2(number + 17.0, f32(k) * 9.0 + 1.0));
+        let from_height = floor(g.x * 3.0) * 0.5 - 0.25 + f32(k) * -0.35;
+        let to_height = from_height + select(-0.62, 0.62, g.y > 0.45);
+        near = min(near, segment(p, vec2(stem, from_height), vec2(out, to_height)));
+    }
+    return near;
+}
+
 fn band(x: f32, at: f32, width: f32) -> f32 {
     let d = (x - at) / width;
     return exp(-d * d);
@@ -175,17 +196,19 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
             let light = mix(0.55, 1.35, smoothstep(-0.7, 0.8, q.y + bulk * 0.9 - 0.45));
             return vec4(c * light * a + heat(warm * smoothstep(0.35, 0.95, body) * (1.0 - age), vec3(2.6, 0.7, 0.12)), a);
         }
-        // A tongue of flame.
+        // A tongue of flame: fuel that burns away from the rim and from below, in licks.
         case 3: {
             let y = in.uv.y;
-            let rise = noise(vec2(q.x * 1.6 + seed * 40.0, y * 1.7 - age * 2.4));
-            let tear = noise(vec2(q.x * 4.2 - seed * 23.0, y * 3.6 - age * 4.2));
-            let bent = q.x + (rise - 0.5) * 0.9 * y;
-            let width = 0.78 * pow(max(1.0 - y, 0.0), 0.7) * smoothstep(-0.05, 0.30, y);
-            let inside = width - abs(bent) - (1.0 - rise * 0.6 - tear * 0.4) * (0.22 + 0.75 * age) + 0.10;
-            let body = smoothstep(0.0, 0.32, inside);
-            let hot = smoothstep(0.12, 0.62, inside) * (1.0 - age * 0.7);
-            return vec4(heat(body * (0.45 + 0.75 * hot), c), body * cover);
+            let rise = vec2(q.x * 1.2 + seed * 40.0, y * 1.9 - age * 2.6);
+            let warp = vec2(noise(rise * 1.6 + 9.0), noise(rise * 1.6 + 31.0)) - 0.5;
+            let bulk = cloud(rise * 1.3 + warp * 1.2);
+            let lick = noise(vec2(q.x * 4.6 + warp.x * 3.0 - seed * 23.0, y * 3.4 - age * 5.0));
+            let bent = q.x + (noise(vec2(seed * 17.0, y * 1.5 - age * 2.2)) - 0.5) * 1.0 * y;
+            let wide = 0.80 * pow(max(1.0 - y, 0.0), 0.62) * smoothstep(-0.04, 0.26, y) + 0.02;
+            let fuel = 1.0 - abs(bent) / wide + (bulk - 0.5) * 1.5 + (lick - 0.5) * 0.8 - age * 1.15 - y * 0.30;
+            let body = smoothstep(0.02, 0.24, fuel) * smoothstep(0.0, 0.05, y);
+            let hot = clamp(fuel * 0.85, 0.0, 1.0) * (1.0 - age * 0.55);
+            return vec4(heat(body * (0.18 + 1.05 * hot), c), body * cover);
         }
         // A splinter: a hard little facet.
         case 4: {
@@ -258,7 +281,10 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
             let y = in.uv.y;
             let across = abs(q.x);
             let flow = noise(vec2(q.x * 3.0 + seed * 20.0, y * 2.2 - t * 2.8)) * 0.6 + noise(vec2(q.x * 7.0, y * 5.0 - t * 5.0)) * 0.4;
-            let body = exp(-across * across * 5.0) * (0.45 + 0.9 * flow) * (1.0 - y) * smoothstep(0.0, 0.05, y);
+            // Strands of light in a thin veil, not a solid column.
+            let strand = smoothstep(0.38, 0.85, flow);
+            let veil = exp(-across * across * 5.0) * (0.16 + 0.75 * strand) + exp(-across * across * 55.0) * 0.5;
+            let body = veil * (1.0 - y) * (1.0 - y) * smoothstep(0.0, 0.05, y);
             return vec4(c * body, body * cover);
         }
 
@@ -301,18 +327,19 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
                 return vec4(0.0);
             }
             let born = smoothstep(0.0, 0.10, age);
-            let line = band(o.x, 0.045, 0.055);
-            let hem = exp(-max(o.x, 0.0) * 3.2);
-            // It fills from the attacker to the edge; when it is full, it strikes.
+            let line = band(o.x, 0.03, 0.026) * 1.5 + band(o.x, 0.11, 0.10) * 0.30;
+            // The ground cracks and glows from the attacker to the edge; when that is reached, it strikes.
             let full = age * 1.02;
             let filled = smoothstep(full, full - 0.05, o.y);
-            let front = band(o.y, full, 0.035);
-            let crust = cloud(in.world.xz * 2.4 + vec2(t * 0.10, -t * 0.07));
-            let vein = smoothstep(0.62, 0.35, crust);
-            let inside = smoothstep(-0.02, 0.10, o.x);
-            let glow = line * 1.1 + hem * 0.14 + (filled * (0.05 + 0.13 * vein) + front * 0.5) * inside;
+            let front = band(o.y, full, 0.028);
+            let w = in.world.xz;
+            let bent = w + (vec2(noise(w * 1.4), noise(w * 1.4 + 17.0)) - 0.5) * 0.7;
+            let crack = smoothstep(0.085, 0.0, cells(bent * 1.6).x) * (0.55 + 0.45 * noise(w * 2.1 + t * 0.9));
+            let hem = exp(-max(o.x, 0.0) * 2.6) * (0.35 + 0.9 * cloud(w * 2.2 + t * 0.12));
+            let inside = smoothstep(-0.02, 0.06, o.x);
+            let glow = line + (hem * 0.16 + filled * (0.030 + 0.42 * crack) + front * (0.22 + 0.5 * crack)) * inside;
             let pulse = 1.0 + 0.8 * smoothstep(0.86, 1.0, age);
-            return vec4(c * glow * born * pulse, inside * (0.30 + 0.24 * filled) * born * cover);
+            return vec4(c * glow * born * pulse, inside * (0.20 + 0.20 * filled + 0.15 * hem) * born * cover);
         }
         // Burnt ground; embers die in its cracks.
         case 19: {
@@ -320,9 +347,14 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
             let d = length(p);
             let rag = cloud(in.uv * 1.1 + seed * 40.0);
             let a = smoothstep(1.0, 0.35, d + (rag - 0.5) * 0.7) * smoothstep(1.0, 0.75, age);
-            let grid = cells(in.uv * 2.6 + seed * 20.0);
-            let hot = smoothstep(0.09, 0.0, grid.x) * smoothstep(0.75, 0.1, d + (rag - 0.5) * 0.5) * exp(-age * 7.0) * warm;
-            return vec4(c * a * 0.05 + vec3(3.4, 0.72, 0.08) * hot * 1.6, a * cover);
+            // They glow here and there, in a crust that breaks finer and finer.
+            let bent = in.uv + (vec2(noise(in.uv * 1.9 + seed * 7.0), noise(in.uv * 1.9 + 31.0)) - 0.5) * 0.6;
+            let coarse = smoothstep(0.10, 0.0, cells(bent * 1.6 + seed * 20.0).x);
+            let fine = smoothstep(0.10, 0.0, cells(bent * 4.4 + seed * 11.0).x);
+            let alive = smoothstep(0.40, 0.75, cloud(in.uv * 0.9 + seed * 13.0) + 0.30 * (1.0 - d)) * (0.55 + 0.45 * noise(in.uv * 3.0 + t * 1.6));
+            let hot = max(coarse, fine * 0.55) * alive * smoothstep(0.85, 0.15, d + (rag - 0.5) * 0.5);
+            let left = hot * (exp(-age * 13.0) + 0.14 * exp(-age * 2.6)) * warm;
+            return vec4(c * a * 0.05 + vec3(4.2, 0.80, 0.08) * left * 1.5, a * cover);
         }
         // Broken ground: cracks that run out from the middle, glowing at first.
         case 20: {
@@ -358,7 +390,8 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
             let crack = smoothstep(0.07, 0.0, plates.x) * side * (1.0 - reached);
             let old = smoothstep(1.0, 0.8, age);
             let depth = smoothstep(wide * 0.45, 0.0, abs(x));
-            let hot = (gap * (0.35 + 0.9 * depth) * exp(-age * 3.2) + crack * 0.8 * exp(-age * 7.0)) * warm;
+            let crust = 0.30 + 1.15 * cloud(in.uv * 3.6 + seed * 9.0);
+            let hot = (gap * (0.30 + 1.0 * depth) * crust * exp(-age * 5.5) + crack * crust * 0.8 * exp(-age * 11.0)) * warm;
             return vec4(heat(hot, c), max(gap * 0.95, crack * 0.8) * old * cover);
         }
         // Hoarfrost: feathers of ice that grow outwards and melt.
@@ -385,12 +418,11 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
             let w = 0.055 / in.more.x;
             let shown = smoothstep(0.0, 0.22, age);
             var ink = band(d, 0.97, w) + band(d, 0.80, w * 0.8) + band(d, 0.40, w * 0.8) * 0.8;
-            // Signs between the two outer rings: strokes on a small grid.
-            let slot = fract((turn + t * 0.012) * 28.0);
-            let number = floor((turn + t * 0.012) * 28.0);
-            let cell = vec2(floor(slot * 4.0), floor((d - 0.82) / 0.13 * 4.0));
-            let stroke = step(0.48, hash21(cell + number * 7.3 + seed * 11.0)) * step(0.12, slot) * step(slot, 0.88);
-            ink += stroke * step(0.825, d) * step(d, 0.945) * 0.8;
+            // Letters between the two outer rings.
+            let slot = (turn + t * 0.012) * 36.0;
+            let small = 0.056;
+            let at = vec2((fract(slot) - 0.5) / 36.0 * TAU * 0.885, d - 0.885) / small;
+            ink += smoothstep(0.24, 0.10, letter(at, floor(slot) + floor(seed * 90.0))) * 0.9;
             // Two triangles that turn the other way.
             for (var k = 0; k < 2; k += 1) {
                 let a = (turn - t * 0.018 + f32(k) / 6.0) * TAU;

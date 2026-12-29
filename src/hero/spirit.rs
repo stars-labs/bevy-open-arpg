@@ -55,9 +55,14 @@ struct Kin {
     strikes: Vec<Attack>,
 }
 
-fn kin(id: &str) -> &'static Kin {
+fn kins() -> &'static HashMap<String, Kin> {
     static ALL: OnceLock<HashMap<String, Kin>> = OnceLock::new();
-    &ALL.get_or_init(|| load_ron("companions.ron"))[id]
+    ALL.get_or_init(|| load_ron("companions.ron"))
+}
+
+/// The figures of all who may fight at the hero's side.
+pub fn companions() -> impl Iterator<Item = &'static str> {
+    kins().values().map(|kin| kin.figure)
 }
 
 /// What ties a hero to the spirit.
@@ -104,7 +109,7 @@ fn call(
     facing: f32,
     left: f32,
 ) -> Entity {
-    let kin = kin(id);
+    let kin = &kins()[id];
     let mut body = Body::new(kin.radius, kin.weight);
     (body.facing, body.look) = (facing, facing);
     let mut looks = Looks::new(kin.figure);
@@ -375,7 +380,7 @@ pub fn lead(
                 wish = way_to(&ground, None, at, *spot, body.radius) * kin.run;
             } else if spirit.pause <= 0.0 {
                 spirit.link += 1;
-                spirit.pause = (attack.windup + attack.recovery + kin.pause) / pace;
+                spirit.pause = (attack.secs() + kin.pause) / pace;
                 let mut attack = attack.clone();
                 if spirit.rage > 0.0 {
                     attack.gift = attack.gift.and(spirit.fury);

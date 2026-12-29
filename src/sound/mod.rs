@@ -9,6 +9,7 @@ mod tracks;
 use crate::GameState;
 use crate::data::load_ron;
 use crate::dice::Dice;
+use crate::door::Needed;
 use crate::hero::Hero;
 use crate::settings::Settings;
 use crate::world::from_screen;
@@ -139,15 +140,17 @@ impl Plugin for SoundPlugin {
 }
 
 /// Finds all files at once, so that nothing is missing in the first fight.
-fn open(mut commands: Commands, server: Res<AssetServer>) {
+fn open(mut commands: Commands, server: Res<AssetServer>, mut needed: ResMut<Needed>) {
     let table: HashMap<String, Sound> = load_ron("sounds.ron");
-    let files = table
+    let files: HashMap<String, Vec<Handle<AudioSource>>> = table
         .iter()
         .map(|(name, sound)| {
             let files = (1..=sound.files).map(|i| server.load(format!("audio/{name}_{i}.ogg")));
             (name.clone(), files.collect())
         })
         .collect();
+    let all = files.values().flatten().cloned();
+    needed.chapter.extend(all.map(Handle::untyped));
     commands.insert_resource(Sounds {
         table,
         files,
@@ -207,13 +210,14 @@ fn play(
         let side = cue.at.map_or(0.0, |at| {
             ((at - ears).dot(right) / 11.0).clamp(-1.0, 1.0) * 0.22
         });
+        // What has a place loses its width: music must not.
         commands.spawn((
             Heard(cue.name),
             AudioPlayer(sounds.files[cue.name][choice].clone()),
             PlaybackSettings::DESPAWN
                 .with_volume(Volume::Linear(gain))
                 .with_speed(speed)
-                .with_spatial(true),
+                .with_spatial(!cue.name.starts_with("music")),
             Transform::from_xyz(side, 0.0, 0.12),
         ));
     }
@@ -232,8 +236,16 @@ mod tests {
     }
 
     #[test]
-    fn nothing_is_asked_for_that_nobody_made() {
+    fn every_sound_of_the_table_has_its_files() {
         let table: HashMap<String, Sound> = load_ron("sounds.ron");
+        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/audio");
+        for (name, sound) in &table {
+            assert!(sound.most > 0 && sound.gain > 0.0, "{name}");
+            for i in 1..=sound.files {
+                let file = format!("{folder}/{name}_{i}.ogg");
+                assert!(std::path::Path::new(&file).exists(), "{file}");
+            }
+        }
         let names = events::NAMES.iter().chain(&tracks::NAMES);
         for name in names {
             assert!(table.contains_key(*name), "nobody made {name}");

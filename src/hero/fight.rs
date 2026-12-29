@@ -211,11 +211,9 @@ pub enum Refused {
 /// The last deed has had its moments; what is left of it can be cut short.
 pub fn nearly_done(act: &Act) -> bool {
     act.fall.is_none()
-        && act.dazed <= 0.0
-        && act.deed().is_none_or(|deed| {
-            let beats = deed.again.0 as f32 * deed.again.1;
-            deed.time - deed.windup - beats >= (deed.recovery - beats) * HASTE
-        })
+        && act
+            .deed()
+            .is_none_or(|deed| deed.time - deed.last_beat() >= deed.recovery * HASTE)
 }
 
 type Itself<'a> = (
@@ -332,7 +330,6 @@ pub fn fight(
     if let Some((Wish::Evade, _)) = arsenal.wish
         && arsenal.evades >= 1.0
         && act.fall.is_none()
-        && act.dazed <= 0.0
     {
         arsenal.wish = None;
         arsenal.order = None;
@@ -433,7 +430,7 @@ pub fn fight(
     attack.damage *= (1.0 + sheet.get(Stat::Basic)) * memory.hunger();
     let pace = slow * (1.0 + sheet.get(Stat::Haste));
     arsenal.link += 1;
-    arsenal.chain = (attack.windup + attack.recovery) / pace + CHAIN;
+    arsenal.chain = attack.secs() / pace + CHAIN;
     arsenal.earned = arsenal.class.resource.gain * (1.0 + sheet.get(Stat::Flow));
     start(attack, &mut act, &mut body, &mut swing, at, aim, None, pace);
 }

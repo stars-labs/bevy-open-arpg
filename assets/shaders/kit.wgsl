@@ -4,15 +4,15 @@
 
 #import bevy_pbr::{
     mesh_bindings::mesh,
-    mesh_functions::get_world_from_local,
+    mesh_functions::{get_tag, get_world_from_local},
 }
-#import "shaders/world.wgsl"::{Mood, opened}
+#import "shaders/world.wgsl"::{Mood, left, opened}
 
 #ifdef PREPASS_PIPELINE
 #import bevy_pbr::prepass_io::{FragmentOutput, VertexOutput}
 #else
-#import "shaders/world.wgsl"::{Scan, Surface, cloud, lit, noise, scan, slate}
-#import bevy_pbr::{forward_io::{FragmentOutput, VertexOutput}, mesh_view_bindings::globals}
+#import "shaders/world.wgsl"::{Break, Surface, broken, calm, cloud, lit, scan, slate, staged}
+#import bevy_pbr::{forward_io::{FragmentOutput, VertexOutput}, mesh_view_bindings::{globals, view}}
 #endif
 
 @group(#{MATERIAL_BIND_GROUP}) @binding(0) var<uniform> mood: Mood;
@@ -20,14 +20,37 @@
 @group(#{MATERIAL_BIND_GROUP}) @binding(2) var shapes: texture_2d_array<f32>;
 @group(#{MATERIAL_BIND_GROUP}) @binding(3) var filtering: sampler;
 
+const PLANKS: i32 = 3;
+const BARK: i32 = 4;
+const SLATES: i32 = 5;
+const CLOTH: i32 = 10;
+const MARBLE: i32 = 13;
+const STRAW: i32 = 14;
+
+// Blades and cloth have a face of their own on either side: their backs are not there.
+fn is_back(outside: bool, kind: i32) -> bool {
+    return !outside && (kind == CLOTH || kind == STRAW);
+}
+
+// What somebody carries has their marks in its tag and falls to ashes with them; walls and
+// roofs have none and open when they hide the hero. Trees, posts and lamps are slim enough.
+fn is_gone(tag: u32, kind: i32, p: vec3<f32>) -> bool {
+    if tag != 0u {
+        return left(p, unpack4x8unorm(tag).y) < 0.0;
+    }
+    let slim = kind != MARBLE && kind != CLOTH && (kind == BARK || kind > SLATES);
+    return !slim && opened(mood, p);
+}
+
 #ifdef PREPASS_PIPELINE
 #ifdef PREPASS_FRAGMENT
 @fragment
-fn fragment(in: VertexOutput) -> FragmentOutput {
+fn fragment(in: VertexOutput, @builtin(front_facing) outside: bool) -> FragmentOutput {
     var out: FragmentOutput;
 #ifdef NORMAL_PREPASS
     // Only the camera asks for normals: shadows of an opened wall stay whole.
-    if opened(mood, in.world_position.xyz, in.position.xy) {
+    let kind = i32(in.uv_b.x + 0.5);
+    if is_back(outside, kind) || is_gone(get_tag(in.instance_index), kind, in.world_position.xyz) {
         discard;
     }
     out.normal = vec4(normalize(in.world_normal) * 0.5 + 0.5, 1.0);
@@ -42,7 +65,6 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
 
 const COALS: i32 = 8;
 const WAX: i32 = 9;
-const CLOTH: i32 = 10;
 const STEEL: i32 = 15;
 const GLOW: i32 = 16;
 
@@ -88,17 +110,38 @@ var<private> HUE: array<vec4<f32>, 17> = array(
     vec4(1.0, 1.0, 1.0, 0.1),
 );
 
-@fragment
-fn fragment(in: VertexOutput) -> FragmentOutput {
+// The inside of a stone shows only where a wall is broken open: there is the break.
+fn section(kind: i32, cut: Break) -> Surface {
+    let wood = kind == PLANKS;
+    var uv = select(cut.at.xy, cut.at.zy, abs(cut.normal.x) > 0.5);
+    uv = select(uv, cut.at.xz, cut.normal.y > 0.5) * 0.7;
+    let fine = distance(view.world_position.xyz, cut.at) * 0.0007;
+    let grain = scan(colours, shapes, filtering, uv, select(8, 11, wood), vec2(fine, 0.0), vec2(0.0, fine));
+    var s: Surface;
+    s.albedo = select(slate(grain.colour, 0.62) * 0.85, grain.colour * vec3(0.5, 0.40, 0.30), wood);
+    s.metal = 0.0;
+    s.rough = 0.95;
+    s.form = cut.normal;
+    s.normal = normalize(cut.normal + vec3(grain.bump.x, 0.0, -grain.bump.y) * 0.8);
+    s.open = 0.55 + 0.45 * grain.height;
+    // The shadow of what is only hidden falls on it; the moon would not.
+    s.glow = s.albedo * mood.moonlight.rgb * 0.16 * max(cut.normal.y, 0.25) * grain.height;
+    return s;
+}
+
+// From one pixel to the next. Browsers want these asked for before the ways part.
+struct Steps {
+    dx: vec3<f32>,
+    dy: vec3<f32>,
+    gx: vec2<f32>,
+    gy: vec2<f32>,
+    // How sharply the form turns: high along edges.
+    bend: f32,
+}
+
+fn stone(in: VertexOutput, kind: i32, steps: Steps) -> Surface {
     let p = in.world_position.xyz;
-    let dx = dpdx(p);
-    let dy = dpdy(p);
-    let bend = length(fwidth(in.world_normal)) / max(length(fwidth(p)), 1e-4);
-    if opened(mood, p, in.position.xy) {
-        discard;
-    }
     let form = normalize(in.world_normal);
-    let kind = clamp(i32(in.uv_b.x + 0.5), 0, 16);
     let seed = in.uv_b.y;
     let look = KIND[kind];
     let hue = HUE[kind];
@@ -116,21 +159,21 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
     var normal = form;
     if seed < 0.0 {
         let uv = in.uv * look.y;
-        let gx = dpdx(in.uv) * look.y;
-        let gy = dpdy(in.uv) * look.y;
+        let gx = steps.gx * look.y;
+        let gy = steps.gy * look.y;
         let s = scan(colours, shapes, filtering, uv, i32(look.x), gx, gy);
         colour = s.colour;
         height = s.height;
-        let a = cross(dy, form);
-        let b = cross(form, dx);
+        let a = cross(steps.dy, form);
+        let b = cross(form, steps.dx);
         let t = a * gx.x + b * gy.x;
         let u = a * gx.y + b * gy.y;
         let fit = inverseSqrt(max(max(dot(t, t), dot(u, u)), 1e-12));
         normal = normalize(form + (t * s.bump.x - u * s.bump.y) * fit * hue.w);
     } else {
         let q = (local + vec3(17.3, 9.1, 23.7) * seed) * look.y;
-        let lx = (back * dx) * look.y;
-        let ly = (back * dy) * look.y;
+        let lx = (back * steps.dx) * look.y;
+        let ly = (back * steps.dy) * look.y;
         var w = abs(own);
         w = w * w * w * w;
         w /= w.x + w.y + w.z;
@@ -173,7 +216,7 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
         colour = slate(colour, 0.62) * 0.92;
 
         // Edges: rubbed pale where they catch the sky, dirty in the joints.
-        let edge = smoothstep(7.0, 24.0, bend);
+        let edge = smoothstep(7.0, 24.0, steps.bend);
         colour *= mix(1.0, mix(0.55, 1.55, smoothstep(-0.05, 0.45, form.y)), edge);
         rough = mix(rough, rough * 0.8, edge);
 
@@ -214,13 +257,44 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
     var s: Surface;
     s.albedo = min(colour, vec3(0.95));
     s.metal = metal;
-    s.rough = rough;
+    s.rough = clamp(rough, 0.06, 1.0);
     s.normal = normal;
     s.form = form;
     s.open = open * (0.7 + 0.3 * height);
     s.glow = glow;
+    return s;
+}
+
+@fragment
+fn fragment(in: VertexOutput, @builtin(front_facing) outside: bool) -> FragmentOutput {
+    let p = in.world_position.xyz;
+    let steps = Steps(
+        dpdx(p), dpdy(p), dpdx(in.uv), dpdy(in.uv),
+        length(fwidth(in.world_normal)) / max(length(fwidth(p)), 1e-4),
+    );
+    let kind = clamp(i32(in.uv_b.x + 0.5), 0, 16);
+    let tag = get_tag(in.instance_index);
+    if is_back(outside, kind) || is_gone(tag, kind, p) {
+        discard;
+    }
+    var at = p;
+    var s: Surface;
+    if outside {
+        s = stone(in, kind, steps);
+    } else {
+        let cut = broken(mood, p);
+        at = cut.at;
+        s = section(kind, cut);
+    }
+    s.rough = calm(s.normal, s.rough);
+    if tag != 0u {
+        s.glow += staged(mood, s, normalize(view.world_position.xyz - p), 1.0);
+        let ash = unpack4x8unorm(tag).y;
+        s.albedo *= mix(1.0, 0.12, smoothstep(0.0, 0.35, ash));
+        s.glow += vec3(6.0, 1.3, 0.12) * smoothstep(0.10, 0.0, left(p, ash)) * step(0.004, ash);
+    }
     var out: FragmentOutput;
-    out.color = lit(mood, s, in.position, in.world_position, mesh[in.instance_index].flags);
+    out.color = lit(mood, s, in.position, vec4(at, 1.0), mesh[in.instance_index].flags);
     return out;
 }
 #endif

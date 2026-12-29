@@ -24,6 +24,8 @@ use std::time::Duration;
 pub const STEP: f32 = 1.0 / 60.0;
 /// Side of the squares in which the land is built.
 const SQUARE: f32 = 32.0;
+/// Frames in which a chapter has arrived for certain: without a picture there is not much to load.
+const LOADING: u32 = 50;
 
 pub struct Arena {
     pub app: App,
@@ -75,6 +77,7 @@ impl Arena {
                 record::plugin,
                 crate::settings::plugin,
                 wish::plugin,
+                crate::door::plugin,
             ))
             .insert_resource(Record::new(class, level))
             .insert_resource(Dice::new(seed));
@@ -100,13 +103,21 @@ impl Arena {
         arena
     }
 
-    /// A fall or a journey brings the hero into the world anew.
+    /// A fall or a journey brings the hero into the world anew; another chapter has to
+    /// arrive before.
     fn find_hero(&mut self) {
-        let world = self.app.world_mut();
-        if world.get::<Hero>(self.hero).is_none() {
+        for _ in 0..LOADING {
+            let world = self.app.world_mut();
+            if world.get::<Hero>(self.hero).is_some() {
+                return;
+            }
             let mut heroes = world.query_filtered::<Entity, With<Hero>>();
-            self.hero = heroes.single(world).expect("a hero");
+            match heroes.single(world) {
+                Ok(hero) => self.hero = hero,
+                Err(_) => self.app.update(),
+            }
         }
+        panic!("no hero has come into the world");
     }
 
     /// The land is built beside the game, as fast as the machine can. Here the game waits
@@ -185,11 +196,22 @@ impl Arena {
 #[cfg(test)]
 mod staging {
     use super::*;
-    use crate::actor::Body;
+    use crate::actor::{Act, Body};
     use crate::combat::Vitals;
     use bevy::ecs::system::RunSystemOnce;
 
     impl Arena {
+        /// Waits until the hero has got up from their knees.
+        pub fn get_up(&mut self) {
+            for _ in 0..240 {
+                if !self.get::<Act>(self.hero).busy() {
+                    return;
+                }
+                self.step();
+            }
+            panic!("the hero does not get up");
+        }
+
         /// Puts an enemy on the field.
         pub fn foe(&mut self, id: &str, at: Vec2, level: u32) -> Entity {
             let id = id.to_string();

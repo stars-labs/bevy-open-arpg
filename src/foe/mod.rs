@@ -7,7 +7,7 @@ mod mind;
 mod trials;
 
 pub use curse::Curse;
-pub use kind::{FoeKind, Made, Role, foe_kind};
+pub use kind::{FoeKind, Made, Role, foe_kind, kinds};
 pub use mind::Mind;
 
 use crate::GameState;

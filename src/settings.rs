@@ -37,7 +37,7 @@ impl Default for Settings {
             lang: Lang::default(),
             all: 0.6,
             effects: 1.0,
-            music: 0.7,
+            music: 1.0,
             quality: Quality::default(),
             shaking: 1.0,
             numbers: true,
