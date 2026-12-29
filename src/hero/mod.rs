@@ -12,6 +12,8 @@ mod trials;
 mod virtue;
 
 pub use class::{Class, ClassId, Order, Rune, Skill, Slot};
+#[cfg(feature = "harness")]
+pub use fight::nearly_done;
 pub use fight::{Arsenal, FLASKS, Ordered, Refused};
 pub use growth::{Boons, Growth, LAST_LEVEL, Risen, Taught, needed};
 pub use sheet::{Sheet, Stat, Virtue};

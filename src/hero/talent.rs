@@ -53,6 +53,12 @@ pub fn branches(class: ClassId) -> &'static [Branch] {
 }
 
 impl Talent {
+    /// The skill it changes, if it changes one.
+    #[cfg(feature = "harness")]
+    pub fn changes(&self) -> Option<&str> {
+        self.twist.as_ref().map(|(skill, _)| skill.as_str())
+    }
+
     /// What it does, in words.
     pub fn text(&self, class: ClassId) -> String {
         let mut lines: Vec<String> = self.gives.iter().map(|(s, v)| s.line(*v)).collect();

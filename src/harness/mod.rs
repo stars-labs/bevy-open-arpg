@@ -8,7 +8,11 @@
 //! capture <out dir> [--size 1280x720] (<script file> | -e 'cmd; cmd; ...')
 //! ```
 
+mod balance;
+mod player;
 mod script;
+
+pub use balance::balance;
 
 use crate::options::Options;
 use crate::world::Ground;
