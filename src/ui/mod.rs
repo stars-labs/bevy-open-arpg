@@ -279,7 +279,10 @@ fn carry_out(
 fn set(settings: &mut Settings, choice: Choice, at: f32) {
     match choice {
         Choice::Lang(lang) => settings.lang = lang,
-        Choice::Quality(quality) => settings.quality = quality,
+        Choice::Quality(quality) => {
+            settings.quality = quality;
+            settings.by_hand = true;
+        }
         Choice::Numbers(on) => settings.numbers = on,
         Choice::All => settings.all = at,
         Choice::Effects => settings.effects = at,

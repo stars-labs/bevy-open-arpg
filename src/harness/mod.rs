@@ -461,27 +461,23 @@ fn place_cursor(
 }
 
 /// Bevy's interface focus only follows the cursor of cameras that draw to a window.
-fn aim_ui_at_window(mut targets: Query<&mut RenderTarget, With<Camera3d>>) {
+fn aim_ui_at_window(mut targets: Query<&mut RenderTarget, With<IsDefaultUiCamera>>) {
     for mut target in &mut targets {
         *target.bypass_change_detection() = RenderTarget::default();
     }
 }
 
-/// The game's camera fills the picture instead of a window.
+/// World and interface come together in the picture instead of a window.
 fn draw_into_image(
-    mut commands: Commands,
     offscreen: Res<Offscreen>,
-    camera: Single<Entity, With<Camera3d>>,
+    mut target: Single<&mut RenderTarget, With<IsDefaultUiCamera>>,
 ) {
-    commands.entity(*camera).insert((
-        bevy::camera::RenderTarget::from(offscreen.image.clone()),
-        bevy::camera::ShadowLodOrigin,
-    ));
+    **target = offscreen.image.clone().into();
 }
 
 fn aim_ui_at_image(
     offscreen: Res<Offscreen>,
-    mut targets: Query<&mut RenderTarget, With<Camera3d>>,
+    mut targets: Query<&mut RenderTarget, With<IsDefaultUiCamera>>,
 ) {
     for mut target in &mut targets {
         *target.bypass_change_detection() = offscreen.image.clone().into();

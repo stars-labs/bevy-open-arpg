@@ -84,7 +84,7 @@ impl<R: AssetReader> AssetReader for Gated<R> {
 }
 
 #[cfg(target_arch = "wasm32")]
-pub use page::{WebPlugin, serve_assets};
+pub use page::{WebPlugin, has_touch, serve_assets};
 
 #[cfg(target_arch = "wasm32")]
 mod page {
@@ -143,6 +143,12 @@ mod page {
         web_sys::window()
             .and_then(|window| Reflect::get(window.as_ref(), &name.into()).ok())
             .unwrap_or_default()
+    }
+
+    /// A phone, a tablet, or a small computer with a touch screen.
+    pub fn has_touch() -> bool {
+        let points = Reflect::get(&value("navigator"), &"maxTouchPoints".into());
+        points.ok().and_then(|points| points.as_f64()) > Some(0.0)
     }
 
     /// Calls a function of the page; pages without it need not know.

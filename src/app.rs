@@ -4,28 +4,22 @@ use crate::chapter::{ActiveChapter, ChapterId};
 #[cfg(not(target_arch = "wasm32"))]
 use crate::options::RenderProfile;
 use crate::options::{Options, Smoke};
-use crate::settings::{Quality, Settings};
 use crate::{
-    GameState, Page, actor, combat, door, foe, fx, hero, input, loot, quest, record, settings,
-    sound, ui, wish, world,
+    GameState, Page, actor, combat, door, foe, fx, hero, input, loot, quest, record, screen,
+    settings, sound, ui, wish, world,
 };
 use bevy::anti_alias::AntiAliasPlugin;
-use bevy::anti_alias::smaa::{Smaa, SmaaPreset};
 use bevy::app::AppExit;
 use bevy::asset::AssetMode;
 use bevy::audio::AudioPlugin;
-use bevy::camera::Hdr;
-use bevy::core_pipeline::{CorePipelinePlugin, tonemapping::Tonemapping};
+use bevy::core_pipeline::CorePipelinePlugin;
 use bevy::gilrs::GilrsPlugin;
 use bevy::gizmos_render::GizmoRenderPlugin;
 use bevy::image::{CompressedImageFormatSupport, CompressedImageFormats, ImageLoader};
-use bevy::light::cluster::{ClusterConfig, ClusterFarZMode, ClusterZConfig};
-use bevy::light::{DirectionalLightShadowMap, PointLightShadowMap, ShadowFilteringMethod};
 use bevy::pbr::PbrPlugin;
-use bevy::post_process::{PostProcessPlugin, bloom::Bloom, effect_stack::Vignette};
+use bevy::post_process::PostProcessPlugin;
 use bevy::prelude::*;
 use bevy::render::RenderPlugin;
-use bevy::render::view::{ColorGrading, ColorGradingGlobal, ColorGradingSection};
 #[cfg(not(target_arch = "wasm32"))]
 use bevy::render::{
     pipelined_rendering::PipelinedRenderingPlugin,
@@ -106,6 +100,7 @@ pub(crate) fn build(options: Options) -> App {
     app.add_plugins(crate::web::WebPlugin);
     if options.smoke.is_none() {
         app.add_plugins((
+            screen::plugin,
             world::WorldRenderPlugin,
             actor::ActorRenderPlugin,
             fx::FxPlugin,
@@ -114,9 +109,7 @@ pub(crate) fn build(options: Options) -> App {
             ui::InterfacePlugin {
                 touch: options.touch,
             },
-        ))
-        .add_systems(Startup, camera)
-        .add_systems(Update, fit_quality.run_if(resource_changed::<Settings>));
+        ));
         if options.audio {
             app.add_plugins(sound::SoundPlugin);
         }
@@ -218,104 +211,6 @@ fn graphics(profile: Option<RenderProfile>) -> WgpuSettings {
         None => {}
     }
     settings
-}
-
-fn camera(mut commands: Commands) {
-    commands.spawn((
-        Name::new("Camera"),
-        Camera3d::default(),
-        Projection::Perspective(PerspectiveProjection {
-            fov: world::LENS.to_radians(),
-            near: 1.0,
-            far: 90.0,
-            ..default()
-        }),
-        // Which lamps reach a pixel is sorted by depth, up to an edge that Bevy asks back from
-        // the graphics card: until the answer comes, no lamp shines. The view is known here.
-        ClusterConfig::FixedZ {
-            total: 4096,
-            z_slices: 24,
-            z_config: ClusterZConfig {
-                first_slice_depth: 7.0,
-                far_z_mode: ClusterFarZMode::Constant(60.0),
-            },
-            dynamic_resizing: true,
-        },
-        IsDefaultUiCamera,
-        Msaa::Off,
-        Hdr,
-        Tonemapping::TonyMcMapface,
-        Bloom {
-            intensity: 0.12,
-            ..Bloom::NATURAL
-        },
-        ShadowFilteringMethod::Gaussian,
-        Vignette {
-            intensity: 0.42,
-            radius: 0.86,
-            smoothness: 2.4,
-            color: Color::srgb(0.01, 0.01, 0.025),
-            ..default()
-        },
-        // Deeper shadows than the film curve leaves.
-        ColorGrading::with_identical_sections(
-            ColorGradingGlobal {
-                exposure: 0.25,
-                post_saturation: 1.08,
-                ..default()
-            },
-            ColorGradingSection {
-                gamma: 0.88,
-                ..default()
-            },
-        ),
-    ));
-}
-
-/// Makes the picture as fine as the player wants it.
-fn fit_quality(
-    mut commands: Commands,
-    settings: Res<Settings>,
-    camera: Single<Entity, With<Camera3d>>,
-    mut moon: ResMut<DirectionalLightShadowMap>,
-    mut lamps: ResMut<PointLightShadowMap>,
-    mut known: Local<Option<Quality>>,
-) {
-    let quality = settings.quality;
-    if known.replace(quality) == Some(quality) {
-        return;
-    }
-    let (moonlit, lamplit, preset) = match quality {
-        Quality::Low => (1024, 256, SmaaPreset::Low),
-        Quality::Medium => (2048, 512, SmaaPreset::Medium),
-        Quality::High => (2048, 1024, SmaaPreset::High),
-    };
-    moon.size = moonlit;
-    lamps.size = lamplit;
-    let mut camera = commands.entity(*camera);
-    camera.insert(Smaa { preset });
-    // Occlusion from the depth picture needs texture formats that browsers lack.
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        use bevy::pbr::{
-            ContactShadows, ScreenSpaceAmbientOcclusion, ScreenSpaceAmbientOcclusionQualityLevel,
-        };
-        let level = match quality {
-            Quality::Low => None,
-            Quality::Medium => Some(ScreenSpaceAmbientOcclusionQualityLevel::Low),
-            Quality::High => Some(ScreenSpaceAmbientOcclusionQualityLevel::High),
-        };
-        match level {
-            Some(quality_level) => camera.insert((
-                ScreenSpaceAmbientOcclusion {
-                    quality_level,
-                    ..default()
-                },
-                ContactShadows::default(),
-            )),
-            None => camera.remove::<(ScreenSpaceAmbientOcclusion, ContactShadows)>(),
-        };
-    }
 }
 
 /// Plays a chapter without graphics and checks that it stands.

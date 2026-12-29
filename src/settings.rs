@@ -8,12 +8,22 @@ use serde::{Deserialize, Serialize};
 const FILE: &str = "settings";
 
 /// How much work the picture may make.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Quality {
     Low,
     Medium,
-    #[default]
     High,
+}
+
+impl Default for Quality {
+    /// The first guess; `screen` looks how smoothly it moves.
+    fn default() -> Self {
+        #[cfg(target_arch = "wasm32")]
+        if crate::web::has_touch() {
+            return Self::Medium;
+        }
+        Self::High
+    }
 }
 
 #[derive(Resource, Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -25,6 +35,8 @@ pub struct Settings {
     pub effects: f32,
     pub music: f32,
     pub quality: Quality,
+    /// The player has chosen the quality: it stays.
+    pub by_hand: bool,
     /// How much of the shaking of the picture is wanted, 0 to 1.
     pub shaking: f32,
     /// Numbers over those who are hurt.
@@ -39,6 +51,7 @@ impl Default for Settings {
             effects: 1.0,
             music: 1.0,
             quality: Quality::default(),
+            by_hand: false,
             shaking: 1.0,
             numbers: true,
         }
