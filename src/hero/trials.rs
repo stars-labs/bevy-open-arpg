@@ -85,6 +85,21 @@ fn every_rune_changes_what_its_skill_does() {
 }
 
 #[test]
+fn a_vault_springs_away_from_the_cursor() {
+    let mut arena = Arena::new(ClassId::Stalker, LEVEL, Ground::flat(2), 5);
+    arena.get_up();
+    let skills = &ClassId::Stalker.class().skills;
+    let vault = skills.iter().position(|skill| skill.id == "vault");
+    choose(&mut arena, vault.expect("the vault"), None);
+    let from = arena.at(arena.hero);
+    arena.intent().aim = Some(Vec3::new(0.0, 0.0, 6.0));
+    press(&mut arena, Slot::Step);
+    arena.run(0.6);
+    let way = arena.at(arena.hero) - from;
+    assert!(way.y < -4.0 && way.x.abs() < 0.1, "went {way}");
+}
+
+#[test]
 fn life_comes_back_from_a_blow_that_falls_while_the_hero_strikes_again() {
     let (mut arena, foes) = field(ClassId::Warden);
     for foe in &foes {

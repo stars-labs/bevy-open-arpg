@@ -420,7 +420,7 @@ pub fn carry(
             active.attack.lunge.1.min(deed.windup)
         };
         let begin = deed.windup - window;
-        if active.carry > 0.0 && deed.time >= begin && deed.time < deed.windup {
+        if active.carry != 0.0 && deed.time >= begin && deed.time < deed.windup {
             body.wish = active.way * active.carry / window.max(1e-3);
             if leaping {
                 let t = (deed.time - begin) / window;
