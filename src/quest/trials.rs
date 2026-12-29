@@ -253,7 +253,7 @@ fn no_boss_carries_off_a_hero_who_stands_still() {
         (ChapterId::HollowBastion, "hall", "throne"),
     ];
     let carried = fights.map(|(chapter, guard, altar)| {
-        let mut arena = Arena::on_map(ClassId::Embercaller, 14, chapter, 13);
+        let mut arena = Arena::on_map(ClassId::Embercaller, 18, chapter, 13);
         arena.app.world_mut().resource_mut::<Journey>().seals = 3;
         beat(&mut arena, guard);
         go_and_use(&mut arena, altar);
@@ -317,4 +317,21 @@ fn the_wilderness_remembers_who_has_fallen_and_what_was_opened() {
         (0, false),
         "guards and a full chest again"
     );
+}
+
+#[test]
+fn a_page_is_put_away_when_a_fight_begins() {
+    let mut arena = Arena::on_map(ClassId::Warden, 5, ChapterId::AshenReliquary, 3);
+    let reads = |arena: &Arena| {
+        let speech = arena.app.world().resource::<Speech>();
+        matches!(speech.current(), Some((Voice::Page(_), _)))
+    };
+    let page = &tale(ChapterId::AshenReliquary).pages[0];
+    arena.app.world_mut().resource_mut::<Speech>().read(page);
+    arena.run(1.5);
+    assert!(reads(&arena), "it is read in peace");
+    let near = arena.at(arena.hero) + Vec2::new(0.0, 3.0);
+    arena.foe("skeleton", near, 1);
+    arena.run(1.5);
+    assert!(!reads(&arena), "nobody reads in a fight");
 }

@@ -111,6 +111,7 @@ fn speak(
     hud: Single<Entity, With<Hud>>,
     speech: Res<Speech>,
     old: Query<(Entity, &Said), Without<Goes>>,
+    mut whispers: MessageWriter<Whisper>,
 ) {
     let now = speech
         .current()
@@ -124,6 +125,10 @@ fn speak(
                 .entity(entity)
                 .try_remove::<Comes>()
                 .try_insert(Goes::to(0.0, 0.0).within(0.14));
+            if matches!(said.0, Voice::Page(_)) {
+                let words = L("残页已收入日志", "The page is in your journal");
+                whispers.write(Whisper(words.get().to_string(), BONE));
+            }
         }
     }
     let Some(said) = now.filter(|_| !stands) else {
