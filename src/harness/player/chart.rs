@@ -164,6 +164,7 @@ impl Feet {
             self.goal = goal;
             self.planned = now;
             let near = at.distance(goal) < 12.0;
+            let mut next = goal;
             self.corners = if near && ground.clear_way(at, goal, BODY) {
                 vec![goal]
             } else {
@@ -174,12 +175,13 @@ impl Feet {
                     self.chart = Some((goal, Chart::to(chapter, goal)));
                 }
                 let (_, chart) = self.chart.as_ref().expect("a chart");
-                let next = chart.ahead(at, 9.0).unwrap_or(goal);
+                next = chart.ahead(at, 9.0).unwrap_or(goal);
                 ground.path(at, next, BODY - 0.01)
             };
             if self.corners.is_empty() {
-                // Too narrow a spot to find a way from: out of it first.
-                self.corners.push(ground.free_near(at, BODY - 0.01));
+                let out = out_of_gap(ground, at, next);
+                self.corners
+                    .push(out.unwrap_or_else(|| ground.free_near(at, BODY - 0.01)));
             }
         }
         while self.corners.first().is_some_and(|c| c.distance(at) < 0.25) {
@@ -188,6 +190,27 @@ impl Feet {
         let next = self.corners.first().copied();
         next.map_or(Vec2::ZERO, |corner| (corner - at).normalize_or_zero())
     }
+}
+
+/// Where to walk in a gap between stones, which is too narrow for the search of a way: in some
+/// direction a few steps lead to where one begins. None where there is room for a step: then
+/// it is the closest place to a goal that nobody can reach.
+fn out_of_gap(ground: &Ground, at: Vec2, goal: Vec2) -> Option<Vec2> {
+    let here = node_of(at);
+    let mut sides = around(here, 1).filter(|node| *node != here);
+    if sides.any(|node| ground.clear_way(at, node.as_vec2() * GRAIN, BODY - 0.01)) {
+        return None;
+    }
+    let steps = (0..16).map(|i| {
+        let there = at + Vec2::from_angle(i as f32 / 16.0 * std::f32::consts::TAU) * 3.0;
+        (ground.walk(at, there - at, BODY - 0.03), there)
+    });
+    let mut steps: Vec<(Vec2, Vec2)> = steps.collect();
+    steps.sort_by(|a, b| b.0.distance(at).total_cmp(&a.0.distance(at)));
+    let out = steps
+        .iter()
+        .find(|(end, _)| !ground.path(*end, goal, BODY - 0.01).is_empty());
+    out.map(|(_, there)| *there)
 }
 
 #[cfg(test)]
@@ -227,5 +250,34 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn feet_get_out_of_a_gap_between_stones() {
+        let (one, two) = (ChapterId::AshenReliquary, ChapterId::HollowBastion);
+        let mut gaps = 0;
+        for (chapter, x, z) in [
+            (one, -36.8, -11.6),
+            (two, -209.0, 121.0),
+            (two, -159.0, 202.0),
+        ] {
+            let middle = Vec2::new(x, z);
+            let ground = ground_of(chapter, middle - 24.0, middle + 24.0);
+            let goal = ground.free_near(middle + Vec2::X * 9.0, 0.6);
+            for i in 0..225 {
+                let from = middle + Vec2::new((i % 15 - 7) as f32, (i / 15 - 7) as f32) * 0.15;
+                if !ground.fits(from, 0.42) || out_of_gap(&ground, from, goal).is_none() {
+                    continue;
+                }
+                gaps += 1;
+                let (mut feet, mut at) = (Feet::default(), from);
+                for step in 0..240 {
+                    let way = feet.toward(&ground, chapter, at, goal, step as f32 / 60.0);
+                    at = ground.walk(at, way * 0.1, 0.42);
+                }
+                assert!(at.distance(from) > 3.0, "from {from} only to {at}");
+            }
+        }
+        assert!(gaps > 0, "there is none");
     }
 }
