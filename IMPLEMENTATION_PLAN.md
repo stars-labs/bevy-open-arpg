@@ -1,13 +1,34 @@
-# 职业与技能系统实施状态
+# Upgrade 2026-12: from prototype to a finished look and feel
 
-更新：2026-11-15。设计见 `docs/CLASS_SKILL_DESIGN.md`，当前交接见 `docs/CLAUDE_HANDOFF.md`。
+The measure is the game's own title painting: black-bronze gothic ruins, wet flagstones, fire bowls, blue night fog.
+What the player sees and what the rules do must be the same thing.
 
-已实现三职业选择、独立普攻与被动、18 个主动技能、槽位及符文选配、1–6 级解锁、职业模型与武器、职业及配置存档。技能释放表现与真实伤害时序连接，包含刀弧、冲击波、投射与移动尾迹、落点蓄力。
+## Stage 1: one place at final quality
+**Goal**: The start of chapter I (camp, pilgrim road, crossing) with the Warden, three enemies, the HUD and sound as they shall be in the whole game.
+**Success Criteria**: Terrain with height and blended ground; kit-built ruins; walls, rubble, water and pits block exactly where they are drawn; skinned figures whose strikes land at the contact frame of the clip; enemies surround instead of stacking; W is up on the screen; frames hold beside the title painting.
+**Tests**: drawn outline of every kit piece equals its blocked cells; line of sight, path and slide tests on the grid; contact times read from the clips; pack spacing after ten simulated seconds.
+**Status**: In Progress
 
-验证证据位于 `target/validation/skill-vfx/`：默认构建、默认运行代码 Clippy、全功能生产代码检查、格式检查、3 项实际特效几何测试、120 帧第二章无窗口启动、21 个原生窗口技能录像以及 Web 构建通过。浏览器实机验收见 `docs/COMBAT_FEEL.md` 的“浏览器验收”一节。
+## Stage 2: all places, all figures
+**Goal**: Both chapters and the wilderness from the same kit; four heroes with visible equipment, all enemies, elites, bosses, companions and summons; skills, loot drops and effects in one style.
+**Success Criteria**: Every objective text names something that stands there; every anchor is reachable; every enemy has its own tell; no primitive shapes left in play.
+**Tests**: path from spawn to each objective and side place in both chapters; wilderness seeds stay connected; each figure has the clips its rules use; asset manifest.
+**Status**: Not Started
 
-旧单元测试已全部迁移到当前 `SkillLoadout` 与槽位冷却接口，没有恢复废弃接口；2026-10-05 记录的 313 处旧接口编译错误已不存在。2026-11-13 在提交 `b927e69` 上执行 `cargo test --locked --all-features`，907 项全部通过（880 单元 + 17 资源清单 + 3 特效几何 + 7 召唤契约）。
+## Stage 3: one interface
+**Goal**: HUD, inventory, talents and skills, journal, map, dialogue, shop, menus and result pages in one bronze style, scaled to the window, with icons and tooltips; a phone layout for touch.
+**Success Criteria**: No text under 12 px at 1280x720 or 11 px on a phone; no overlap at 1920x1080, 1280x720, 844x390 and 390x844; no debug text; one language at a time.
+**Tests**: layout tests over the four sizes; captures of every panel and state.
+**Status**: Not Started
 
-尚未完成：前三职业专精树（仍是 `docs/changes/2026-10-05-class-talents.md` 中的提案），升级反馈与职业成长矩阵的完整回归，整章平衡与长时间游玩验收。
+## Stage 4: rules, pace and sound
+**Goal**: Two chapters that grow in difficulty and reward for all four classes; sound that fits hits and places; measured frame times; a working web build.
+**Success Criteria**: Autopilot runs for four classes over five seeds inside the target curve; side systems that are only text are gone or real; loudness and spectra checked; web build starts and plays.
+**Tests**: `sim` runs with the curve as thresholds; repository gate; web build.
+**Status**: Not Started
 
-2026-11-15 第二轮（浏览器遥测、移动端 HUD、地表与死亡余烬）后 `cargo test --locked --all-features` 为 922 项全部通过（895 单元 + 17 资源清单 + 3 特效几何 + 7 召唤契约）。
+## Stage 5: outside review and second pass
+**Goal**: A reviewer who has not seen the work plays and judges it; everything they find is worked through.
+**Success Criteria**: Each finding is fixed with evidence or listed as open with its reason.
+**Tests**: new recordings of every place and state against the first ones.
+**Status**: Not Started
