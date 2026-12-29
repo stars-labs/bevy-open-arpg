@@ -11,7 +11,7 @@ mod skin;
 
 pub use act::{Act, ActSet, Deed, Fall, Posture, Struck};
 pub use body::{Body, BodySet};
-pub use rig::{Looks, Rig};
+pub use rig::{Looks, Portrait, Rig};
 pub use skin::Marks;
 
 use crate::world::MoodSet;
@@ -50,7 +50,7 @@ impl Plugin for ActorRenderPlugin {
                         rig::dress,
                         rig::hand_over,
                         cloak::sew,
-                        rig::animate,
+                        (rig::animate, rig::sit),
                         cloak::blow,
                         rig::mark,
                     )
