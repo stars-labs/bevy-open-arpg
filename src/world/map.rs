@@ -5,9 +5,20 @@ use bevy::prelude::*;
 use serde::Deserialize;
 use std::collections::HashMap;
 
-/// Channels of ground paint: ash, dirt, mud, moss, straw, flags, crazed paving,
-/// cobbles, rubble, water, soot.
+/// Channels of ground paint. The first nine cover each other and add up to one;
+/// water and soot lie on top.
 pub const PAINTS: usize = 11;
+pub const ASH: usize = 0;
+pub const DIRT: usize = 1;
+pub const MUD: usize = 2;
+pub const MOSS: usize = 3;
+pub const STRAW: usize = 4;
+pub const FLAGS: usize = 5;
+pub const CRAZED: usize = 6;
+pub const COBBLES: usize = 7;
+pub const RUBBLE: usize = 8;
+pub const WATER: usize = 9;
+pub const SOOT: usize = 10;
 
 /// One point of the ground lattice.
 #[derive(Clone, Copy, Debug)]
@@ -17,6 +28,14 @@ pub struct Sample {
 }
 
 impl Sample {
+    /// The same ground with something laid over it that hides `cover` of it.
+    pub fn under(mut self, cover: f32) -> Self {
+        for amount in &mut self.paint[..WATER] {
+            *amount *= 1.0 - cover;
+        }
+        self
+    }
+
     pub fn mix(self, other: Self, share: f32) -> Self {
         Self {
             height: self.height + (other.height - self.height) * share,
@@ -196,6 +215,17 @@ impl Map {
             .anchors
             .get(name)
             .unwrap_or_else(|| panic!("map {} has no place called {name}", self.name))
+    }
+
+    /// Every place whose name begins like this.
+    pub fn anchors(&self, begins: &str) -> impl Iterator<Item = Anchor> {
+        let own = move |(name, _): &(&String, &Anchor)| name.starts_with(begins);
+        self.anchors.iter().filter(own).map(|(_, anchor)| *anchor)
+    }
+
+    /// Where roads leave the place into the wilderness, and which way they go.
+    pub fn exits(&self) -> impl Iterator<Item = Anchor> {
+        self.anchors("out_")
     }
 
     pub fn zone(&self, at: Vec2) -> Option<&str> {

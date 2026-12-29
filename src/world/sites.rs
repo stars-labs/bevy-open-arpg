@@ -1,6 +1,8 @@
 //! Places out in the wilderness: `assets/data/sites.ron`, set down by chance.
 
-use super::map::{PAINTS, Sample};
+use super::map::{
+    ASH, COBBLES, CRAZED, DIRT, FLAGS, MOSS, MUD, RUBBLE, SOOT, STRAW, Sample, WATER,
+};
 use super::wild::{Dice, smooth};
 use crate::chapter::ChapterId;
 use crate::data::load_ron;
@@ -21,17 +23,13 @@ const SHARE: f32 = 0.75;
 /// Paving and soils, by their channel in the ground's paint.
 #[derive(Clone, Copy, Debug, Deserialize)]
 enum Floor {
-    Ash = 0,
-    Dirt = 1,
-    Mud = 2,
-    Flags = 5,
-    Crazed = 6,
-    Cobbles = 7,
+    Ash = ASH as isize,
+    Dirt = DIRT as isize,
+    Mud = MUD as isize,
+    Flags = FLAGS as isize,
+    Crazed = CRAZED as isize,
+    Cobbles = COBBLES as isize,
 }
-
-const RUBBLE: usize = 8;
-const WATER: usize = 9;
-const SOOT: usize = 10;
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -114,16 +112,12 @@ impl Site {
         // Some of the old unevenness stays.
         here.height = wild.height + (middle() - wild.height) * share * 0.9;
         let (floor, cover) = self.plan.floor;
-        let worn = smooth((wild.paint[RUBBLE] + wild.paint[3] + wild.paint[4]) * 1.4);
+        let worn = smooth((wild.paint[RUBBLE] + wild.paint[MOSS] + wild.paint[STRAW]) * 1.4);
         let paved = smooth(-gap / 4.0) * cover * (1.0 - worn * 0.75);
-        let mut paint = [0.0; PAINTS];
-        for (i, amount) in paint.iter_mut().enumerate().take(WATER) {
-            *amount = wild.paint[i] * (1.0 - paved);
-        }
-        paint[floor as usize] += paved;
-        paint[WATER] = wild.paint[WATER] * (1.0 - share * 0.6);
-        paint[SOOT] = wild.paint[SOOT].max(smooth(-gap / 6.0) * self.plan.soot);
-        here.paint = paint;
+        here = here.under(paved);
+        here.paint[floor as usize] += paved;
+        here.paint[WATER] *= 1.0 - share * 0.6;
+        here.paint[SOOT] = here.paint[SOOT].max(smooth(-gap / 6.0) * self.plan.soot);
         here
     }
 
@@ -143,6 +137,7 @@ impl Site {
 
 #[cfg(test)]
 mod tests {
+    use super::super::map::PAINTS;
     use super::*;
 
     fn some() -> Vec<Site> {

@@ -30,7 +30,9 @@ import arms  # noqa: E402, F401  (adds its pieces)
 import camp  # noqa: E402, F401
 import nature  # noqa: E402, F401
 import pieces  # noqa: E402
+import ravens  # noqa: E402, F401
 import relics  # noqa: E402, F401
+import sculptures  # noqa: E402, F401
 import worn  # noqa: E402, F401
 from shapes import unit  # noqa: E402
 

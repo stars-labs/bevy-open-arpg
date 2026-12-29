@@ -2,21 +2,12 @@
 
 use super::kit::Kit;
 use super::land::Prop;
-use super::map::{PAINTS, Sample};
+use super::map::{ASH, DIRT, MOSS, MUD, PAINTS, RUBBLE, SOOT, STRAW, Sample, WATER};
 use bevy::prelude::*;
 use std::f32::consts::TAU;
 
 /// Side of the squares in which things are scattered.
 pub const PATCH: f32 = 16.0;
-
-const ASH: usize = 0;
-const DIRT: usize = 1;
-const MUD: usize = 2;
-const MOSS: usize = 3;
-const STRAW: usize = 4;
-const RUBBLE: usize = 8;
-const WATER: usize = 9;
-const SOOT: usize = 10;
 
 pub struct Wild {
     seed: u32,
@@ -27,6 +18,7 @@ pub struct Wild {
     stones: Vec<u16>,
     bushes: Vec<u16>,
     grass: Vec<u16>,
+    sedge: Vec<u16>,
     scatter: Vec<u16>,
     bones: Vec<u16>,
     graves: Vec<u16>,
@@ -54,6 +46,7 @@ impl Wild {
             stones: kit.family("stones"),
             bushes: kit.family("bush"),
             grass: kit.family("grass"),
+            sedge: kit.family("sedge"),
             scatter: kit.family("scatter"),
             bones: kit.family("bones"),
             graves: kit.family("grave"),
@@ -69,7 +62,7 @@ impl Wild {
     }
 
     /// Soft noise in 0..1 with patches of `size` metres.
-    fn noise(&self, at: Vec2, size: f32, salt: u32) -> f32 {
+    pub fn noise(&self, at: Vec2, size: f32, salt: u32) -> f32 {
         let at = at / size;
         fractal(at, self.seed ^ salt.wrapping_mul(0x9E37_79B9))
     }
@@ -165,6 +158,10 @@ impl Wild {
                 if !free(at, room) || (room > 0.0 && standing.iter().any(near)) {
                     continue;
                 }
+                // What needs no room lies and grows in clumps, with bare ground between.
+                if room == 0.0 && self.noise(at, 5.5, 31) < 0.32 + 0.3 * dice.unit() {
+                    continue;
+                }
                 if room > 0.0 {
                     standing.push((at, room));
                 }
@@ -203,16 +200,17 @@ impl Wild {
         strew(&self.bones, 0.08 + heath * 0.12, 0.6, (0.8, 1.1));
         strew(
             &self.scatter,
-            3.0 + crags * 6.0 + heath * 2.0,
+            5.0 + crags * 11.0 + heath * 3.0,
             0.0,
             (0.7, 1.3),
         );
         strew(
             &self.grass,
-            26.0 + marsh * 34.0 + heath * 20.0,
+            48.0 + heath * 44.0 - crags * 26.0,
             0.0,
             (0.8, 1.6),
         );
+        strew(&self.sedge, marsh * 62.0 + wood * 6.0, 0.0, (0.75, 1.25));
     }
 }
 

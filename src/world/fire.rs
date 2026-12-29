@@ -69,12 +69,12 @@ struct Burn {
 fn burn(piece: &str) -> Burn {
     let (flame, lumens, range, size) =
         match piece.trim_end_matches(|c: char| c == '_' || c.is_numeric()) {
-            "brazier" => (Some(Vec2::new(1.05, 0.72)), 320_000.0, 7.5, 0.25),
-            "firebowl" => (Some(Vec2::new(2.3, 1.75)), 850_000.0, 11.0, 0.55),
-            "campfire" => (Some(Vec2::new(1.35, 1.05)), 560_000.0, 10.0, 0.35),
-            "altar" => (Some(Vec2::new(1.6, 1.15)), 700_000.0, 10.5, 0.40),
-            "candles" => (Some(Vec2::new(0.13, 0.05)), 32_000.0, 4.5, 0.06),
-            _ => (None, 145_000.0, 6.5, 0.08),
+            "brazier" => (Some(Vec2::new(1.05, 0.72)), 430_000.0, 9.0, 0.25),
+            "firebowl" => (Some(Vec2::new(2.3, 1.75)), 1_050_000.0, 12.5, 0.55),
+            "campfire" => (Some(Vec2::new(1.35, 1.05)), 950_000.0, 13.0, 0.35),
+            "altar" => (Some(Vec2::new(1.6, 1.15)), 850_000.0, 12.0, 0.40),
+            "candles" => (Some(Vec2::new(0.13, 0.05)), 42_000.0, 5.0, 0.06),
+            _ => (None, 220_000.0, 8.0, 0.08),
         };
     Burn {
         flame,

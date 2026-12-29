@@ -11,6 +11,7 @@ mod land;
 mod map;
 mod material;
 mod mood;
+mod road;
 mod sites;
 mod view;
 mod wild;
@@ -276,7 +277,7 @@ fn enter(
         .as_ref()
         .and_then(|drawn| drawn.small.clone())
         .unwrap_or_else(|| Arc::new((0..drawing.kit.0.len()).map(|_| None).collect()));
-    let middle = chunk_of(journey.rest(land.map));
+    let middle = chunk_of(journey.rest(land.map).0);
     let wanted: Vec<IVec2> = around(middle).collect();
     let built = AsyncComputeTaskPool::get().scope(|scope| {
         for chunk in &wanted {

@@ -7,7 +7,7 @@
     mesh_types::MESH_FLAGS_SHADOW_RECEIVER_BIT,
     view_transformations::position_world_to_clip,
 }
-#import "shaders/world.wgsl"::{Mood, Scan, Surface, cloud, lit, noise, scan, slate}
+#import "shaders/world.wgsl"::{Mood, Scan, Surface, calm, cloud, lit, noise, scan, slate}
 
 @group(#{MATERIAL_BIND_GROUP}) @binding(0) var<uniform> mood: Mood;
 @group(#{MATERIAL_BIND_GROUP}) @binding(1) var colours: texture_2d_array<f32>;
@@ -176,7 +176,7 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     var s: Surface;
     s.albedo = colour;
     s.metal = 0.0;
-    s.rough = rough;
+    s.rough = calm(normal, clamp(rough, 0.06, 1.0));
     s.normal = normal;
     s.form = form;
     s.open = in.more.w * mix(0.62 + 0.38 * height, 1.0, puddle);
