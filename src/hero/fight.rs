@@ -53,8 +53,6 @@ pub struct Arsenal {
     wish: Option<(Wish, f32)>,
     /// Resource for the basic attack once it has met somebody.
     earned: f32,
-    /// Life for each enemy a skill meets.
-    reap: f32,
     /// Seconds since the last wound.
     unhurt: f32,
     /// What the spirit will be told when the gesture is done.
@@ -85,7 +83,6 @@ impl Arsenal {
             chain: 0.0,
             wish: None,
             earned: 0.0,
-            reap: 0.0,
             unhurt: 100.0,
             order: None,
         };
@@ -155,7 +152,8 @@ impl Arsenal {
                     attack.kind = Kind::Frost;
                 }
             }
-            Some(Rune::Cleanse | Rune::Reap) | None => {}
+            Some(Rune::Reap) => attack.gift.reap += 0.03,
+            Some(Rune::Cleanse) | None => {}
         }
         for (_, twist) in self.twists.iter().filter(|(own, _)| *own == index) {
             twist.apply(&mut attack);
@@ -195,8 +193,8 @@ impl Arsenal {
 pub struct Ordered {
     pub order: Order,
     pub aim: Vec2,
-    /// The blow that belongs to it.
-    pub attack: Option<Attack>,
+    /// The blow that belongs to it, or the gesture, with the rune worked in.
+    pub attack: Attack,
     /// How many more of the dead rise.
     pub more: u32,
 }
@@ -396,17 +394,12 @@ pub fn fight(
             arsenal.wait[index] = arsenal.cooldown(index, sheet);
         }
         arsenal.link = 0;
-        arsenal.reap = 0.0;
-        match arsenal.rune(index) {
-            Some(Rune::Cleanse) => {
-                vitals.cleanse();
-                vitals.barrier += vitals.most * 0.06;
-            }
-            Some(Rune::Reap) => arsenal.reap = vitals.most * 0.03,
-            _ => {}
-        }
         if skill.barrier > 0.0 {
             vitals.barrier = vitals.barrier.max(vitals.most * skill.barrier);
+        }
+        if arsenal.rune(index) == Some(Rune::Cleanse) {
+            vitals.cleanse();
+            vitals.barrier += vitals.most * 0.06;
         }
         vitals.elusive = vitals.elusive.max(skill.elusive);
         route.forget();
@@ -420,7 +413,7 @@ pub fn fight(
         let order = skill.order.map(|order| Ordered {
             order,
             aim,
-            attack: skill.spirit.as_ref().map(ready),
+            attack: ready(skill.spirit.as_ref().unwrap_or(&skill.attack)),
             more: arsenal.more(index),
         });
         arsenal.order = order;
@@ -442,7 +435,6 @@ pub fn fight(
     arsenal.link += 1;
     arsenal.chain = (attack.windup + attack.recovery) / pace + CHAIN;
     arsenal.earned = arsenal.class.resource.gain * (1.0 + sheet.get(Stat::Flow));
-    arsenal.reap = 0.0;
     start(attack, &mut act, &mut body, &mut swing, at, aim, None, pace);
 }
 
@@ -480,9 +472,6 @@ pub fn reward(
                 arsenal.resource = (arsenal.resource + earned).min(arsenal.most);
             }
             vitals.heal(sheet.get(Stat::LifeOnHit));
-            if hurt.source == Source::Skill && arsenal.reap > 0.0 {
-                vitals.heal(arsenal.reap);
-            }
         }
     }
     for _ in slain.read() {

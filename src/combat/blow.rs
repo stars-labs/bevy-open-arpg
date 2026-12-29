@@ -35,6 +35,21 @@ pub struct Gift {
     pub bleed: f32,
     /// Seconds in which every blow hurts more.
     pub expose: f32,
+    /// Share of their own life that comes back to whoever strikes.
+    pub reap: f32,
+}
+
+impl Gift {
+    /// Both at once.
+    pub fn and(self, other: Self) -> Self {
+        Self {
+            chill: self.chill.max(other.chill),
+            burn: self.burn + other.burn,
+            bleed: self.bleed + other.bleed,
+            expose: self.expose.max(other.expose),
+            reap: self.reap + other.reap,
+        }
+    }
 }
 
 /// How long burning and bleeding last.
@@ -319,10 +334,12 @@ pub fn land(
         });
         if let Some(by) = blow.by
             && by != blow.to
-            && let Ok((_, mut act, ..)) = bodies.get_mut(by)
+            && let Ok((mut own, mut act, ..)) = bodies.get_mut(by)
         {
             // The one who strikes feels it too.
             act.hold(stop * 0.8);
+            let back = own.most * gift.reap;
+            own.heal(back);
         }
     }
 }

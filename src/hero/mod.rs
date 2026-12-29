@@ -7,6 +7,8 @@ mod sheet;
 mod spirit;
 mod steer;
 mod talent;
+#[cfg(test)]
+mod trials;
 mod virtue;
 
 pub use class::{Class, ClassId, Order, Rune, Skill, Slot};
