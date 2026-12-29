@@ -37,6 +37,8 @@ pub struct Piece {
     /// Farthest point from the middle, seen from above.
     pub reach: f32,
     pub fire: Option<Vec3>,
+    /// The piece that holds its flames, if they can go out.
+    pub flames: Option<u16>,
     pub plan: Option<Plan>,
 }
 
@@ -71,13 +73,14 @@ impl Kit {
             ron::de::from_bytes(&asset_bytes("models/kit.ron")).expect("kit.ron parses");
         let mut rows: Vec<_> = rows.into_iter().collect();
         rows.sort_by_key(|(_, row)| row.mesh);
-        let names = rows
+        let names: HashMap<String, u16> = rows
             .iter()
             .map(|(name, row)| (name.clone(), row.mesh as u16))
             .collect();
         let pieces = rows
             .into_iter()
             .map(|(name, row)| Piece {
+                flames: names.get(&format!("{name}_flames")).copied(),
                 name,
                 height: row.height,
                 reach: row.reach,

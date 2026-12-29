@@ -180,7 +180,8 @@ fn read_small(mut drawn: ResMut<KitMeshes>, rules: Res<KitRules>, meshes: Res<As
         .enumerate()
         .map(|(i, mesh)| {
             let piece = rules.0.piece(i as u16);
-            let small = piece.plan.is_none() && piece.fire.is_none() && piece.height < 1.3;
+            let burns = piece.fire.is_some() || piece.flames.is_some();
+            let small = piece.plan.is_none() && !burns && piece.height < 1.3;
             small.then(|| SmallMesh::read(meshes.get(mesh)?)).flatten()
         })
         .collect();
@@ -418,7 +419,17 @@ fn put_up(
                     MeshMaterial3d(materials.kit.clone()),
                     standing.place,
                 ))
-                .with_children(|piece| fires.light(piece, &drawing.kit.0, standing.piece, phase));
+                .with_children(|piece| {
+                    fires.light(piece, &drawing.kit.0, standing.piece, phase);
+                    if let Some(flames) = drawing.kit.0.piece(standing.piece).flames {
+                        piece.spawn((
+                            Mesh3d(drawn.meshes[flames as usize].clone()),
+                            MeshMaterial3d(materials.kit.clone()),
+                            bevy::light::NotShadowCaster,
+                            Burning,
+                        ));
+                    }
+                });
         }
     });
     root

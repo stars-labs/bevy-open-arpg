@@ -20,14 +20,18 @@
 @group(#{MATERIAL_BIND_GROUP}) @binding(2) var shapes: texture_2d_array<f32>;
 @group(#{MATERIAL_BIND_GROUP}) @binding(3) var filtering: sampler;
 
+// The surface that is never seen.
+const SHADE: f32 = 17.0;
+
 #ifdef PREPASS_PIPELINE
 #ifdef PREPASS_FRAGMENT
 @fragment
 fn fragment(in: VertexOutput) -> FragmentOutput {
     var out: FragmentOutput;
 #ifdef NORMAL_PREPASS
-    // Only the camera asks for normals: shadows of an opened wall stay whole.
-    if opened(mood, in.world_position.xyz, in.position.xy) {
+    // Only the camera asks for normals: shadows of an opened wall stay whole, and a roof
+    // above the picture is nothing but its shadow.
+    if in.uv_b.x > SHADE - 0.5 || opened(mood, in.world_position.xyz, in.position.xy) {
         discard;
     }
     out.normal = vec4(normalize(in.world_normal) * 0.5 + 0.5, 1.0);
@@ -40,6 +44,7 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
 #endif
 #else
 
+const BRONZE: i32 = 7;
 const COALS: i32 = 8;
 const WAX: i32 = 9;
 const CLOTH: i32 = 10;
@@ -94,7 +99,7 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
     let dx = dpdx(p);
     let dy = dpdy(p);
     let bend = length(fwidth(in.world_normal)) / max(length(fwidth(p)), 1e-4);
-    if opened(mood, p, in.position.xy) {
+    if in.uv_b.x > SHADE - 0.5 || opened(mood, p, in.position.xy) {
         discard;
     }
     let form = normalize(in.world_normal);
@@ -209,6 +214,16 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
         metal = mix(metal, 0.15, eaten * 0.8);
         rough = mix(rough, 0.85, eaten);
         colour = mix(colour, colour * vec3(0.42, 0.33, 0.27), eaten);
+        if kind == BRONZE {
+            // Bronze whose tint is greener than red has stood in the rain: verdigris lies on
+            // its shoulders and has run down its sides.
+            let old = saturate((in.color.g / max(in.color.r, 0.01) - 1.0) * 2.2);
+            let runs = cloud(vec2(atan2(local.x, local.z) * 7.0, local.y * 0.7) + seed);
+            let crust = old * smoothstep(0.34, 0.62, runs * 0.75 + max(own.y, 0.0) * 0.30 + (cloud(local.xz * 3.1 + local.y * 2.3) - 0.5) * 0.5);
+            colour = mix(colour * mix(1.0, 0.42, old), vec3(0.085, 0.190, 0.165) * (0.45 + 1.1 * height), crust);
+            metal *= 1.0 - crust * 0.92;
+            rough = mix(rough, 0.86, crust);
+        }
     }
 
     var s: Surface;
