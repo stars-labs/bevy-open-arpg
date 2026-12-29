@@ -12,6 +12,7 @@
 //! | `click`/`hold`/`release` `[left\|right]` | mouse buttons |
 //! | `touch down\|move\|up X Y [ID]` | fingers |
 //! | `play [CHAPTER]` | skip the menus into a chapter |
+//! | `door title\|chapter`, `door open` | wait before it while half of its files never arrive; let them arrive |
 //! | `hero CLASS LEVEL` | who sets out with the next `play` |
 //! | `story STEP` | the next `play` begins as if all steps before had been done |
 //! | `tp X Z` | put the hero somewhere |
@@ -33,7 +34,7 @@ use crate::actor::{Act, Body, Looks, Marks, Posture};
 use crate::chapter::{ActiveChapter, ChapterId};
 use crate::combat::Vitals;
 use crate::dice::Dice;
-use crate::door::enter_chapter;
+use crate::door::{Bound, enter_chapter};
 use crate::foe::{self, Rank};
 use crate::hero::{Arsenal, ClassId, Growth, Hero};
 use crate::lang::Lang;
@@ -71,6 +72,8 @@ pub enum Command {
         position: Vec2,
         id: u64,
     },
+    /// Stays shut before the title or the chapter; `None` opens it.
+    Door(Option<Bound>),
     World(WorldChange),
 }
 
@@ -310,6 +313,12 @@ fn parse_command(command: &str) -> Option<Command> {
             Some(number) => ChapterId::parse(number)?,
             None => ChapterId::AshenReliquary,
         })),
+        "door" => Command::Door(match *rest.first()? {
+            "title" => Some(Bound::Title),
+            "chapter" => Some(Bound::Chapter),
+            "open" => None,
+            _ => return None,
+        }),
         "eye" => Command::World(WorldChange::Eye(
             number(0).unwrap_or(19.5),
             number(1).unwrap_or(42.0),

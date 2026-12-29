@@ -2,7 +2,7 @@
 
 mod actor;
 mod app;
-#[cfg(test)]
+#[cfg(any(test, feature = "harness"))]
 mod arena;
 mod chapter;
 mod combat;

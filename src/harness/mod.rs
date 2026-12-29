@@ -11,11 +11,12 @@
 mod script;
 
 use crate::actor::{Looks, Rig};
-use crate::door::Curtain;
+use crate::door::{Bound, Curtain, Needed, enter_chapter};
 use crate::options::Options;
 use crate::world::Ground;
 use crate::{GameState, app, ui};
 use bevy::{
+    asset::uuid_handle,
     camera::RenderTarget,
     input::{
         ButtonState,
@@ -41,6 +42,9 @@ use std::{
 
 /// Simulated frames per second.
 const STEPS: f32 = 60.0;
+
+/// A picture that nobody sends.
+const NEVER: Handle<Image> = uuid_handle!("6d0c2d5e-8f0a-4b7e-9a53-1c2f3e4d5b6a");
 
 /// The image the game camera draws into instead of a window.
 #[derive(Resource, Clone)]
@@ -145,6 +149,31 @@ impl Stage {
             self.app.update();
         }
         self.step_by(Duration::from_secs_f32(1.0 / STEPS));
+    }
+
+    /// Shuts the door to the title or the chapter, with half of what it needs still on the
+    /// way for ever, or lets everything arrive.
+    fn shut_door(&mut self, before: Option<Bound>) {
+        let world = self.app.world_mut();
+        let mut needed = world.resource_mut::<Needed>();
+        let Needed { title, chapter } = &mut *needed;
+        let never = NEVER.untyped();
+        for list in [title, chapter] {
+            list.retain(|one| *one != never);
+            if before.is_some() {
+                list.extend(vec![never.clone(); list.len()]);
+            }
+        }
+        match before {
+            Some(Bound::Title) => {
+                world.insert_resource(Bound::Title);
+                let mut next = world.resource_mut::<NextState<GameState>>();
+                next.set(GameState::Loading);
+            }
+            Some(Bound::Chapter) => enter_chapter(world),
+            None => self.load(),
+        }
+        self.app.update();
     }
 
     /// The door is shut, the curtain is down, or somebody has no figure yet.
@@ -309,6 +338,7 @@ impl Stage {
                 position,
                 id,
             } => self.touch(phase, position, id),
+            Command::Door(before) => self.shut_door(before),
             Command::World(change) => {
                 change.apply(self.app.world_mut());
                 self.app.update();
