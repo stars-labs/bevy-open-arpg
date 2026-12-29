@@ -12,7 +12,7 @@ mod script;
 
 use crate::options::Options;
 use crate::world::Ground;
-use crate::{GameState, app};
+use crate::{GameState, app, ui};
 use bevy::{
     camera::RenderTarget,
     input::{
@@ -247,6 +247,15 @@ impl Stage {
             Command::Mouse(position) => {
                 self.app
                     .insert_resource(position.map_or(Cursor::Away, Cursor::Screen));
+            }
+            Command::Over(words) => {
+                let at = ui::find(self.app.world_mut(), &words);
+                let at = at.unwrap_or_else(|| panic!("nothing says {words}"));
+                self.app.insert_resource(Cursor::Screen(at));
+            }
+            Command::Press(words) => {
+                self.run(Command::Over(words));
+                self.run(Command::Click(MouseButton::Left));
             }
             Command::Aim(target) => {
                 let height = self.app.world().resource::<Ground>().height(target);

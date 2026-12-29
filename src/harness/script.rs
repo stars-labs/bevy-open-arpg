@@ -18,18 +18,28 @@
 //! | `foe KIND X Z [LEVEL] [champion\|elite]` | an enemy, X to the right and Z towards the camera of the hero |
 //! | `god` | the hero cannot fall and never lacks anything |
 //! | `eye DISTANCE PITCH` | bring the camera closer; no words: back to normal |
+//! | `over WORDS` | move the cursor to what bears these words, whose explanation does, or that does this (`Bag(3`) |
+//! | `press WORDS` | the same, and click it |
+//! | `page NAME` | open a page of the game: `hero`, `skills`, `journal`, `trade`, `pause`, `fallen`, `end`, `none` |
+//! | `bag COUNT` | dress the hero and put COUNT things and some gold into the bag |
+//! | `lang zh\|en` | the language of everything |
+//! | `life SHARE` | how much life the hero has left |
+//! | `loading` | the loading screen, for less than a second |
 //! | `strip FIGURE CLIP COUNT [TURN]` | one figure many times: a clip from its beginning to its end |
 
-use crate::GameState;
 use crate::actor::{Act, Body, Looks, Marks, Posture};
 use crate::chapter::{ActiveChapter, ChapterId};
 use crate::combat::Vitals;
 use crate::dice::Dice;
 use crate::foe::{self, Rank};
-use crate::hero::{Arsenal, ClassId, Hero};
+use crate::hero::{Arsenal, ClassId, Growth, Hero};
+use crate::lang::Lang;
+use crate::loot::Gear;
 use crate::quest::{Journey, tale};
 use crate::record::Record;
+use crate::settings::Settings;
 use crate::world::{Ground, ViewRig, find_site, from_screen};
+use crate::{GameState, Page};
 use bevy::{ecs::system::RunSystemOnce, input::touch::TouchPhase, prelude::*};
 
 pub enum Command {
@@ -48,6 +58,8 @@ pub enum Command {
     Release(MouseButton),
     /// `None` takes the cursor off the window.
     Mouse(Option<Vec2>),
+    Over(String),
+    Press(String),
     Aim(Vec2),
     Touch {
         phase: TouchPhase,
@@ -66,6 +78,11 @@ pub enum WorldChange {
     Site(String),
     Foe(String, Vec2, u32, Rank),
     God,
+    Page(Page),
+    Bag(usize),
+    Lang(Lang),
+    Life(f32),
+    Loading,
     Eye(f32, f32),
     Strip {
         figure: String,
@@ -119,6 +136,23 @@ impl WorldChange {
                     vitals.life = 1e6;
                     arsenal.most = 1e6;
                     arsenal.resource = 1e6;
+                }
+            }
+            Self::Page(page) => world.resource_mut::<NextState<Page>>().set(page),
+            Self::Lang(lang) => world.resource_mut::<Settings>().lang = lang,
+            Self::Life(share) => {
+                let mut hero = world.query_filtered::<&mut Vitals, With<Hero>>();
+                for mut vitals in hero.iter_mut(world) {
+                    vitals.life = vitals.most * share;
+                }
+            }
+            Self::Loading => world
+                .resource_mut::<NextState<GameState>>()
+                .set(GameState::Loading),
+            Self::Bag(count) => {
+                let mut hero = world.query::<(&mut Gear, &Arsenal, &Growth)>();
+                for (mut gear, arsenal, growth) in hero.iter_mut(world) {
+                    gear.fill(arsenal.class.id, growth.level, count);
                 }
             }
             Self::Teleport(to) => {
@@ -228,6 +262,8 @@ fn parse_command(command: &str) -> Option<Command> {
         "mouse" if rest == ["off"] => Command::Mouse(None),
         "mouse" => Command::Mouse(Some(point()?)),
         "aim" => Command::Aim(point()?),
+        "over" => Command::Over(rest.join(" ")),
+        "press" => Command::Press(rest.join(" ")),
         "touch" => Command::Touch {
             phase: match *rest.first()? {
                 "down" => TouchPhase::Started,
@@ -270,6 +306,25 @@ fn parse_command(command: &str) -> Option<Command> {
         )),
         "story" => Command::World(WorldChange::Story(number(0)? as usize)),
         "god" => Command::World(WorldChange::God),
+        "page" => Command::World(WorldChange::Page(match *rest.first()? {
+            "none" => Page::None,
+            "pause" => Page::Pause,
+            "hero" => Page::Hero,
+            "skills" => Page::Skills,
+            "journal" => Page::Journal,
+            "trade" => Page::Trade,
+            "fallen" => Page::Fallen,
+            "end" => Page::End,
+            _ => return None,
+        })),
+        "bag" => Command::World(WorldChange::Bag(number(0)? as usize)),
+        "lang" => Command::World(WorldChange::Lang(match *rest.first()? {
+            "zh" => Lang::Chinese,
+            "en" => Lang::English,
+            _ => return None,
+        })),
+        "life" => Command::World(WorldChange::Life(number(0)?)),
+        "loading" => Command::World(WorldChange::Loading),
         _ => return None,
     })
 }
