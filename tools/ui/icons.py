@@ -169,7 +169,12 @@ def stairs(d):
         d.polygon([(70 + i * 100, 440), (70 + i * 100, 330 - i * 84), (106 + i * 100, 294 - i * 84), (142 + i * 100, 330 - i * 84), (142 + i * 100, 440)], fill=255)
 
 
-DRAWN = {"mouse_left": mouse(-1), "mouse_right": mouse(1), "finger": finger, "close": close, "arrow": arrow, "diamond": diamond, "check": check, "stairs": stairs}
+def evade(d):
+    for x in (44, 220):
+        d.polygon([(x, 84), (x + 96, 84), (x + 244, 256), (x + 96, 428), (x, 428), (x + 118, 256)], fill=255)
+
+
+DRAWN = {"evade": evade, "mouse_left": mouse(-1), "mouse_right": mouse(1), "finger": finger, "close": close, "arrow": arrow, "diamond": diamond, "check": check, "stairs": stairs}
 
 
 def main():

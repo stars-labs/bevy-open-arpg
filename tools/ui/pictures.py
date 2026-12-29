@@ -1,10 +1,11 @@
 """Every picture of the interface that is no atlas: the title and its depths, the portraits
 of the classes, the faces of those who speak, and the two sheets of paper.
 
-    python3 tools/ui/pictures.py title  <painting> <out dir>
-    python3 tools/ui/pictures.py heroes <folder with warden, stalker, …> <out dir>
+    python3 tools/ui/pictures.py title  tools/ui/paintings/title.webp <out dir>
+    python3 tools/ui/pictures.py heroes tools/ui/paintings <out dir>
     python3 tools/ui/pictures.py faces  <folder painted by paint.py> <out dir>
     python3 tools/ui/pictures.py paper  <folder painted by paint.py> <out dir>
+    python3 tools/ui/pictures.py dawn   <folder painted by paint.py> <out dir>
 """
 
 import sys
@@ -14,8 +15,13 @@ import numpy as np
 from PIL import Image, ImageFilter
 
 # Which of the painted ones was the best.
-FACES = {"edda": 1, "vey": 1, "watchman": 1, "malrec": 1, "vhal": 1, "vesper": 1, "nyxara": 1}
-PAPER = {"parchment": 1, "vellum": 1}
+FACES = {"edda": 1, "vey": 1, "watchman": 3, "malrec": 2, "vhal": 2, "vesper": 3, "nyxara": 2}
+# name: size, painting, how much of its light is left
+PAPER = {
+    "leaf": ((560, 720), "vellum_1", (0.82, 0.69, 0.50)),
+    "sheet": ((1100, 1140), "parchment_2", (1.75, 1.62, 1.45)),
+}
+DAWN = 1
 HEROES = ("warden", "stalker", "embercaller", "soulbinder")
 
 
@@ -62,6 +68,23 @@ def title(source, out):
     save(depth, out / "title_depth.webp", 92)
 
 
+def dawn(source, out):
+    """The morning behind the last words; its depths follow from the picture itself."""
+    painting = Image.open(source / f"dawn_{DAWN}.png").convert("RGB")
+    save(painting, out / "dawn.webp", 88)
+    a = np.asarray(painting, np.float32)[::2, ::2] / 255
+    y = np.mgrid[0 : a.shape[0], 0 : a.shape[1]][0] / a.shape[0]
+    near = 0.15 + 0.85 * np.clip((y - 0.55) / 0.45, 0, 1) ** 0.9
+    fire = np.clip((a[..., 0] - a[..., 2] - 0.16) * 2.6, 0, 1) * np.clip(a.max(-1) * 1.7 - 0.45, 0, 1)
+    fog = 0.85 * np.clip((y - 0.42) / 0.16, 0, 1) * np.clip((1.12 - y) / 0.4, 0, 1)
+
+    def soft(field, by):
+        picture = Image.fromarray((np.clip(field, 0, 1) * 255).astype(np.uint8))
+        return picture.filter(ImageFilter.GaussianBlur(by))
+
+    save(Image.merge("RGB", (soft(near, 9), soft(fire, 5), soft(fog, 8))), out / "dawn_depth.webp", 92)
+
+
 def heroes(source, out):
     for name in HEROES:
         found = sorted(p for p in source.iterdir() if name in p.stem)
@@ -91,8 +114,11 @@ def faces(source, out):
 
 def paper(source, out):
     rng = np.random.default_rng(7)
-    for name, (wide, high) in {"parchment": (560, 720), "vellum": (1100, 1140)}.items():
-        picture = Image.open(source / f"{name}_{PAPER[name]}.png").convert("RGB")
+    for name, ((wide, high), painting, light) in PAPER.items():
+        picture = Image.open(source / f"{painting}.png").convert("RGB")
+        # Its own edge lies on white: only the middle is of use.
+        rim = picture.width // 22
+        picture = picture.crop((rim, rim, picture.width - rim, picture.height - rim))
         scale = max(wide / picture.width, high / picture.height)
         size = (round(picture.width * scale), round(picture.height * scale))
         picture = picture.resize(size, Image.LANCZOS)
@@ -108,8 +134,8 @@ def paper(source, out):
         away = np.minimum(np.minimum(x, wide - 1 - x), np.minimum(y, high - 1 - y)) + rough - 11
         mask = Image.fromarray((np.clip(away / 1.6, 0, 1) * 255).astype(np.uint8))
         dark = np.clip(away / 46, 0, 1)[..., None] ** 0.6
-        burnt = np.asarray(picture, np.float32) * (0.42 + 0.58 * dark)
-        picture = Image.fromarray(burnt.astype(np.uint8))
+        burnt = np.asarray(picture, np.float32) * light * (0.42 + 0.58 * dark)
+        picture = Image.fromarray(np.clip(burnt, 0, 255).astype(np.uint8))
         picture.putalpha(mask)
         save(picture, out / f"{name}.webp", 84)
 
@@ -117,4 +143,4 @@ def paper(source, out):
 if __name__ == "__main__":
     kind, source, out = sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3])
     out.mkdir(parents=True, exist_ok=True)
-    {"title": title, "heroes": heroes, "faces": faces, "paper": paper}[kind](source, out)
+    {"title": title, "heroes": heroes, "faces": faces, "paper": paper, "dawn": dawn}[kind](source, out)

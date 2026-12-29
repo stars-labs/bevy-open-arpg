@@ -1,0 +1,27 @@
+// The names of the icons in assets/images/ui, in order. Written by tools/ui/icons.py.
+(
+    skills: [
+        "warden_basic", "rupture", "dash", "nova", "sunder", "leap", "roar", "verdict",
+        "stalker_basic", "soulpiercer", "vault", "rain", "burst", "lunge", "fan", "storm",
+        "embercaller_basic", "cinderfall", "ashstep", "frostring", "ashlance", "ward", "flamefan", "comet",
+        "soulbinder_basic", "covenant", "recall", "volley", "sacrifice", "exchange", "bulwark", "choir",
+    ],
+    things: [
+        "aegis_saint", "amulet_1", "amulet_2", "bellringer", "bone_bow", "bone_staff", "boots_1", "boots_2",
+        "chest_1", "chest_2", "chest_3", "cinderwalkers", "crown_of_hunger", "echoes", "ember_crozier", "ember_staff",
+        "gloves_1", "gloves_2", "greatsword", "greatsword_cinder", "greatsword_saint", "headsman", "helm_1", "helm_2",
+        "helm_3", "horn_bow", "lantern_staff", "overflow", "ring_1", "ring_2", "scythe", "soulreaver",
+        "stormgrasp", "sun_staff", "thorn_bow", "thornmail", "unburnt",
+    ],
+    signs: [
+        "altar", "amulet", "at_your_heels", "axe", "battle_eye", "begin", "blood", "bones", "bonewright", "boots", "burst", "camp", "chest", "cleanse", "cleft", "cool_head",
+        "cracked", "crushing_leap", "dazed", "death_knell", "deep_fissure", "deeper_bond", "discard", "draw_power", "earthshaker", "echoing_chant", "effects", "endless_rain", "fallen", "fang", "far_call", "fire_rain",
+        "flame", "flask", "flow", "frost_coat", "gate", "gauntlets", "gold", "grave_hand", "grimoire", "grip", "guard", "harvest", "heart", "heavy_edge", "heavy_string", "hero",
+        "home", "hot_blood", "hourglass", "hunters_eye", "hymn", "ice_field", "icicle", "iron_bones", "journal", "kindled", "language", "last_arrow", "leave", "light_feet", "lingering", "lock",
+        "long_breath", "loud", "map", "maw", "merchant", "momentum", "murmur", "music", "numbers", "options", "palm", "parting_shot", "permafrost", "person", "potion", "pray",
+        "quality", "quick_string", "read", "resonance", "restless", "resume", "rift", "ring", "rising_malice", "saints_fire", "scorched_earth", "scythe", "seal", "sell", "sextet", "shaking",
+        "shatter", "shelter", "shrine", "skills", "snow", "soul_armour", "soul_double", "soul_hunger", "splinters", "stand_fast", "standing_guard", "stillness", "stride", "summit", "sword", "take",
+        "temper", "third_flame", "thirteen", "three_waves", "thunder_feather", "trade", "trail_of_fire", "trident", "unchained", "unending_fury", "vital_spot", "wall_of_flame", "way", "well", "white_heat", "wing",
+        "winter_shade", "evade", "mouse_left", "mouse_right", "finger", "close", "arrow", "diamond", "check", "stairs",
+    ],
+)
