@@ -528,10 +528,13 @@ pub fn answer(
                 fx.view.glance(*at + Vec3::Y * 1.9, 25.0, 34.0, 3.4);
                 fx.shake(*at, 0.5);
             }
-            Thing::Altar { .. } => {
+            Thing::Altar { stands, .. } => {
                 fx.smoke(*at + Vec3::Y * 1.3, 0.4, 16, 0.8, 0.0);
                 fx.embers(*at + Vec3::Y * 1.4, 0.5, 30, ember);
-                fx.view.glance(*at + Vec3::Z * 3.4, 15.5, 40.0, 2.6);
+                // Where the boss rises, and a little of the altar.
+                let rises = place(chapter.0).anchor(stands).at();
+                let stage = at.lerp(Vec3::new(rises.x, at.y, rises.y), 0.77);
+                fx.view.glance(stage, 15.5, 40.0, 2.6);
             }
             Thing::Rift { .. } => {
                 ring(&mut fx, *at, 6.0, ember.body);
