@@ -99,7 +99,7 @@
             far: 0.20,
         ),
         figure: "stalker", left: "bone_bow",
-        life: 105, strength: 19, armour: 0.05, poise: 22, pace: 6.4,
+        life: 120, strength: 19, armour: 0.05, poise: 22, pace: 6.4,
         resource: (name: ("杀意", "Malice"), most: 100, start: 100, regen: 6, gain: 6),
         basic: [
             (clip: "bow_quick", windup: 0.24, recovery: 0.26, kind: Bone, shake: 7,
@@ -117,10 +117,10 @@
             (
                 id: "vault", slot: Step, level: 2, cost: 20, cooldown: 4.5,
                 name: ("翻跃", "Vault"),
-                text: ("背向光标翻身后撤，同时射出三支骨矢。", "Spring away from the cursor and loose three arrows back at it."),
+                text: ("背向光标翻身后撤，射出三支骨矢，并获得护盾。", "Spring away from the cursor, loose three arrows back at it and raise a barrier."),
                 attack: (clip: "vault_shot", windup: 0.30, recovery: 0.22, damage: 0.9, kind: Bone, lunge: (-5.0, 0.28), shake: 8,
                     what: Shots((speed: 30, range: 13, radius: 0.25, count: 3, spread: 24)), look: "arrow"),
-                elusive: 0.30,
+                elusive: 0.30, barrier: 0.20,
                 runes: (Cleanse, Reap),
             ),
             (
@@ -142,10 +142,10 @@
             (
                 id: "lunge", slot: Step, level: 5, cost: 20, cooldown: 5.0,
                 name: ("影袭", "Shadow Lunge"),
-                text: ("向光标突袭，用骨刃割裂沿途的敌人。", "Lunge toward the cursor and open everyone on the way with a bone knife."),
+                text: ("向光标突袭，用骨刃割裂沿途的敌人，并获得护盾。", "Lunge toward the cursor, open everyone on the way with a bone knife and raise a barrier."),
                 attack: (clip: "stab", windup: 0.28, recovery: 0.28, damage: 2.0, kind: Bone, lunge: (6.0, 0.22), shake: 14, push: 2, gift: (bleed: 0.1),
                     what: Rush(width: 1.8), look: "dash"),
-                elusive: 0.28,
+                elusive: 0.28, barrier: 0.20,
                 runes: (Expose, Reap),
             ),
             (
