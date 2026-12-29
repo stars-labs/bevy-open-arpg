@@ -89,8 +89,9 @@ pub fn toss(
                 pull: 0.0,
                 refused: false,
             },
-            Transform::from_translation(from)
-                .with_rotation(Quat::from_rotation_y(dice.between(0.0, 6.28))),
+            Transform::from_translation(from).with_rotation(Quat::from_rotation_y(
+                dice.between(0.0, std::f32::consts::TAU),
+            )),
             Visibility::default(),
             DespawnOnExit(GameState::Playing),
         ))

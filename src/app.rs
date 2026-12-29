@@ -5,7 +5,7 @@ use crate::options::{Options, RenderProfile, Smoke};
 use crate::settings::{Quality, Settings};
 use crate::{
     GameState, Page, actor, combat, door, foe, fx, hero, input, loot, quest, record, settings,
-    sound, wish, world,
+    sound, ui, wish, world,
 };
 use bevy::anti_alias::AntiAliasPlugin;
 use bevy::anti_alias::smaa::{Smaa, SmaaPreset};
@@ -108,6 +108,9 @@ pub(crate) fn build(options: Options) -> App {
             fx::FxPlugin,
             quest::QuestRenderPlugin,
             door::CurtainPlugin,
+            ui::InterfacePlugin {
+                touch: options.touch,
+            },
         ))
         .add_systems(Startup, camera)
         .add_systems(Update, fit_quality.run_if(resource_changed::<Settings>));

@@ -450,6 +450,20 @@ fn reach(arm: &mut [Spot; 3], goal: Vec3, turn: Quat, share: f32) {
     };
 }
 
+/// Stands for a picture: turned this way, breathing though the world stands still.
+#[derive(Component, Clone, Copy, Debug)]
+pub struct Portrait(pub f32);
+
+/// Turns who stands for a picture to the eye. Afterwards the body's own facing counts again.
+pub fn sit(time: Res<Time>, mut sitting: Query<(&Portrait, &mut Transform)>) {
+    let share = 1.0 - (-time.delta_secs() * 9.0).exp();
+    for (portrait, mut place) in &mut sitting {
+        place.rotation = place
+            .rotation
+            .slerp(Quat::from_rotation_y(portrait.0), share);
+    }
+}
+
 /// Moves the bones.
 pub fn animate(
     time: Res<Time>,
@@ -457,29 +471,35 @@ pub fn animate(
     moves: Res<Assets<Moves>>,
     library: Res<Library>,
     figures: Res<Assets<Figure>>,
-    mut bodies: Query<(&Body, &mut Act, &Looks, &mut Rig)>,
+    mut bodies: Query<(&Body, &mut Act, &Looks, &mut Rig, Has<Portrait>)>,
     mut places: Query<&mut Transform>,
 ) {
     let Some(moves) = moves.get(&library.0) else {
         return;
     };
-    let dt = if *page.get() == crate::Page::None {
-        time.delta_secs().min(0.05)
-    } else {
-        0.0
-    };
-    for (body, mut act, looks, mut rig) in &mut bodies {
+    let step = time.delta_secs().min(0.05);
+    let stands_still = *page.get() != crate::Page::None;
+    for (body, mut act, looks, mut rig, sits) in &mut bodies {
         let Some(figure) = figures.get(&rig.figure) else {
             continue;
         };
         let rig = &mut *rig;
-        let dt = if act.holding() { 0.0 } else { dt };
+        let dt = if !sits && (stands_still || act.holding()) {
+            0.0
+        } else {
+            step
+        };
+        let still = Body {
+            velocity: Vec2::ZERO,
+            ..body.clone()
+        };
+        let body = if sits { &still } else { body };
         let gait = rig.walk(body, looks.kind, act.posture, moves, dt);
         let (shown, mut pose, change) = if let Some(fall) = &act.fall {
             let clip = moves.clip(fall.clip);
             let share = fall.time / moves.length(clip);
             (Shown::Fall, moves.pose(clip, share), 0.12)
-        } else if let Some(deed) = act.deed() {
+        } else if let Some(deed) = act.deed().filter(|_| !sits) {
             let clip = moves.clip(deed.clip);
             let length = moves.length(clip);
             let share = share_of(clip, length, deed);

@@ -1,43 +1,86 @@
-# Reliquary interface style
+# The interface
 
-The interface uses dark stone, aged brass and ember light to match the world. Decorative treatment belongs on titles, controls and borders; descriptions and numerical values stay readable.
+It belongs to the same world as the figures and the title painting: cast by the same smith,
+lit by the same fires. Nothing on it may remind of a web page or of a tool.
 
-- **Language:** Simplified Chinese by default, with an explicit language selection in Settings, available from the title screen and pause menu; the choice persists. Chinese uses bundled Noto Sans SC (SIL OFL); English uses the display and reading faces below. Translations live in `assets/data/zh_cn.tsv`, applied by `src/ui/localization.rs` while retaining stable gameplay identifiers.
-- **Display type:** Cinzel, semibold, warm ivory or aged gold. Reserve it for titles, panel names and actions.
-- **Reading type:** Crimson Pro, medium, warm gray. Use it for descriptions, tooltips and secondary information. Both fonts ship locally under the SIL Open Font License.
-- **Depth:** restrained dark text shadows, fine brass edges and a soft ember halo on the primary action. Hover brightens the edge and surface; it does not move the control.
-- **Icons:** use the painted skill, gear and talent atlases for gameplay. Speaker, journal, coins and skull use matching bronze medallions. Never use Unicode pictograms as icons.
-- **Information:** show the action, relevant value and shortcut first. Put detailed difficulty and journey information in hover/press descriptions.
-- **Motion:** slow rising menu embers. Keep text stationary and contrast stable.
+## Material and light
 
-The menu supports mouse, keyboard and gamepad. Begin, Continue, Difficulty and Audio retain Enter/Space, F9, Tab and M respectively. The narrow layout expands the menu to fit the viewport.
+- **Bronze, black glass, soot.** Every border is cast bronze, dark in its recesses, bright and a
+  little golden where hands touch it. Behind it lies glass, nearly black, that lets the world
+  shimmer through. The pieces are modelled once (`tools/ui/forge.py`) and lit warm from the upper
+  left with a blue rim from the upper right, like every figure.
+- **Colours** (`src/ui/look.rs`): bone for text, gold for names of places, pages and people, ember
+  only where something lives or wants attention, teal for souls and for what heals the land, blue
+  for cold and for a resource that is missing. Rarities have one colour each, everywhere.
+- **Icons.** Skills are paintings, cut to one size and laid into the same bronze ring by
+  `ui_icon.wgsl`. Things are the pieces of the kit themselves, rendered in Blender: what lies on
+  the ground looks the same in the bag. Everything else is a carved sign, tinted by the game.
+  No emoji, no letters in place of an icon.
 
-The shared typography is in `src/ui/theme.rs`, the title screen in `src/ui/menu.rs`, and image icon selection in `src/ui/icons.rs`.
+## Letters
 
-The bottom HUD uses one centered coordinate group for its backdrop, resource orbs and skills. Resource levels crop a fixed circular fill vertically, preserving the aperture shape at every value. Compact status cards use image icons and short values; clip their child text rather than relying on a text node to clip itself.
+Three files, each with the Latin and the Chinese letters of one use: `text` (Crimson Pro and Noto
+Serif SC), `strong` (the same, heavy), `title` (Cinzel and Noto Serif SC, heavy). Figures have
+equal width. They hold exactly what the game writes, `text` the common characters besides; a test
+reads every text of the game and names what is missing, `tools/ui/fonts.py` makes them again.
 
-Rebuild the utility medallion atlas with:
+- Never under 14 pixels in a window of 1080 lines, never under 11 on a phone.
+- Letters over the world carry a soft dark halo (`Ink::lit`), several lines of them a dark breath
+  without edges as well (`haze`). Letters on glass need neither.
+- One language at a time. Chinese is the default. Every text is an `L(chinese, english)` beside
+  the thing it belongs to.
+
+## Movement
+
+Everything comes and goes within 120 to 220 milliseconds (`src/ui/motion.rs`). Every change is
+seen: a bar loses at once and a pale ghost follows, a slot that becomes ready flashes once, a
+refused key shakes its slot and says why. Nothing blinks without a reason.
+
+## Sizes
+
+`Form` (`src/ui/look.rs`) is the one place that knows the window. It says how large a point is,
+whether fingers play, and whether the window stands upright; everything asks it and nothing asks
+the window itself. On a phone the middle of the picture stays free, whatever can be touched is at
+least 44 points large, and a touch only shows a thing: wearing, selling and throwing away are
+buttons of their own. A finger that rests shows what a mouse shows by hovering.
+
+## Rules for new parts
+
+- Whatever can be pressed carries an `Act` and explains itself with a `Tip` or with words on it.
+- The interface reads the rules and asks them for something with a `Wish`. It never changes them.
+- Numbers that move live in a `Feed`, not in a material of their own: one material draws all
+  frames, one all icons.
+- Pages are put together from `src/ui/parts.rs`. A new kind of button belongs there.
+- Glass lets the world through, but what lies over other words is solid: tooltips and questions.
+- Pictures the title shows lie in `assets/images/ui/`, all others in `assets/images/pages/`: on
+  the web only the first folder is waited for before the title stands.
+- A new land needs a chart (`tools/ui/chart.py`, a line in `assets/data/ui_charts.ron`) and names
+  for its parts (`name_of_part` in `src/ui/hud/map.rs`). A new text may need new letters
+  (`tools/ui/fonts.py`). Tests say what is missing.
+
+## Files
+
+| Where | What |
+| --- | --- |
+| `src/ui/hud/` | what is seen while playing: bar, map, bosses, world, speech, stick |
+| `src/ui/page/` | the pages over the world that stands still |
+| `src/ui/title.rs` | loading, title, choice of a hero |
+| `src/ui/tip.rs` | what everything says about itself |
+| `src/ui/paint.rs`, `assets/shaders/ui_*.wgsl` | how it is drawn |
+| `tools/ui/` | how the pictures and letters are made; each program says how to call it |
+
+## Looking at it
+
+The capture program plays without a window and takes pictures (`src/harness/`). `press` finds a
+button by its words, `over` rests the pointer on one, `page` opens a page, `bag` fills the bag,
+`lang` changes the language, `door title` and `door chapter` stay on the loading page:
 
 ```sh
-python3 tools/ui/generate_utility_icons.py
+cargo run --release --features harness --bin capture -- out --size 1600x900 \
+  -e 'play; hero Warden 12; bag 23; wait 1; page hero; wait 0.5; shot hero'
+BEVY_OPEN_ARPG_TOUCH=1 cargo run --release --features harness --bin capture -- out --size 844x390 \
+  -e 'play; wait 1; shot phone'
 ```
 
-The editable vector source lives alongside the generator. Do not edit the generated PNG by hand.
-
-Capture desktop, narrow menu, hover, gameplay and open panels on an isolated virtual display with `python3 tools/ui/capture_ui.py` after building the native binary. The harness requires Xvfb, xdotool and ImageMagick; screenshots and runtime logs go to `target/validation/`.
-
-For animation regressions, run `python3 tools/ui/capture_ui.py --motion-review --output target/validation/motion` to capture walking and attacks. Run `python3 tools/ui/capture_ui.py --hit-review --output target/validation/hits` separately to approach enemies and capture real incoming damage. The two review modes use separate fresh runs.
-
-Use `python3 tools/ui/capture_ui.py --combat-review --output target/validation/combat` to verify language switching, enemy focus, empty R casts and Rupture resource consumption.
-
-Use `--settings-review` to capture both language choices, assert saved preferences and exercise settings while paused. Use `--defeat-review` for consecutive basic attack frames, desktop/narrow defeat panels and mouse-driven retry/menu actions. Basic attacks have one short weapon arc near contact, no trailing copies or ground glyphs, and one small spark per successful contact.
-
-The defeat screen (`src/ui/death.rs`) reuses the cathedral backdrop and sliced stone frame. A bronze skull, restrained ivory title, one concise ward failure, three run metrics and one combat hint form the recap. Full-width Retry and Return to menu buttons provide direct mouse actions; R retries. Keep progression diagnostics out of this screen. Reward banking still runs when entering defeat.
-
-Mouse controls separate travel from combat: right-click moves and cancels attack intent; left-click attacks or swings in place on empty ground. Rupture uses R. Run `--controls-review` for the native pointer-control capture.
-
-## Combat presentation
-
-The combat HUD shows resource orbs, skill icons, a thin experience bar and four utility icons. Utility details and the minimap legend appear on hover. Opening a panel preserves the clean HUD. The journal uses separate headings and paragraphs, supports scrolling, and closes with its button or J. Item pickup prompts appear only near collection range; gear comparisons belong in the inventory.
-
-Inventory and talent panels use independent headings and unobstructed content areas. Long item names are translated before layout and can wrap. The north-up minimap marks cardinal directions, shows the player's actual facing with an arrow, and the objective compass points toward the tracked target.
+`cargo test ui::` lays out every page in five windows and both languages and complains about
+what leaves the window, lies on something else, is too small to read or does not explain itself.

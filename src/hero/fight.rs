@@ -204,10 +204,20 @@ pub struct Ordered {
 /// Something the hero could not do, for the interface to say why.
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refused {
-    NotReady,
-    NoResource,
+    NotReady(Slot),
+    NoResource(Slot),
+    NotKnown(Slot),
     NoFlask,
-    NotKnown,
+}
+
+impl Refused {
+    /// Whose key it was.
+    pub fn slot(self) -> Option<Slot> {
+        match self {
+            Self::NotReady(slot) | Self::NoResource(slot) | Self::NotKnown(slot) => Some(slot),
+            Self::NoFlask => None,
+        }
+    }
 }
 
 /// The last deed has had its moments; what is left of it can be cut short.
@@ -307,13 +317,13 @@ pub fn fight(
         }
         match arsenal.skill(slot) {
             None => {
-                refused.write(Refused::NotKnown);
+                refused.write(Refused::NotKnown(slot));
             }
             Some((index, _)) if arsenal.wait[index] > PATIENCE => {
-                refused.write(Refused::NotReady);
+                refused.write(Refused::NotReady(slot));
             }
             Some((_, skill)) if arsenal.resource < skill.cost => {
-                refused.write(Refused::NoResource);
+                refused.write(Refused::NoResource(slot));
             }
             Some((index, _)) => arsenal.wish = Some((Wish::Skill(index), PATIENCE)),
         }
@@ -502,4 +512,38 @@ pub fn fighter(arsenal: Arsenal) -> impl Bundle {
         Sheet::default(),
         Memory::default(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::arena::Arena;
+    use crate::hero::ClassId;
+    use crate::world::Ground;
+    use bevy::ecs::message::MessageCursor;
+
+    /// What the hero could not do when both keys were pressed.
+    fn refused(arena: &mut Arena) -> Vec<Refused> {
+        let mut intent = arena.intent();
+        intent.skills[2].new = true;
+        intent.ultimate.new = true;
+        arena.step();
+        let all = arena.app.world().resource::<Messages<Refused>>();
+        let mut reader: MessageCursor<Refused> = all.get_cursor();
+        reader.read(all).copied().collect()
+    }
+
+    #[test]
+    fn a_refusal_names_the_key_and_the_reason() {
+        let mut arena = Arena::new(ClassId::Warden, 1, Ground::flat(1), 1);
+        let hero = arena.hero;
+        arena.change::<Arsenal>(hero, |arsenal| arsenal.resource = 0.0);
+        assert_eq!(
+            refused(&mut arena),
+            [
+                Refused::NoResource(Slot::Finish),
+                Refused::NotKnown(Slot::Great)
+            ]
+        );
+    }
 }

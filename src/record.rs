@@ -28,6 +28,8 @@ pub struct Record {
     pub journey: Journey,
     /// Pages that have been read.
     pub pages: Vec<(ChapterId, usize)>,
+    /// Squares of the map that were seen, one bit for each.
+    pub seen: Vec<(ChapterId, Vec<u8>)>,
     /// Seconds played.
     pub time: f64,
     /// The higher, the later it was written.
@@ -53,6 +55,7 @@ impl Record {
             chapter: ChapterId::default(),
             journey: Journey::default(),
             pages: Vec::new(),
+            seen: Vec::new(),
             time: 0.0,
             order: 0,
         }
@@ -101,12 +104,6 @@ impl Record {
     /// The book of a class, if there is one that can be read.
     pub fn of(class: ClassId) -> Option<Self> {
         Self::read(&shelf::take(&file(class))?)
-    }
-
-    /// The book that was written last.
-    pub fn latest() -> Option<Self> {
-        let books = ClassId::ALL.into_iter().filter_map(Self::of);
-        books.max_by_key(|record| record.order)
     }
 
     fn write(&self) {

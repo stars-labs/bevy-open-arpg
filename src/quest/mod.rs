@@ -10,7 +10,7 @@ mod things;
 pub use folk::{person, speaker};
 pub use rift::{RiftNews, Torn};
 pub use speech::{Speech, Spoken, Voice};
-pub use tale::{Gift, Orders, Tale, Thing, Want, tale};
+pub use tale::{Orders, Tale, Thing, Want, tale};
 pub use things::{Awakened, Bar, Near, Usable, Used};
 
 use crate::chapter::ActiveChapter;

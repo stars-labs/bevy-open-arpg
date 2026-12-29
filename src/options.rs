@@ -5,6 +5,8 @@ use crate::chapter::ChapterId;
 #[derive(Debug, Clone, PartialEq)]
 pub struct Options {
     pub audio: bool,
+    /// Played with fingers from the start; else the first touch decides.
+    pub touch: bool,
     /// Runs the rules for a number of frames without graphics and ends.
     pub smoke: Option<Smoke>,
     /// Draws into an image under a script instead of opening a window.
@@ -49,6 +51,7 @@ impl Options {
         let mut chapter = None;
         let mut options = Self {
             audio: on("AUDIO").unwrap_or(true),
+            touch: on("TOUCH").unwrap_or(false),
             smoke: None,
             #[cfg(feature = "harness")]
             offscreen: false,
@@ -64,6 +67,7 @@ impl Options {
             match name {
                 "--audio" => options.audio = true,
                 "--no-audio" | "--mute" => options.audio = false,
+                "--touch" => options.touch = true,
                 "--headless-smoke" => smoke = true,
                 "--windowed" => smoke = false,
                 "--smoke-frames" => frames = value.parse().ok(),

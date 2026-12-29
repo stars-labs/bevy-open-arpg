@@ -64,6 +64,10 @@ impl Anchor {
 pub struct Zone(pub String, f32, f32, f32, f32);
 
 impl Zone {
+    fn middle(&self) -> Vec2 {
+        Vec2::new(self.1 + self.3, self.2 + self.4) / 2.0
+    }
+
     pub fn holds(&self, at: Vec2) -> bool {
         at.x >= self.1 && at.y >= self.2 && at.x < self.3 && at.y < self.4
     }
@@ -245,5 +249,18 @@ impl Map {
     pub fn named(&self) -> impl Iterator<Item = (&str, Vec2)> {
         let anchors = self.anchors.iter().map(|(name, own)| (&**name, own.at()));
         anchors.chain(self.packs.iter().map(|pack| (pack.name(), pack.at())))
+    }
+
+    /// The parts of the land that have a name, and the middle of each.
+    pub fn parts(&self) -> Vec<(&str, Vec2)> {
+        let mut parts: Vec<(&str, Vec2, f32)> = Vec::new();
+        for zone in &self.zones {
+            match parts.iter_mut().find(|(name, ..)| *name == zone.0) {
+                Some((_, sum, count)) => (*sum, *count) = (*sum + zone.middle(), *count + 1.0),
+                None => parts.push((&zone.0, zone.middle(), 1.0)),
+            }
+        }
+        let of = |(name, sum, count): (_, Vec2, f32)| (name, sum / count);
+        parts.into_iter().map(of).collect()
     }
 }
