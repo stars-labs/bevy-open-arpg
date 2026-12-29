@@ -1,92 +1,68 @@
 # Repository Guidelines
 
-This file provides guidance to coding agents when working with code in this repository.
-
-## Project Structure & Module Organization
-
-This is a single Rust 2024 crate built with Bevy 0.19. `src/main.rs` registers plugins and top-level game states; each other `src/*.rs` file owns a gameplay domain. Runtime tuning lives in `assets/data/*.ron`, with generated content under `assets/`. Integration checks are in `tests/`; unit tests sit beside implementations in `#[cfg(test)]` modules. Web files are in `web/`, automation in `scripts/`, and asset generators in `tools/`.
-
-## Build, Test, and Development Commands
-
-- `cargo run` launches the native game.
-- `cargo run --features dev_tools` enables debug tooling and asset watching.
-- `cargo fmt --all -- --check` verifies Rust formatting.
-- `cargo check --locked --all-features` checks every feature using `Cargo.lock`.
-- `cargo clippy --locked --all-targets --all-features -- -D warnings` runs the CI lint policy.
-- `cargo test --all-features --locked` runs unit and integration tests.
-- `cargo run --locked -- --headless-smoke --smoke-chapter=2 --smoke-frames=120` validates headless startup.
-- `bash scripts/build_web.sh` builds the WebGPU bundle into `web/`.
-
-## Coding Style & Naming Conventions
-
-Use `rustfmt` output (four-space indentation). Name modules and functions in `snake_case`, types and plugins in `UpperCamelCase`, and constants in `SCREAMING_SNAKE_CASE`. Keep behavior in its owning plugin and communicate through Bevy resources and events. Put balance changes in RON data. Preserve native/wasm gates and do not casually change the audited Bevy features.
-
-## Testing Guidelines
-
-Add focused unit tests beside changed logic, using descriptive `snake_case` names. Update `tests/asset_manifest.rs` when runtime assets change. There is no numeric coverage target; exercise regressions and new behavior directly. Run format, check, Clippy, and tests before submitting. Use the headless smoke test for gameplay changes and the web build for rendering, asset, or platform-sensitive changes.
-
-## Commit & Pull Request Guidelines
-
-Recent history uses short Conventional Commit-style subjects such as `chore: ...` and `ci: ...`; follow the same pattern (`feat:`, `fix:`, `docs:`) with an imperative summary. Keep commits and PRs scoped. PRs should explain what changed and why, list commands run, link relevant issues, and include screenshots for visible UI or rendering changes. Update `CHANGELOG.md` for user-facing behavior, documentation for controls/content, and asset manifest assertions when applicable.
-
-## Asset Generation
-
-Regenerate models and audio through the scripts in `tools/blender/` and `tools/audio/`; do not hand-edit generated binaries. Keep filenames stable and commit generator changes with their outputs.
-
-## Project
-
-Bevy Open ARPG — an original dark-fantasy ARPG prototype built with Bevy 0.19 (Rust, edition 2024). Single binary crate (`bevy-open-arpg`), no workspace.
+Guidance for coding agents and people who work on this repository: an original dark-fantasy action RPG seen from above, one Rust 2024 crate on Bevy 0.19, for the desktop and for browsers with WebGPU.
 
 ## Commands
 
 ```bash
-# Verification (run all four before considering a change done)
-cargo fmt --check
-cargo check
-cargo clippy --all-targets -- -D warnings
-cargo test
+cargo run                                                    # play
+cargo run --features dev_tools                               # debug tools, file watching, free camera
+cargo run --locked -- --headless-smoke --smoke-chapter=2 --smoke-frames=120   # rules only, no window
 
-# Run a single test
-cargo test <test_name>                    # unit tests live in #[cfg(test)] mods inside each src file
-cargo test --test asset_manifest          # the one integration test (asset file existence)
+cargo fmt --all -- --check
+cargo check --locked --all-features
+cargo clippy --locked --all-targets --all-features -- -D warnings
+cargo test --all-features --locked
 
-# Run the game
-cargo run                                 # default: popup window
-cargo run --features dev_tools            # debug tooling, file watching, dynamic linking, free camera
-BEVY_OPEN_ARPG_HEADLESS_SMOKE=1 BEVY_OPEN_ARPG_AUDIO=0 cargo run   # CI / no-window smoke test
-cargo run -- --headless-smoke --no-audio --smoke-frames=30         # same via CLI flags
-
-# Asset regeneration (only after changing generator scripts)
-blender --background --python tools/blender/generate_assets.py    # .glb models/VFX → assets/models/
-uv run tools/audio/build.py                                         # sounds and music → assets/audio/, assets/data/sounds.ron
-
-# Web (WebGPU) build — deployed to GitHub Pages by .github/workflows/deploy-wasm-pages.yml
-bash scripts/build_web.sh                                          # full bundle → web/
-RUSTFLAGS='--cfg getrandom_backend="wasm_js"' cargo check --target wasm32-unknown-unknown --no-default-features --features webgpu
+cargo check --locked --target wasm32-unknown-unknown --no-default-features --features webgpu
+bash scripts/build_web.sh                                    # the whole web bundle in web/
 ```
 
-Nix flake provides the dev shell (`.envrc` + direnv); Linux native deps (ALSA, Vulkan, X11/Wayland, Blender) come from it.
+All of them must pass before a change is done. The Nix flake (`.envrc` with direnv) brings the toolchain, Blender and the native libraries.
 
-## Runtime configuration
+## Look at what you changed
 
-Most optional behavior is toggled by env vars and mirrored CLI flags, parsed in `src/main.rs` into a startup config: `BEVY_OPEN_ARPG_HEADLESS_SMOKE`, `BEVY_OPEN_ARPG_AUDIO`, `BEVY_OPEN_ARPG_REMOTE` (Bevy Remote HTTP), `BEVY_OPEN_ARPG_ASSET_MODE=processed`, `BEVY_OPEN_ARPG_RENDER_PROFILE` (compat default on Linux / `functionality` / `gl`), `BEVY_OPEN_ARPG_DIAGNOSTICS`, `BEVY_OPEN_ARPG_DEBUG_GIZMOS`. The app defaults to a windowed popup and only goes headless when explicitly requested.
+The `capture` program plays the real game offscreen under a script and writes frames. Judge every visible change by its pictures, and motion by a row of them.
 
-## Architecture
+```bash
+cargo run --features harness --bin capture -- out/look --size 1600x900 \
+  -e 'hero Warden 8; play 1; tp -5 26; foe skeleton 3 -2; wait 1; shot a; key KeyR; rec blow 1.2 4'
+```
 
-Everything is a Bevy plugin registered in `src/main.rs`. Each `src/*.rs` module owns one gameplay domain and exposes a `<Name>Plugin` (e.g. `PlayerPlugin`, `CombatPlugin`, `LootPlugin`, `HudPlugin` in `ui.rs`). `main.rs` also owns the top-level `GameState` (`Loading → MainMenu → InGame → GameOver/Victory`), the `RunStats` resource, difficulty settings, and window/renderer/headless startup handling; most systems are gated with `run_if(in_state(...))`.
+`src/harness/script.rs` lists the commands: `hero`, `play`, `story`, `tp`, `foe`, `key`, `aim`, `touch`, `shot`, `rec`, `bench` and more. The clock runs in fixed steps, so the same script gives the same frames.
 
-Key cross-cutting modules:
+## Layout
 
-- `data.rs` — `GameDataPlugin`: deserializes tuning data from `assets/data/*.ron` (player, enemy catalog, loot tables) into resources. Balance changes go in the RON files, not code.
-- `assets.rs` — `GameAssetsPlugin`: loads every glTF model into the `GameAssets` resource during `GameState::Loading`. New models must be added to `GameAssets`, the Blender generator, and `tests/asset_manifest.rs` (which asserts each runtime asset file exists on disk).
-- `save.rs` — `SavePlugin`: RON save/load of the full run (player build, progression, world state) to `saves/`; imports state types from nearly every other module, so renaming/adding persisted fields usually touches this file.
-- `ui.rs` (~22k lines) — `HudPlugin`: all HUD, menus, inventory/build/journal panels, and difficulty records.
-- `feedback.rs` — `CombatEvent` and combat VFX/audio reactions; combat modules emit events that feedback/UI consume.
+| Path | What it owns |
+| --- | --- |
+| `src/app.rs`, `options.rs`, `settings.rs` | putting the program together, its command line, the player's settings |
+| `src/chapter.rs`, `quest/` | the two chapters: steps, folk, words, things that open |
+| `src/world/` | map, wilderness, roads, ground, kit, fires, moods, camera |
+| `src/hero/` | classes, skills, growth, talents, spirits |
+| `src/foe/`, `src/combat/` | enemies and how they decide; attacks, shapes, blows, shots |
+| `src/loot/`, `src/record.rs` | things, drops, the trader; the save file |
+| `src/actor/` | figures: skeleton, moves, cloaks |
+| `src/fx/`, `src/sound/` | what a blow looks and sounds like |
+| `src/ui/` | every page and the display in play |
+| `src/arena.rs`, `*/trials.rs` | the rules without a picture, for tests and balance runs |
+| `assets/data/*.ron` | all numbers and words |
+| `tools/` | the programs that make every asset |
 
-The remaining modules (enemy, combat, loot, chapter, dungeon, challenge, milestone, mastery, bounty, journey, rift, obelisk, ordeal, companion, bestiary, lore, story) follow the same plugin pattern and mostly communicate through resources and events rather than direct calls.
+## How the parts work together
 
-## Constraints
+- **Rules and picture are apart.** The rules run without a window (`WorldPlugin`, `CombatPlugin`, …); the picture is added by the `…RenderPlugin`s and never changes the rules.
+- **One truth for a move.** `actor::Act` says what a body does and since when. Figure, effects and sounds are read from it, so a blow is seen at the moment and in the `Shape` in which the rules hit.
+- **What is drawn blocks.** The map file (`assets/maps/`) carries height, ground, walls and water for both sides; tests walk the ways of the story and the roads.
+- **Pages only wish.** The interface writes `Wish`; the game answers with `Granted` or `Refused`.
+- **Numbers are data.** Balance, words, moods and loot live in `assets/data/*.ron`, are read once and are `'static` from then on. Every text has both languages; a page never mixes them.
+- `GameState` is `Loading`, `Menu` or `Playing`; `Page` is what lies over the game and pauses it.
 
-- Bevy's cargo feature list in `Cargo.toml` is deliberately audited and explicit (no `default` features). Don't add or remove Bevy features casually — the startup diagnostic and F6 clipboard summary audit the feature set, and the README documents the rationale for every inclusion/exclusion. Dev-only features belong under the `dev_tools` cargo feature.
-- The crate must keep compiling for `wasm32-unknown-unknown` (webgpu feature). Bevy features that only build natively go in the `native` cargo feature (in `default`), not the base list. Filesystem, threads, and rodio usage must be `#[cfg]`-gated; wasm embeds the RON tuning data and skips save/profile persistence.
-- Assets are generated, not hand-authored: models come from `tools/blender/generate_assets.py`, audio from `tools/audio/build.py`. Keep output filenames stable; export models to `assets/models/` with ground-center origin, 1 Blender unit = 1 world unit. Original dark-fantasy designs only — do not recreate proprietary Diablo assets.
+## Rules of the house
+
+- Put a test beside every rule you change, named after what it promises. Test behaviour, not wiring.
+- Keep the crate compiling for `wasm32-unknown-unknown`. Native-only Bevy features belong to `native`, tools to `dev_tools`, `harness` is never shipped. The feature list in `Cargo.toml` is explicit; say why when you change it.
+- WebGPU allows 16 samplers in a shader stage and no 16-bit PNG. Take derivatives before you branch: browsers refuse them in non-uniform control flow.
+- Files of the rules are embedded for the web by `built_in!` in `src/data.rs`; a test demands every one of them.
+- Assets are made by the programs in `tools/`. Change the program, run it, commit both. [docs/ASSET_SOURCES.md](docs/ASSET_SOURCES.md) says which program writes which folder and what it starts from; keep it true.
+- Original designs only. No assets, names or logos of other games.
+- Commits are small and carry Conventional Commit subjects (`feat:`, `fix:`, `docs:`). Update `CHANGELOG.md` for what players notice and the documents for what you make untrue.
