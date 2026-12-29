@@ -27,10 +27,10 @@ pub struct Whisper(pub String, pub Color);
 impl Whisper {
     pub fn why(refused: Refused) -> Self {
         let (words, colour) = match refused {
-            Refused::NotReady => (L("尚未就绪", "Not ready yet"), BONE),
-            Refused::NoResource => (L("力量不足", "Not enough power"), COLD),
+            Refused::NotReady(_) => (L("尚未就绪", "Not ready yet"), BONE),
+            Refused::NoResource(_) => (L("力量不足", "Not enough power"), COLD),
             Refused::NoFlask => (L("药瓶已空", "The flasks are empty"), BONE),
-            Refused::NotKnown => (L("尚未领悟", "Not learned yet"), BONE),
+            Refused::NotKnown(_) => (L("尚未领悟", "Not learned yet"), BONE),
         };
         Self(words.get().to_string(), colour)
     }

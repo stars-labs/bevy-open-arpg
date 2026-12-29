@@ -16,6 +16,7 @@ use crate::hero::{
 use crate::input::key;
 use crate::lang::{L, Lang};
 use crate::loot::{Gear, Item, Place, Rarity, Stock};
+use crate::wish::Wish;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::ui::{ComputedNode, UiGlobalTransform, UiSystems};
@@ -30,7 +31,7 @@ const GAP: f32 = 14.0;
 
 pub fn plugin(app: &mut App) {
     app.init_resource::<Shown>()
-        .add_systems(Update, explain)
+        .add_systems(Update, explain.before(super::page::Turned))
         .add_systems(PostUpdate, place.after(UiSystems::Layout));
 }
 
@@ -79,6 +80,14 @@ pub struct Facts<'w, 's> {
     pub hero: Query<'w, 's, Own, With<Hero>>,
     spirits: Query<'w, 's, &'static Vitals, With<Spirit>>,
     pub stock: Res<'w, Stock>,
+}
+
+impl Facts<'_, '_> {
+    /// Whether nobody has looked at this thing of the bag yet.
+    fn is_new(&self, index: usize) -> bool {
+        let gear = self.hero.single().map(|(.., gear, _, _, _)| gear);
+        gear.is_ok_and(|gear| gear.bag.get(index).is_some_and(|item| item.new))
+    }
 }
 
 pub type Own = (
@@ -878,7 +887,7 @@ fn stat_card(stat: Stat) -> Card {
 #[derive(Resource, Default)]
 struct Shown {
     root: Option<Entity>,
-    about: Option<(Entity, Tip)>,
+    about: Option<Tip>,
     cards: Vec<Card>,
 }
 
@@ -896,9 +905,15 @@ fn explain(
     under: Res<Under>,
     facts: Facts,
     tips: Query<&Tip>,
-    roots: Query<&Children, With<Beside>>,
+    mut roots: Query<(&Children, &mut Beside)>,
     mut shown: ResMut<Shown>,
+    mut wishes: MessageWriter<Wish>,
 ) {
+    // A page that is drawn anew has other nodes that say the same.
+    let known = |node: &Entity| {
+        let tip = tips.get(*node).ok();
+        tip.is_some() && tip == shown.about.as_ref()
+    };
     let asked = if form.touch {
         under.resting
     } else {
@@ -907,9 +922,8 @@ fn explain(
         } else {
             PATIENCE.0
         };
-        under
-            .node
-            .filter(|_| under.since >= patience && under.pressed.is_none())
+        let node = under.node.filter(|_| under.pressed.is_none());
+        node.filter(|node| under.since >= patience || known(node))
     };
     let wanted = asked.and_then(|node| Some((node, tips.get(node).ok()?.clone())));
     let cards = wanted
@@ -924,9 +938,19 @@ fn explain(
         shown.cards.clear();
         return;
     }
-    let same = shown.about == wanted;
+    let (about, tip) = wanted.expect("there are cards");
+    let same = shown.about.as_ref() == Some(&tip);
     if same && shown.cards == cards {
+        for (_, mut beside) in &mut roots {
+            beside.about = about;
+        }
         return;
+    }
+    if let Tip::Bag(index, _) = tip
+        && !same
+        && facts.is_new(index)
+    {
+        wishes.write(Wish::Seen(index));
     }
     // The same thing with other numbers does not come in again.
     if let Some(root) = shown.root.take() {
@@ -936,7 +960,6 @@ fn explain(
             leave(&mut commands, root, &roots);
         }
     }
-    let (about, _) = wanted.clone().expect("there are cards");
     let root = commands
         .spawn((
             Name::new("Tip"),
@@ -960,12 +983,13 @@ fn explain(
         })
         .id();
     shown.root = Some(root);
-    shown.about = wanted;
+    shown.about = Some(tip);
     shown.cards = cards;
 }
 
-fn leave(commands: &mut Commands, root: Entity, roots: &Query<&Children, With<Beside>>) {
-    for child in roots.get(root).into_iter().flatten() {
+fn leave(commands: &mut Commands, root: Entity, roots: &Query<(&Children, &mut Beside)>) {
+    let children = roots.get(root).map(|(children, _)| children);
+    for child in children.into_iter().flatten() {
         commands
             .entity(*child)
             .try_insert(Goes::to(0.0, 0.0).within(0.08));

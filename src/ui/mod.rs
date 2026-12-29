@@ -4,6 +4,7 @@
 mod hud;
 mod look;
 mod motion;
+mod night;
 mod page;
 mod paint;
 mod parts;
@@ -29,6 +30,7 @@ use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use hud::say::Whisper;
 use look::{Form, Look};
+use night::Night;
 use page::Desk;
 use press::{Act, Choice, Front, Pick, Pressed};
 
@@ -49,6 +51,7 @@ impl Plugin for InterfacePlugin {
             .add_plugins((
                 press::plugin,
                 motion::plugin,
+                night::plugin,
                 tip::plugin,
                 hud::plugin,
                 page::plugin,
@@ -185,6 +188,7 @@ fn carry_out(
     mut desk: ResMut<Desk>,
     mut settings: ResMut<Settings>,
     mut speech: ResMut<crate::quest::Speech>,
+    mut night: ResMut<Night>,
     mut wishes: MessageWriter<Wish>,
     mut cues: MessageWriter<Cue>,
     mut exit: MessageWriter<AppExit>,
@@ -192,7 +196,11 @@ fn carry_out(
     for Pressed { act, at, held } in pressed.read() {
         match act {
             Act::Wish(wish) => {
-                wishes.write(wish.clone());
+                if Night::hides(wish) {
+                    night.fall(wish.clone());
+                } else {
+                    wishes.write(wish.clone());
+                }
                 desk.ask = None;
                 match wish {
                     // Who chooses a skill looks at it.
@@ -238,6 +246,9 @@ fn carry_out(
             }
             Act::Pick(pick) => {
                 desk.pick = *pick;
+                if let Pick::Bag(index) = pick {
+                    wishes.write(Wish::Seen(*index));
+                }
                 cues.write(Cue::say(match pick {
                     Pick::Nothing => "ui_close",
                     Pick::Leaf(_) => "page",

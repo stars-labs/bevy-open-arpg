@@ -6,7 +6,7 @@ use crate::hero::{
     Arsenal, Bond, Boons, Class, ClassId, FLASKS, Growth, Hero, LAST_LEVEL, Memory, Refused, Sheet,
     Slot, Spirit, Stat, needed,
 };
-use crate::input::{Intent, key};
+use crate::input::key;
 use crate::ui::hud::{self, say::Whisper};
 use crate::ui::look::{BONE, COLD, Fill, Form, GOLD, Ink, Look, around, row, spot};
 use crate::ui::motion::{Comes, Shakes};
@@ -16,16 +16,14 @@ use crate::ui::tip::Tip;
 use bevy::prelude::*;
 
 pub fn plugin(app: &mut App) {
-    app.init_resource::<LastKey>()
-        .add_systems(PreUpdate, remember.after(crate::input::read))
-        .add_systems(
-            Update,
-            (
-                orbs, sockets, flasks, evasions, learning, spirit, marks, refuse,
-            )
-                .after(hud::Shown)
-                .run_if(any_with_component::<hud::Hud>),
-        );
+    app.add_systems(
+        Update,
+        (
+            orbs, sockets, flasks, evasions, learning, spirit, marks, refuse,
+        )
+            .after(hud::Shown)
+            .run_if(any_with_component::<hud::Hud>),
+    );
 }
 
 /// What a class is filled with.
@@ -159,22 +157,6 @@ impl Signs {
             harm,
             known: Vec::new(),
         }
-    }
-}
-
-/// The skill whose key was pressed last: a refusal does not say it.
-#[derive(Resource, Default)]
-pub struct LastKey(Option<Slot>);
-
-fn remember(intent: Res<Intent>, mut last: ResMut<LastKey>) {
-    let keys = [
-        (intent.skills[0], Slot::Step),
-        (intent.skills[1], Slot::Field),
-        (intent.skills[2], Slot::Finish),
-        (intent.ultimate, Slot::Great),
-    ];
-    if let Some((_, slot)) = keys.iter().find(|(key, _)| key.new) {
-        last.0 = Some(*slot);
     }
 }
 
@@ -693,7 +675,6 @@ fn marks(
 /// A key that does nothing says why.
 fn refuse(
     mut commands: Commands,
-    last: Res<LastKey>,
     mut refused: MessageReader<Refused>,
     sockets: Query<(Entity, &Socket)>,
     vials: Query<Entity, With<Vial>>,
@@ -701,14 +682,14 @@ fn refuse(
 ) {
     for why in refused.read() {
         whispers.write(Whisper::why(*why));
-        if *why == Refused::NoFlask {
+        let Some(slot) = why.slot() else {
             for vial in &vials {
                 commands.entity(vial).try_insert(Shakes(0.0));
             }
             continue;
-        }
+        };
         for (entity, socket) in &sockets {
-            if socket.slot.is_some() && socket.slot == last.0 {
+            if socket.slot == Some(slot) {
                 commands.entity(entity).try_insert(Shakes(0.0));
             }
         }

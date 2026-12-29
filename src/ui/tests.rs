@@ -324,6 +324,8 @@ fn name_of(wish: &Wish) -> &'static str {
         Wish::Wear(_) => "wear",
         Wish::TakeOff(_) => "take off",
         Wish::Discard(_) => "throw away",
+        // It is enough to rest on the thing.
+        Wish::Seen(_) => "look at",
         Wish::Sell(_) => "sell",
         Wish::SellUpTo(_) => "sell many",
         Wish::Buy(_) => "buy",
