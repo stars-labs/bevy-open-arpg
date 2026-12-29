@@ -177,6 +177,7 @@ impl ViewRig {
     }
 
     /// Stands somewhere else than the player may go.
+    #[cfg(feature = "harness")]
     pub fn pose(&mut self, distance: f32, pitch: f32) {
         self.posed = Some((distance, pitch));
     }

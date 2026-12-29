@@ -11,7 +11,9 @@ mod talent;
 mod trials;
 mod virtue;
 
-pub use class::{Class, ClassId, Order, Rune, Skill, Slot};
+#[cfg(feature = "harness")]
+pub use class::Order;
+pub use class::{Class, ClassId, Rune, Skill, Slot};
 #[cfg(feature = "harness")]
 pub use fight::nearly_done;
 pub use fight::{Arsenal, FLASKS, Ordered, Refused};

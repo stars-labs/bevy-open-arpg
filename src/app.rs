@@ -1,7 +1,9 @@
 //! Puts the program together and runs it.
 
 use crate::chapter::{ActiveChapter, ChapterId};
-use crate::options::{Options, RenderProfile, Smoke};
+#[cfg(not(target_arch = "wasm32"))]
+use crate::options::RenderProfile;
+use crate::options::{Options, Smoke};
 use crate::settings::{Quality, Settings};
 use crate::{
     GameState, Page, actor, combat, door, foe, fx, hero, input, loot, quest, record, settings,
@@ -17,6 +19,7 @@ use bevy::core_pipeline::{CorePipelinePlugin, tonemapping::Tonemapping};
 use bevy::gilrs::GilrsPlugin;
 use bevy::gizmos_render::GizmoRenderPlugin;
 use bevy::image::{CompressedImageFormatSupport, CompressedImageFormats, ImageLoader};
+use bevy::light::cluster::{ClusterConfig, ClusterFarZMode, ClusterZConfig};
 use bevy::light::{DirectionalLightShadowMap, PointLightShadowMap, ShadowFilteringMethod};
 use bevy::pbr::PbrPlugin;
 use bevy::post_process::{PostProcessPlugin, bloom::Bloom, effect_stack::Vignette};
@@ -227,6 +230,17 @@ fn camera(mut commands: Commands) {
             far: 90.0,
             ..default()
         }),
+        // Which lamps reach a pixel is sorted by depth, up to an edge that Bevy asks back from
+        // the graphics card: until the answer comes, no lamp shines. The view is known here.
+        ClusterConfig::FixedZ {
+            total: 4096,
+            z_slices: 24,
+            z_config: ClusterZConfig {
+                first_slice_depth: 7.0,
+                far_z_mode: ClusterFarZMode::Constant(60.0),
+            },
+            dynamic_resizing: true,
+        },
         IsDefaultUiCamera,
         Msaa::Off,
         Hdr,
