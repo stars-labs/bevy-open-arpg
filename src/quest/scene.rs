@@ -62,7 +62,7 @@ pub fn open_on_hero(
 ) {
     if !journey.has_begun() {
         let hero = ground.place(journey.rest(place(chapter.0)).0);
-        view.open(hero + Vec3::Y * 0.8, 6.6, 20.0, 1.9);
+        view.open(hero + Vec3::Y * 0.8, 6.6, 24.0, 1.9);
     }
 }
 
