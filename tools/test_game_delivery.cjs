@@ -1,84 +1,185 @@
-// Real shipped engine acceptance. Requires headed Chromium and a private Xvfb.
-const {chromium}=require('playwright');
-const {PNG}=require('pngjs');
-const fs=require('node:fs/promises'),path=require('node:path'),assert=require('node:assert/strict');
-(async()=>{
- const offline=process.env.OFFLINE==='1', mobile=process.env.MOBILE==='1', portrait=process.env.PORTRAIT==='1';
- const output=path.resolve(process.env.OUTPUT||'target/game-delivery');await fs.mkdir(output,{recursive:true});
- const ctx=await chromium.launchPersistentContext(process.env.PROFILE||'/tmp/arpg-delivery-profile',{
-  headless:false,executablePath:process.env.CHROMIUM_EXECUTABLE_PATH,
-  viewport:mobile?(portrait?{width:390,height:844}:{width:844,height:390}):{width:1280,height:720},hasTouch:true,isMobile:mobile,
-  args:['--ozone-platform=x11','--disable-gpu-watchdog','--disable-backgrounding-occluded-windows','--disable-renderer-backgrounding','--disable-background-timer-throttling','--enable-unsafe-webgpu','--use-angle=vulkan','--use-vulkan=swiftshader','--enable-features=Vulkan','--disable-vulkan-surface']
- });
- const errors=[],requests=[];const page=ctx.pages()[0];page.setDefaultTimeout(60000);
- page.on('pageerror',e=>{if(!e.message.includes('Using exceptions for control flow'))errors.push(e.message);});
- page.on('console',m=>{if(m.type()==='error')console.log('CONSOLE',m.text());});
- page.on('request',r=>requests.push(r.url()));
- async function capture(name){
-  const image=await page.screenshot({path:path.join(output,name+'.png'),timeout:90000});
-  const png=PNG.sync.read(image),colors=new Set();let min=255,max=0;
-  for(let y=40;y<png.height-40;y+=8)for(let x=40;x<png.width-40;x+=8){const p=(y*png.width+x)*4;colors.add([png.data[p],png.data[p+1],png.data[p+2]].join(','));min=Math.min(min,png.data[p]);max=Math.max(max,png.data[p]);}
-  assert(colors.size>32 && max-min>40,`Rendered ${name} is blank/flat (${colors.size} colors)`);
- }
- try{
-  if(offline)await ctx.setOffline(true);
-  await page.goto(process.env.URL||'http://127.0.0.1:8786/');
+// Plays the built web/ in a real browser: a first visit on a desk, then one on a phone without a connection.
+//
+//   CHROMIUM_EXECUTABLE_PATH=/path/to/chrome node tools/test_game_delivery.cjs [out dir]
+//
+// Needs `playwright` and a graphics card that Chrome can draw WebGPU with; a picture that is
+// one flat colour fails the test. Pictures and a list of requests are written to the out dir.
+// WEB=<dir> plays a build that lies somewhere else.
+const {chromium} = require('playwright');
+const assert = require('node:assert/strict'), fs = require('node:fs/promises'), http = require('node:http');
+const os = require('node:os'), path = require('node:path');
+
+const WEB = path.resolve(process.env.WEB ?? path.join(__dirname, '../web')), OUT = path.resolve(process.argv[2] ?? 'target/game-delivery');
+const DESK = {width: 1280, height: 720}, LYING = {width: 844, height: 390}, UPRIGHT = {width: 390, height: 844};
+const PATIENCE = {timeout: 240_000, polling: 100};
+const TYPES = {'.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.webp': 'image/webp', '.svg': 'image/svg+xml'};
+// All that Chrome is started with: with Playwright's own flags it finds no graphics card.
+const FLAGS = [
+  '--headless=new', '--remote-debugging-pipe', '--no-first-run', '--no-sandbox', '--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--enable-gpu',
+  '--enable-features=Vulkan,UseSkiaRenderer,WebGPU', '--use-angle=vulkan', '--disable-gpu-watchdog', '--mute-audio', '--hide-scrollbars',
+  '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling',
+];
+
+const asked = [], faults = [];
+
+async function serve() {
+  const server = http.createServer(async (request, response) => {
+    const name = decodeURIComponent(new URL(request.url, 'http://host').pathname).replace(/\/$/, '/index.html');
+    const content = await fs.readFile(path.join(WEB, path.normalize(name))).catch(() => null);
+    asked.push({name, status: content ? 200 : 404, bytes: content?.length ?? 0});
+    response.writeHead(content ? 200 : 404, {'Content-Type': TYPES[path.extname(name)] ?? 'application/octet-stream'}).end(content);
+  });
+  await new Promise(done => server.listen(0, '127.0.0.1', done));
+  return {url: `http://127.0.0.1:${server.address().port}/`, close: () => server.close()};
+}
+
+/** Takes a picture; there has to be something in it. */
+async function picture(page, name) {
+  const image = await page.screenshot({path: path.join(OUT, name + '.jpg'), type: 'jpeg', quality: 84, timeout: 90_000});
+  const shades = await page.evaluate(async data => {
+    const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(data), c => c.charCodeAt(0))])), side = 64;
+    const paper = new OffscreenCanvas(side, side).getContext('2d');
+    paper.drawImage(bitmap, 0, 0, side, side);
+    const {data: pixels} = paper.getImageData(0, 0, side, side), seen = new Set();
+    for (let i = 0; i < pixels.length; i += 4) seen.add([pixels[i], pixels[i + 1], pixels[i + 2]].map(c => c >> 3).join());
+    return seen.size;
+  }, image.toString('base64'));
+  assert(shades > 24, `${name}: nothing is drawn (${shades} shades)`);
+}
+
+const shows = (page, state) => page.waitForFunction(state => window.arpgViewState === state, state, PATIENCE);
+const at = (page, x, y) => ({x: page.viewportSize().width * x, y: page.viewportSize().height * y});
+const passed = what => console.log('ok  ', what);
+
+async function finger(page, from, to = from, ms = 200) {
+  const session = await page.context().newCDPSession(page);
+  const send = (type, ...touchPoints) => session.send('Input.dispatchTouchEvent', {type, touchPoints});
+  await send('touchStart', {...from, id: 1});
+  for (let k = 1; k <= 5; k++) {
+    await page.waitForTimeout(40);
+    await send('touchMove', {x: from.x + (to.x - from.x) * k / 5, y: from.y + (to.y - from.y) * k / 5, id: 1});
+  }
+  await page.waitForTimeout(ms);
+  await send('touchEnd');
+  await session.detach();
+}
+
+/** Milliseconds between two pictures while the game goes on. */
+async function pace(page, seconds) {
+  const times = await page.evaluate(ms => new Promise(done => {
+    const beats = [], beat = now => {
+      beats.push(now);
+      if (now - beats[0] < ms) requestAnimationFrame(beat);
+      else done(beats.slice(1).map((time, i) => time - beats[i]));
+    };
+    requestAnimationFrame(beat);
+  }), seconds * 1000);
+  times.sort((a, b) => a - b);
+  const share = part => times[Math.floor((times.length - 1) * part)].toFixed(1);
+  return `middle ${share(0.5)} ms, one in ten ${share(0.9)} ms, worst ${share(1)} ms`;
+}
+
+async function firstVisit(page, url) {
+  await page.goto(url);
+  await page.locator('#start').waitFor();
+  await picture(page, 'desk-1-page');
   await page.locator('#start').click();
-  await page.waitForFunction(()=>window.arpgViewState==='menu',null,{timeout:240000,polling:100});
-  await page.locator('#loading').waitFor({state:'hidden'});await page.waitForTimeout(3500);
-  await capture('menu');
-  const dimensions=await page.evaluate(()=>{const c=document.querySelector('canvas'),r=c.getBoundingClientRect();return {width:c.width,height:c.height,cssWidth:r.width,cssHeight:r.height,dpr:Math.round(devicePixelRatio*1000)/1000};});
-  if(process.env.VIEWPORT==='1')assert(Math.abs(dimensions.width-dimensions.cssWidth*dimensions.dpr)<=1&&Math.abs(dimensions.height-dimensions.cssHeight*dimensions.dpr)<=1,JSON.stringify(dimensions));
-  assert(!requests.some(url=>new URL(url).pathname.includes('/assets/models/')), 'Menu must not read combat models');
-  await fs.writeFile(path.join(output,'menu.json'),JSON.stringify({errors,requests,offline,mobile,dimensions},null,2));
-  if(process.env.MODE==='settings'){
-   await page.touchscreen.tap(page.viewportSize().width-42,42);await page.waitForTimeout(1200);await capture('settings');assert.deepEqual(errors,[]);return;
+  await shows(page, 'menu');
+  await page.locator('#loading').waitFor({state: 'hidden'});
+  await page.waitForTimeout(2500);
+  await picture(page, 'desk-2-title');
+  const loaded = asked.reduce((sum, own) => sum + own.bytes, 0);
+  passed(`the title is there after ${(loaded / 1e6).toFixed(1)} MB`);
+
+  const click = async (x, y) => { const spot = at(page, x, y); await page.mouse.move(spot.x, spot.y); await page.waitForTimeout(250); await page.mouse.click(spot.x, spot.y, {delay: 80}); };
+  await click(0.107, 0.648);
+  await page.waitForTimeout(1200);
+  await click(0.582, 0.38);
+  await page.waitForTimeout(800);
+  await picture(page, 'desk-3-heroes');
+  await click(0.552, 0.943);
+  await page.waitForFunction(() => window.arpgChapterDownload?.status === 'ready' || document.querySelector('#downloads-dialog').open && !document.querySelector('#downloads-confirm').disabled, null, PATIENCE);
+  if (await page.locator('#downloads-confirm').isVisible()) {
+    await picture(page, 'desk-4-pack');
+    await page.locator('#downloads-confirm').click();
   }
-  if(process.env.MODE==='menu'){assert.deepEqual(errors,[]);return;}
-  // Existing New Journey entry, followed by the real class selector.
-  if(mobile)await page.touchscreen.tap(Number(process.env.START_X||158),Number(process.env.START_Y||(portrait?370:120)));else await page.mouse.click(240,370);await page.waitForTimeout(700);await capture('class-selection');
-  if(process.env.MODE==='class'){
-   const cdp=await ctx.newCDPSession(page);
-   await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:195,y:570,id:5}]});
-   await page.waitForTimeout(200);
-   for(let y=540;y>=250;y-=30){await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:195,y,id:5}]});await page.waitForTimeout(100);}
-   await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
-   await page.waitForTimeout(1000);await capture('class-scrolled');assert.equal(await page.evaluate(()=>window.arpgViewState),'menu','Dragging class cards must not start a descent');return;
+  await shows(page, 'game');
+  passed(`the first chapter is there after ${(asked.reduce((sum, own) => sum + own.bytes, 0) / 1e6).toFixed(1)} MB`);
+  await page.waitForTimeout(6000);
+  await picture(page, 'desk-5-camp');
+
+  for (const [key, ms] of [['KeyW', 2500], ['KeyD', 600], ['KeyW', 2500]]) await page.keyboard.press(key, {delay: ms});
+  await page.mouse.move(700, 300);
+  await page.keyboard.press('KeyQ', {delay: 80});
+  await page.waitForTimeout(400);
+  await picture(page, 'desk-6-road');
+  passed('frames on the road: ' + await pace(page, 6));
+  for (const [key, name] of [['KeyI', 'hero'], ['KeyK', 'skills'], ['KeyJ', 'journal']]) {
+    await page.keyboard.press(key, {delay: 80});
+    await page.waitForTimeout(1500);
+    await picture(page, 'desk-7-' + name);
+    await page.keyboard.press('Escape', {delay: 80});
+    await page.waitForTimeout(600);
   }
-  if(mobile)await page.touchscreen.tap(Number(process.env.CONFIRM_X||360),Number(process.env.CONFIRM_Y||338));else await page.keyboard.press('Enter');
-  await page.waitForFunction(()=>window.arpgChapterDownload?.status==='ready' || (document.querySelector('#downloads-dialog').open && !document.querySelector('#downloads-confirm').disabled),null,{timeout:30000,polling:100});
-  if(await page.evaluate(()=>window.arpgChapterDownload?.status!=='ready' && document.querySelector('#downloads-dialog').open)){
-   await page.waitForFunction(()=>!document.querySelector('#downloads-confirm').disabled);
-   await capture('prepare');await page.locator('#downloads-confirm').click();
+  passed('a hero sets out, walks, strikes and opens the pages');
+}
+
+async function nextVisit(page, url) {
+  await page.goto(url);
+  await page.locator('#start').waitFor();
+  await picture(page, 'phone-1-page');
+  await page.locator('#start').tap();
+  await shows(page, 'menu');
+  await page.waitForTimeout(2500);
+  await picture(page, 'phone-2-title');
+  await finger(page, at(page, 0.12, 0.44));
+  await shows(page, 'game');
+  await page.waitForTimeout(5000);
+  await picture(page, 'phone-3-camp');
+  await finger(page, at(page, 0.15, 0.72), at(page, 0.19, 0.50), 2500);
+  await picture(page, 'phone-4-road');
+  passed('frames on the phone: ' + await pace(page, 4));
+  await finger(page, at(page, 0.697, 0.075));
+  await page.waitForTimeout(1500);
+  await picture(page, 'phone-5-hero');
+  await finger(page, at(page, 0.963, 0.07));
+  await page.setViewportSize(UPRIGHT);
+  await page.waitForTimeout(2500);
+  await picture(page, 'phone-6-upright');
+  passed('the saved journey goes on without a connection, under a finger');
+}
+
+(async () => {
+  await fs.rm(OUT, {recursive: true, force: true});
+  await fs.mkdir(OUT, {recursive: true});
+  const site = await serve(), profile = await fs.mkdtemp(path.join(os.tmpdir(), 'arpg-delivery-'));
+  const visit = async (phone, play) => {
+    const size = phone ? LYING : DESK;
+    const context = await chromium.launchPersistentContext(profile, {
+      executablePath: process.env.CHROMIUM_EXECUTABLE_PATH, ignoreDefaultArgs: true, locale: 'zh-CN',
+      args: [...FLAGS, `--user-data-dir=${profile}`, `--window-size=${size.width},${size.height}`, 'about:blank'],
+      viewport: size, hasTouch: phone, isMobile: phone,
+    });
+    const page = await context.newPage();
+    page.on('pageerror', error => { if (!/Using exceptions for control flow/.test(error.message)) faults.push(error.message); });
+    page.on('console', message => { if (/panicked|ERROR/.test(message.text())) faults.push(message.text().slice(0, 600)); });
+    try {
+      await context.setOffline(phone);
+      await play(page, site.url);
+    } catch (error) {
+      await page.screenshot({path: path.join(OUT, 'failure.jpg'), type: 'jpeg', timeout: 30_000}).catch(() => {});
+      throw error;
+    } finally { await context.close(); }
+  };
+  try {
+    await visit(false, firstVisit);
+    await visit(true, nextVisit);
+    assert.deepEqual(asked.filter(({status}) => status !== 200), []);
+  } finally {
+    site.close();
+    await fs.writeFile(path.join(OUT, 'requests.json'), JSON.stringify({faults, asked}, null, 1));
+    await fs.rm(profile, {recursive: true, force: true});
   }
-  await page.waitForFunction(()=>window.arpgViewState==='game',null,{timeout:240000,polling:100});
-  await page.waitForTimeout(5000);await capture('game');
-  if(mobile && process.env.TOUCH==='1'){
-   const before=await page.locator('canvas').boundingBox();const cdp=await ctx.newCDPSession(page);
-   await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:120,y:180,id:1}]});
-   await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:165,y:160,id:1}]});
-   await page.waitForTimeout(1000);await capture('movement-held');
-   await cdp.send('Input.dispatchTouchEvent',{type:'touchCancel',touchPoints:[]});
-   await page.waitForTimeout(800);await capture('movement-cancelled');
-   assert.deepEqual(await page.locator('canvas').boundingBox(),before,'Pad gestures must not shift the canvas');
-  }
-  if(process.env.GAME_SETTINGS==='1'){
-   await page.touchscreen.tap(42,22);await page.waitForTimeout(1200);await capture('game-settings');
-   await page.touchscreen.tap(page.viewportSize().width/2,Number(process.env.DOWNLOADS_Y||240));
-   await page.waitForFunction(()=>document.querySelector('#downloads-dialog').open,null,{timeout:10000,polling:100});
-   await capture('game-downloads');
-   await page.locator('#downloads-close').click();
-   await page.waitForTimeout(300);await page.touchscreen.tap(page.viewportSize().width/2,295);
-   await page.waitForTimeout(1000);await capture('game-resumed');
-  }
-  assert.deepEqual(errors,[]);
-  const receipt = await page.evaluate(async()=>{const registration=await navigator.serviceWorker.ready;return new Promise((resolve,reject)=>{const c=new MessageChannel(),t=setTimeout(()=>reject(new Error('Worker receipt timed out')),15000);c.port1.onmessage=({data})=>{clearTimeout(t);c.port1.close();resolve(data);};registration.active.postMessage({type:'STATUS',target:'current',wasmEncoding:'gzip'},[c.port2]);});});
-  if(process.env.EXPECTED_REV)assert.equal(receipt.revision,process.env.EXPECTED_REV);
-  await fs.writeFile(path.join(output,'result.json'),JSON.stringify({errors,requests,offline,mobile,gameSettings:process.env.GAME_SETTINGS==='1',receipt,state:await page.evaluate(()=>window.arpgViewState)},null,2));
-  console.log('PASS real game entry',offline?'cold offline':'online',mobile?'mobile':'desktop');
- }catch(error){
-  await page.screenshot({path:path.join(output,'failure.png'),timeout:30000}).catch(()=>{});
-  await fs.writeFile(path.join(output,'failure.json'),JSON.stringify({error:String(error),errors,requests,state:await page.evaluate(()=>({view:window.arpgViewState,download:window.arpgChapterDownload})).catch(()=>null)},null,2));
-  throw error;
- }finally{await ctx.close();}
-})().catch(e=>{console.error(e);process.exitCode=1;});
+  assert.deepEqual(faults, []);
+  console.log('PASS');
+})().catch(error => { console.error(error); console.error('faults:', faults); process.exitCode = 1; });

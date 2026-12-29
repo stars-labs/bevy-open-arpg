@@ -1,22 +1,35 @@
-:root {color-scheme:dark;font-family:system-ui,sans-serif;color:#f0dcc8;background:#140806}
+:root {color-scheme:dark;--ink:#e9e0cf;--dim:#a99f8f;--gold:#c8a05b;--night:#07090d;--steel:#141a22;font-family:Georgia,"Noto Serif SC","Songti SC",serif;color:var(--ink);background:var(--night)}
 * {box-sizing:border-box}
 html,body {width:100%;height:100%;margin:0;overflow:hidden;overscroll-behavior:none}
 #bevy-canvas {display:block;width:100%!important;height:100%!important;outline:none;touch-action:none}
-#loading {position:fixed;inset:0;z-index:30;overflow:auto;display:flex;flex-direction:column;align-items:center;justify-content:safe center;gap:12px;padding:max(18px,env(safe-area-inset-top)) max(20px,env(safe-area-inset-right)) max(18px,env(safe-area-inset-bottom)) max(20px,env(safe-area-inset-left));background:radial-gradient(ellipse at 50% 25%,#392016,#140806 70%);text-align:center}
+/* The painting of the title, with the words on its dark side. */
+#loading {position:fixed;inset:0;z-index:30;overflow:auto;display:flex;flex-direction:column;align-items:flex-start;justify-content:safe center;gap:14px;padding:max(24px,env(safe-area-inset-top)) max(24px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(7vw,env(safe-area-inset-left));background:linear-gradient(90deg,rgb(7 9 13/.88) 0,rgb(7 9 13/.62) 38%,rgb(7 9 13/0) 66%),url(./title.webp) 68% 50%/cover no-repeat var(--night)}
+#loading > * {max-width:min(430px,100%)}
 [hidden] {display:none!important}
-#language-switch {align-self:flex-end;display:flex;gap:4px}
-button {font:inherit;min-height:44px;border:1px solid #bd874a;border-radius:8px;background:#291710;color:#f0dcc8;padding:10px 18px;cursor:pointer;touch-action:manipulation}
-button:focus-visible {outline:2px solid #fff;outline-offset:3px}
-button[aria-pressed=true],#start {background:#e4af69;color:#211009}
+#language-switch {position:absolute;top:max(18px,env(safe-area-inset-top));right:max(20px,env(safe-area-inset-right));display:flex;gap:6px}
+button {font:inherit;min-height:44px;min-width:44px;border:1px solid rgb(200 160 91/.55);border-radius:3px;background:rgb(12 15 20/.78);color:var(--ink);padding:9px 18px;cursor:pointer;touch-action:manipulation;transition:border-color .15s,background .15s}
+button:hover {border-color:#ecc988;background:rgb(34 28 20/.9)}
+button:focus-visible {outline:2px solid #f3e4c4;outline-offset:3px}
+button[aria-pressed=true] {border-color:var(--gold);color:#f3d9a4}
+#start {min-width:230px;min-height:54px;margin-top:4px;border-color:var(--gold);background:linear-gradient(#4a3319,#2a1b0d);box-shadow:inset 0 0 0 3px rgb(7 9 13/.65),0 6px 22px rgb(0 0 0/.55);color:#f7e6c0;font-size:19px;letter-spacing:.08em}
+#start:hover {background:linear-gradient(#6a4a22,#392511)}
 button:disabled {opacity:.6;cursor:wait}
-.rune {width:96px;height:96px;object-fit:contain}
-h1 {font-size:clamp(24px,5vw,48px);letter-spacing:.14em;margin:0}
-p {margin:0;line-height:1.5}
-#intro {color:#c8a789;max-width:580px}
-#status {min-height:24px;font-size:14px}
-#cache-card,#install-card {width:min(540px,100%)}
-#cache-card,#downloads-dialog,#install-card,#install-dialog {background:#21130e;border-color:#966943}
-#cache-status {color:#dcc3a8}
-#downloads-dialog::backdrop,#install-dialog::backdrop {background:#000b}
-@media(max-height:500px) and (orientation:landscape){#loading{gap:7px;padding-top:8px;padding-bottom:8px}.rune{display:none}#language-switch{position:absolute;right:max(16px,env(safe-area-inset-right));top:8px}h1{font-size:26px}#intro{max-width:70%;font-size:13px}#cache-card{margin:0}#install-card{margin:0}}
-@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+h1 {margin:0;font-size:clamp(34px,5.2vw,66px);font-weight:600;line-height:1.05;letter-spacing:.10em;color:#ecdcb8;text-shadow:0 2px 18px #000}
+h1::after {content:"";display:block;width:min(300px,70%);height:1px;margin-top:16px;background:linear-gradient(90deg,var(--gold),transparent)}
+p {margin:0;line-height:1.6}
+#intro {color:#cfc4b1;font-size:17px;text-shadow:0 1px 8px #000}
+#status {min-height:24px;color:var(--dim);font-size:14px}
+#cache-card,#install-card {width:100%}
+@media (orientation:portrait) {
+  #loading {justify-content:flex-end;align-items:center;gap:12px;text-align:center;background:linear-gradient(0deg,var(--night) 0,rgb(7 9 13/.90) 40%,rgb(7 9 13/0) 72%),url(./title.webp) 67% 0/auto 72% no-repeat var(--night)}
+  h1 {font-size:clamp(30px,9.4vw,52px)}
+  h1::after {margin-inline:auto;background:linear-gradient(90deg,transparent,var(--gold),transparent)}
+}
+@media (max-height:500px) and (orientation:landscape) {
+  #loading {gap:7px;padding-block:10px}
+  h1 {font-size:28px}
+  h1::after {margin-top:8px}
+  #intro {font-size:14px}
+  #start {min-height:44px;font-size:16px}
+}
+@media (prefers-reduced-motion:reduce) {* {scroll-behavior:auto!important;transition:none!important}}

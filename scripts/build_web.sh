@@ -112,10 +112,6 @@ resolve_wasm_opt() {
 WASM_OPT_BIN="$(resolve_wasm_opt || true)"
 [ -n "$WASM_OPT_BIN" ] && echo ">> wasm-opt: $("$WASM_OPT_BIN" --version)"
 
-# rand 0.10 → getrandom 0.4 needs the JS backend selected via rustflags on
-# wasm32-unknown-unknown (the cargo feature alone is not enough).
-export RUSTFLAGS="${RUSTFLAGS:+${RUSTFLAGS} }--cfg getrandom_backend=\"wasm_js\""
-
 # The default feature set includes native-only Bevy integrations (accesskit_unix,
 # basis-universal, PCSS, and the extended PBR texture set) that either fail to
 # compile or exceed WebGPU limits — hence --no-default-features here; `webgpu`
@@ -205,6 +201,8 @@ BUILD_ID="$(scripts/stamp_web_build_id.py \
 echo "Stamped web build id: ${BUILD_ID}"
 
 cp -R assets web/assets
+# The page that starts the game shows the painting of its title.
+cp assets/images/ui/title.webp web/title.webp
 # The rules and the maps are built into the program.
 rm -r web/assets/data web/assets/maps
 python3 - "$engine_fingerprint" <<'RECEIPT'
