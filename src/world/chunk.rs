@@ -398,15 +398,16 @@ pub fn on_foot(chapter: crate::chapter::ChapterId, to: Vec2) -> Vec2 {
     use std::sync::OnceLock;
 
     const PACE: f32 = 0.5;
-    const BODY: f32 = 0.4;
+    const BODY: f32 = 0.42;
     fn walk(chapter: ChapterId) -> HashSet<IVec2> {
         let small: Vec<Option<SmallMesh>> = (0..kit().len()).map(|_| None).collect();
         let map = place(chapter);
         let land = Land::new(kit().clone(), map, 1);
         let mut ground = Ground::default();
-        let mut open = vec![(map.anchor("spawn").at() / PACE).round().as_ivec2()];
+        let spawn = (map.anchor("spawn").at() / PACE).round().as_ivec2();
+        let mut open = vec![(spawn, spawn)];
         let mut reached = HashSet::new();
-        while let Some(here) = open.pop() {
+        while let Some((from, here)) = open.pop() {
             let at = here.as_vec2() * PACE;
             for corner in [
                 Vec2::ONE,
@@ -419,9 +420,12 @@ pub fn on_foot(chapter: crate::chapter::ChapterId, to: Vec2) -> Vec2 {
                     ground.insert(chunk, build(&land, &small, chunk).ground);
                 }
             }
-            if map.covers(at) && ground.fits(at, BODY) && reached.insert(here) {
+            // There can be a gap that is too narrow between two spots with room.
+            let middle = (from + here).as_vec2() * 0.5 * PACE;
+            let room = ground.fits(at, BODY) && ground.fits(middle, BODY);
+            if map.covers(at) && room && reached.insert(here) {
                 let steps = [IVec2::X, IVec2::Y, IVec2::NEG_X, IVec2::NEG_Y];
-                open.extend(steps.map(|step| here + step));
+                open.extend(steps.map(|step| (here, here + step)));
             }
         }
         reached

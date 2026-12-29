@@ -196,13 +196,45 @@ mod tests {
                 let far = spot.distance(site.at);
                 assert!(far < spread, "{}: no room in the middle", site.plan.name);
             }
-            // And the hero can come in from outside.
-            let door = site.at + Vec2::from_angle(-site.turn + 1.57) * (site.radius() + 3.0);
-            let door = ground.free_near(door, 0.5);
-            let way = ground.path(door, ground.free_near(site.at, 0.6), 0.45);
-            assert!(!way.is_empty(), "{}: nobody gets in", site.plan.name);
         }
         assert!(tried.len() >= 5, "only {tried:?}");
+    }
+
+    #[test]
+    fn a_hand_reaches_every_chest_of_the_wilderness() {
+        use crate::world::{Ground, Trail, around, chunk, chunk_of, kit, land::Land, place};
+        let drawn: Vec<_> = (0..kit().len()).map(|_| None).collect();
+        let mut lost = Vec::new();
+        for chapter in ChapterId::ALL {
+            let land = Land::new(
+                kit().clone(),
+                place(chapter),
+                super::super::seed_of(chapter),
+            );
+            for site in land.sites_near(Vec2::ZERO, 260.0) {
+                let Some((chest, _)) = site.chest() else {
+                    continue;
+                };
+                let mut ground = Ground::default();
+                for chunk in around(chunk_of(site.at)) {
+                    ground.insert(chunk, chunk::build(&land, &drawn, chunk).ground);
+                }
+                let middle = ground.free_near(site.at, 0.6);
+                let mut trail = Trail::default();
+                trail.refresh(&ground, middle);
+                let mut around = (0..12).map(|i| {
+                    let way = Vec2::from_angle(i as f32 * std::f32::consts::TAU / 12.0);
+                    ground.free_near(site.at + way * (site.radius() + 3.0), 0.5)
+                });
+                let way_in = around.any(|spot| trail.leads_to(&ground, spot));
+                let way = ground.path(middle, chest, 0.42);
+                let far = way.last().map(|end| end.distance(chest));
+                if !way_in || far.is_none_or(|far| far > 2.4) {
+                    lost.push((chapter, site.plan.name.as_str(), site.at, way_in, far));
+                }
+            }
+        }
+        assert!(lost.is_empty(), "{lost:#?}");
     }
 
     #[test]

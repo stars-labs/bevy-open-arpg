@@ -191,6 +191,11 @@ impl Ground {
             if next.distance(at) > step.length() * 2.5 + 0.02 && self.fits(at, radius * 0.98) {
                 break;
             }
+            // Nor squeeze it into a gap that is narrower than itself.
+            let slim = radius * 0.9;
+            if !self.fits(next, slim) && self.fits(at, slim) {
+                break;
+            }
             at = next;
         }
         at
@@ -312,16 +317,18 @@ impl Ground {
         let mut best: HashMap<IVec2, (i32, IVec2)> = HashMap::default();
         best.insert(start, (0, start));
         open.push(Reverse((guess(start), start.x, start.y)));
-        let mut nearest = (guess(start), start);
+        // Measured to what is wanted: the room beside it may be shut on all sides.
+        let gap = |node: IVec2| spot(node).distance_squared(to);
+        let (mut nearest, mut arrived) = (start, false);
         let mut seen = 0;
         while let Some(Reverse((_, x, y))) = open.pop() {
             let here = IVec2::new(x, y);
             let cost = best[&here].0;
-            let rest = guess(here);
-            if rest < nearest.0 {
-                nearest = (rest, here);
+            arrived = guess(here) <= 10;
+            if arrived || gap(here) < gap(nearest) {
+                nearest = here;
             }
-            if rest <= 10 {
+            if arrived {
                 break;
             }
             seen += 1;
@@ -352,13 +359,13 @@ impl Ground {
             }
         }
         let mut corners = Vec::new();
-        let mut here = nearest.1;
+        let mut here = nearest;
         while here != start {
             corners.push(spot(here));
             here = best[&here].1;
         }
         corners.reverse();
-        if nearest.0 <= 10 {
+        if arrived {
             corners.push(goal);
         }
         self.straighten(from, corners, radius)
@@ -417,6 +424,7 @@ impl Trail {
     const GRAIN: f32 = 0.5;
     const SIDE: i32 = 120;
     const FAR: u16 = u16::MAX;
+    /// Half the width of whoever goes there; [`Room`] knows it too.
     const BODY: f32 = 0.42;
     /// So many spots around the hero are no room but a gap between stones.
     const GAP: usize = 100;
@@ -425,8 +433,7 @@ impl Trail {
         let middle = (target / Self::GRAIN).round().as_ivec2();
         self.corner = middle - Self::SIDE / 2;
         self.steps.fill(Self::FAR);
-        // Whether a body fits somewhere is asked once for each spot: it is the dear part.
-        let mut fits: Vec<Option<bool>> = vec![None; self.steps.len()];
+        let room = Room::around(ground, self.corner * 2, Self::SIDE * 2);
         let mut front = BinaryHeap::new();
         let index = |local: IVec2| (local.y * Self::SIDE + local.x) as usize;
         let start = middle - self.corner;
@@ -455,8 +462,10 @@ impl Trail {
                 if self.steps[index(next)] <= total {
                     continue;
                 }
-                let spot = (self.corner + next).as_vec2() * Self::GRAIN;
-                if !*fits[index(next)].get_or_insert_with(|| ground.fits(spot, Self::BODY)) {
+                // A gap between two spots with room can still be too narrow. The hero may
+                // stand closer to a wall than the spot next to them.
+                let (from, to) = (self.corner + here, self.corner + next);
+                if !room.fits(to * 2) || (here != start && !room.fits(from + to)) {
                     continue;
                 }
                 self.steps[index(next)] = total;
@@ -488,16 +497,22 @@ impl Trail {
 
     /// Whether feet find a way between the hero and a place. To somebody who is shut in
     /// every place is as good.
-    pub fn leads_to(&self, at: Vec2) -> bool {
+    pub fn leads_to(&self, ground: &Ground, at: Vec2) -> bool {
         let corner = (at / Self::GRAIN).floor().as_ivec2();
-        let mut nodes = [IVec2::ZERO, IVec2::X, IVec2::Y, IVec2::ONE].into_iter();
-        self.shut_in || nodes.any(|side| self.cost(corner + side) != Self::FAR)
+        let mut nodes = [IVec2::ZERO, IVec2::X, IVec2::Y, IVec2::ONE]
+            .into_iter()
+            .map(|side| corner + side);
+        let joined = |node: IVec2| {
+            let spot = node.as_vec2() * Self::GRAIN;
+            self.cost(node) != Self::FAR && ground.clear_way(at, spot, Self::BODY * 0.95)
+        };
+        self.shut_in || nodes.any(joined)
     }
 
     /// The closest place where a body fits and from which feet lead to the hero: whoever
     /// joins a fight does not come out behind a wall.
     pub fn free_near(&self, ground: &Ground, at: Vec2, radius: f32) -> Vec2 {
-        let open = |spot: &Vec2| ground.fits(*spot, radius) && self.leads_to(*spot);
+        let open = |spot: &Vec2| ground.fits(*spot, radius) && self.leads_to(ground, *spot);
         closest(at, open).unwrap_or_else(|| ground.free_near(at, radius))
     }
 
@@ -518,6 +533,42 @@ impl Trail {
             return None;
         }
         ((node + best.1).as_vec2() * Self::GRAIN - at).try_normalize()
+    }
+}
+
+/// Where the body of a [`Trail`] fits, for all corners between the cells of a square at once.
+struct Room {
+    low: IVec2,
+    side: i32,
+    /// For every corner the number of blocked cells to its left and above.
+    sums: Vec<u32>,
+}
+
+impl Room {
+    /// Cells to each side that a body on a corner touches: the next two, for every width
+    /// between 0.36 and 0.5 metres.
+    const REACH: i32 = 2;
+
+    /// For the corners from `low` on, in cells.
+    fn around(ground: &Ground, low: IVec2, count: i32) -> Self {
+        let low = low - Self::REACH;
+        let side = count + 2 * Self::REACH + 1;
+        let mut sums = vec![0; (side * side) as usize];
+        for y in 1..side {
+            let mut row = 0;
+            for x in 1..side {
+                row += u32::from(ground.cell(low + IVec2::new(x, y) - 1) != 0);
+                sums[(y * side + x) as usize] = sums[((y - 1) * side + x) as usize] + row;
+            }
+        }
+        Self { low, side, sums }
+    }
+
+    fn fits(&self, corner: IVec2) -> bool {
+        let sum = |at: IVec2| self.sums[(at.y * self.side + at.x) as usize];
+        let low = corner - self.low - Self::REACH;
+        let high = low + 2 * Self::REACH;
+        sum(high) + sum(low) == sum(IVec2::new(low.x, high.y)) + sum(IVec2::new(high.x, low.y))
     }
 }
 
@@ -641,6 +692,28 @@ mod tests {
         assert!(end.distance(Vec2::new(5.25, 3.0)) < 1.2, "{end}");
     }
 
+    /// The nook is closer to the chest than the hall is, but nobody gets in.
+    #[test]
+    fn a_path_to_a_chest_beside_a_closed_nook_ends_in_reach_of_it() {
+        let ground = drawn(&[
+            "####################",
+            "#.......########...#",
+            "#.......########...#",
+            "#.......##....##...#",
+            "#.......##....##...#",
+            "#........o....##...#",
+            "#.......########...#",
+            "#..................#",
+            "#..................#",
+            "####################",
+        ]);
+        let chest = Vec2::new(4.75, 2.75);
+        for from in [Vec2::new(1.5, 1.5), Vec2::new(9.0, 1.0)] {
+            let end = *ground.path(from, chest, 0.42).last().unwrap();
+            assert!(end.distance(chest) < 1.35, "from {from} to {end}");
+        }
+    }
+
     #[test]
     fn the_trail_leads_every_body_to_the_hero() {
         let ground = room();
@@ -653,6 +726,53 @@ mod tests {
             at = ground.walk(at, way * 0.12, 0.35);
         }
         assert!(at.distance(hero) < 0.6, "ended at {at}");
+    }
+
+    /// Two halls with a gap half a metre wide between them.
+    fn slit() -> Ground {
+        let (wall, hall) = ("####################", "#..................#");
+        let mut rows = vec![hall; 14];
+        (rows[0], rows[13]) = (wall, wall);
+        rows[9] = "##########.#########";
+        drawn(&rows)
+    }
+
+    #[test]
+    fn nobody_is_pressed_through_a_gap_narrower_than_himself() {
+        let ground = slit();
+        for x in 0..12 {
+            for lean in [-0.6, -0.2, 0.0, 0.2, 0.6] {
+                let from = Vec2::new(4.7 + x as f32 * 0.1, 3.8);
+                let end = ground.walk(from, Vec2::new(lean, 2.5), 0.42);
+                assert!(end.y < 4.5, "from {from} by {lean} to {end}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_trail_does_not_lead_through_a_gap_that_is_too_narrow() {
+        let mut trail = Trail::default();
+        for (ground, there, open) in [
+            (slit(), Vec2::new(7.0, 6.0), false),
+            (room(), Vec2::new(7.0, 2.5), true),
+        ] {
+            trail.refresh(&ground, Vec2::new(3.0, 1.5));
+            assert_eq!(trail.distance(there).is_some(), open);
+            assert_eq!(trail.leads_to(&ground, there), open);
+        }
+    }
+
+    #[test]
+    fn the_trail_knows_where_its_body_fits() {
+        let ground = room();
+        let room = Room::around(&ground, IVec2::ZERO, 40);
+        for y in 0..40 {
+            for x in 0..40 {
+                let corner = IVec2::new(x, y);
+                let spot = corner.as_vec2() * CELL;
+                assert_eq!(room.fits(corner), ground.fits(spot, Trail::BODY), "{spot}");
+            }
+        }
     }
 
     #[test]

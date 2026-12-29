@@ -161,6 +161,7 @@ pub fn gather(
     mut commands: Commands,
     time: Res<Time>,
     ground: Res<Ground>,
+    trail: Res<Trail>,
     mut shown: MessageWriter<Performed>,
     mut hero: Query<(&Arsenal, &mut Bond, &Vitals, &Body, &Transform), With<Hero>>,
     spirits: Query<(), With<Spirit>>,
@@ -181,7 +182,8 @@ pub fn gather(
         return;
     }
     let way = body.way();
-    let at = ground.free_near(place.translation.xz() - way * 1.1 + way.perp() * 1.3, 0.42);
+    let beside = place.translation.xz() - way * 1.1 + way.perp() * 1.3;
+    let at = trail.free_near(&ground, beside, 0.42);
     let spirit = call(
         &mut commands,
         &ground,
@@ -218,7 +220,7 @@ pub fn obey(
         let count = VOICES + order.more;
         for i in 0..count {
             let turn = Vec2::from_angle(i as f32 / count as f32 * std::f32::consts::TAU);
-            let spot = ground.free_near(at + turn * 2.6, 0.4);
+            let spot = trail.free_near(&ground, at + turn * 2.6, 0.4);
             let facing = turn.x.atan2(turn.y);
             let risen = call(&mut commands, &ground, "risen", spot, facing, CHOIR);
             shown.write(sign(risen, "gather", spot, turn));
@@ -245,7 +247,7 @@ pub fn obey(
             act.begin(Deed::new("roar", 0.2, 0.3));
         }
         Order::Return => {
-            let spot = ground.free_near(at + way * 1.3, body.radius);
+            let spot = trail.free_near(&ground, at + way * 1.3, body.radius);
             body.jump = Some(spot);
             let part = vitals.most * 0.6;
             vitals.heal(part);
@@ -253,7 +255,8 @@ pub fn obey(
             shown.write(sign(entity, "gather", spot, way));
         }
         Order::Exchange => {
-            hero.jump = Some(here);
+            // It may be slimmer than the hero.
+            hero.jump = Some(trail.free_near(&ground, here, hero.radius));
             body.jump = Some(at);
             vitals.elusive = vitals.elusive.max(0.35);
             hero_vitals.elusive = hero_vitals.elusive.max(0.35);
@@ -261,7 +264,7 @@ pub fn obey(
             shown.write(sign(entity, "gather", here, way));
         }
         Order::Guard => {
-            let spot = ground.free_near(at + way * 1.9, body.radius);
+            let spot = trail.free_near(&ground, at + way * 1.9, body.radius);
             body.jump = Some(spot);
             body.look_along(way);
             body.facing = body.look;
@@ -301,6 +304,7 @@ pub fn obey(
 pub fn lead(
     time: Res<Time>,
     ground: Res<Ground>,
+    trail: Res<Trail>,
     focus: Res<Focus>,
     hero: Query<(&Transform, &Body, &Vitals, &Power, &Sheet), (With<Hero>, Without<Spirit>)>,
     foes: Query<(Entity, &Mind, &Vitals, &Body, &Transform), Without<Spirit>>,
@@ -356,7 +360,7 @@ pub fn lead(
             continue;
         }
         if at.distance(home) > LOST {
-            body.jump = Some(ground.free_near(home - way * 1.5, body.radius));
+            body.jump = Some(trail.free_near(&ground, home - way * 1.5, body.radius));
             continue;
         }
         let pace = vitals.pace()

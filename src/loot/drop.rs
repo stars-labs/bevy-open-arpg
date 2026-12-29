@@ -63,6 +63,9 @@ pub enum Looted {
     NoRoom,
 }
 
+/// What lies on the ground has room around it for whoever comes to take it.
+const FEET: f32 = 0.45;
+
 /// Lets something fly out of a place.
 pub fn toss(
     commands: &mut Commands,
@@ -75,10 +78,11 @@ pub fn toss(
     let way = Vec2::from_angle(dice.between(0.0, TAU));
     let spot = from.xz() + way * reach * dice.between(0.55, 1.0);
     let spot = if ground.sees(from.xz(), spot) {
-        ground.free_near(spot, 0.3)
+        spot
     } else {
-        ground.free_near(from.xz(), 0.3)
+        from.xz()
     };
+    let spot = ground.free_near(spot, FEET);
     let from = from + Vec3::Y * 0.8;
     commands
         .spawn((
@@ -107,7 +111,7 @@ pub fn drop_beside(
     at: Vec3,
 ) {
     let way = Vec2::from_angle(dice.between(0.0, TAU));
-    let spot = ground.free_near(at.xz() + way * 1.6, 0.3);
+    let spot = ground.free_near(at.xz() + way * 1.6, FEET);
     commands.spawn((
         Drop {
             find,

@@ -18,6 +18,8 @@ struct Lay {
     corner: IVec2,
     size: IVec2,
     free: Vec<bool>,
+    /// Whether there is room on the way from a spot to the next one along both axes.
+    open: [Vec<bool>; 2],
 }
 
 impl Lay {
@@ -34,12 +36,18 @@ impl Lay {
             let ground = ground_of(chapter, low, high);
             let corner = (low / GRAIN).ceil().as_ivec2();
             let size = (high / GRAIN).floor().as_ivec2() - corner;
-            let fits = |i: i32| {
-                let node = corner + IVec2::new(i % size.x, i / size.x);
-                ground.fits(node.as_vec2() * GRAIN, BODY)
+            // The spots themselves, or as far beside all of them.
+            let fits = |aside: Vec2| -> Vec<bool> {
+                let nodes = (0..size.y).flat_map(|y| (0..size.x).map(move |x| IVec2::new(x, y)));
+                let spots = nodes.map(|node| ((corner + node).as_vec2() + aside) * GRAIN);
+                spots.map(|spot| ground.fits(spot, BODY)).collect()
             };
-            let free = (0..size.x * size.y).map(fits).collect();
-            Self { corner, size, free }
+            Self {
+                corner,
+                size,
+                free: fits(Vec2::ZERO),
+                open: [fits(Vec2::X / 2.0), fits(Vec2::Y / 2.0)],
+            }
         })
     }
 
@@ -51,6 +59,16 @@ impl Lay {
 
     fn is_free(&self, node: IVec2) -> bool {
         self.index(node).is_some_and(|index| self.free[index])
+    }
+
+    /// Whether a body gets from a spot to the one beside it: there may be a gap between them
+    /// that is too narrow.
+    fn joined(&self, a: IVec2, b: IVec2) -> bool {
+        let axis = (a.x == b.x) as usize;
+        let way = self
+            .index(a.min(b))
+            .is_some_and(|index| self.open[axis][index]);
+        way && self.is_free(a) && self.is_free(b)
     }
 }
 
@@ -105,8 +123,8 @@ impl Chart {
             let next = steps[lay.index(here).expect("a free spot")] + 1;
             for node in SIDES.map(|side| here + side) {
                 if let Some(index) = lay.index(node)
-                    && lay.free[index]
                     && steps[index] == FAR
+                    && lay.joined(here, node)
                 {
                     steps[index] = next;
                     open.push_back(node);

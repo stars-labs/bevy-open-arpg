@@ -398,7 +398,7 @@ pub fn landing(ground: &Ground, trail: &Trail, from: Vec2, goal: Vec2, radius: f
     let goal = in_sight(ground, from, goal);
     let count = (from.distance(goal) / 0.2).ceil().max(1.0) as usize;
     let mut spots = (0..count).map(|i| goal.lerp(from, i as f32 / count as f32));
-    let good = spots.find(|spot| ground.fits(*spot, radius) && trail.leads_to(*spot));
+    let good = spots.find(|spot| ground.fits(*spot, radius) && trail.leads_to(ground, *spot));
     good.unwrap_or(from)
 }
 
