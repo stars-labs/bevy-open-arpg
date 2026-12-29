@@ -25,6 +25,12 @@ name = "capture"
 path = "src/bin/capture.rs"
 required-features = ["harness"]
 
+# Simulated players for the balance (`docs/BALANCE.md`).
+[[bin]]
+name = "balance"
+path = "src/bin/balance.rs"
+required-features = ["harness"]
+
 [dependencies]
 bevy = { version = "0.19", default-features = false, features = [
     # Feature collections from Bevy 0.19 docs.

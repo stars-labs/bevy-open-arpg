@@ -34,7 +34,7 @@ pub struct Landed {
 }
 
 impl Shot {
-    pub fn new(
+    pub fn bundle(
         load: Payload,
         volley: Volley,
         from: Vec2,

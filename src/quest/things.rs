@@ -10,7 +10,7 @@ use crate::combat::Vitals;
 use crate::dice::Dice;
 use crate::door::Bound;
 use crate::foe::{self, Rank};
-use crate::hero::{Arsenal, Boons, FLASKS, Growth, Hero, Route, Stat};
+use crate::hero::{Arsenal, Boons, FLASKS, Growth, Hero, Route, Stat, Taught};
 use crate::input::Intent;
 use crate::lang::L;
 use crate::loot::{Find, Gear, Item, Luck, Rarity, toss};
@@ -27,10 +27,14 @@ const ASIDE: (Vec3, Vec3) = (Vec3::new(-8.2, 0.0, -1.0), Vec3::new(3.6, 0.0, 0.5
 /// Seconds a shrine's gift lasts, and until a well is full again.
 const BOON: f32 = 60.0;
 const REFILL: f32 = 45.0;
+/// Seconds since something was used on an earlier day.
+const LONG_AGO: f32 = 1e3;
 
 #[derive(Component, Debug)]
 pub struct Usable {
     pub placing: &'static Placing,
+    /// The square of the wilderness it stands in, if it is no part of the story.
+    square: Option<IVec2>,
     /// Seconds since it was used; none while it waits for somebody.
     pub used: Option<f32>,
     /// The ground under it was not built yet when it was put there.
@@ -157,7 +161,8 @@ pub fn set_out(
         let mut thing = commands.spawn((
             Usable {
                 placing,
-                used: used.then_some(1e3),
+                square: None,
+                used: used.then_some(LONG_AGO),
                 floats: true,
             },
             Name::new(placing.at),
@@ -208,13 +213,19 @@ static STRAY: Placing = Placing {
 pub fn hide_chests(
     mut commands: Commands,
     ground: Res<Ground>,
+    journey: Res<Journey>,
     mut reached: MessageReader<Reached>,
 ) {
-    for (at, turn) in reached.read().filter_map(|Reached(site)| site.chest()) {
+    for Reached(site) in reached.read() {
+        let Some((at, turn)) = site.chest() else {
+            continue;
+        };
+        let empty = journey.emptied.contains(&site.square);
         commands.spawn((
             Usable {
                 placing: &STRAY,
-                used: None,
+                square: Some(site.square),
+                used: empty.then_some(LONG_AGO),
                 floats: true,
             },
             Name::new(STRAY.at),
@@ -282,7 +293,7 @@ type Pilgrim<'a> = (
     &'a mut Vitals,
     &'a mut Arsenal,
     &'a mut Boons,
-    &'a mut Growth,
+    &'a Growth,
     &'a Transform,
     &'a mut Route,
     &'a Gear,
@@ -301,6 +312,7 @@ pub struct Hands<'w, 's> {
     bound: ResMut<'w, Bound>,
     write: MessageWriter<'w, WriteDown>,
     used: MessageWriter<'w, Used>,
+    taught: MessageWriter<'w, Taught>,
 }
 
 pub fn make_use(
@@ -329,7 +341,7 @@ pub fn make_use(
     let Ok((entity, mut thing, stand, folk)) = things.get_mut(entity) else {
         return;
     };
-    let Ok((mut act, mut body, mut vitals, mut arsenal, mut boons, mut growth, hero, _, gear)) =
+    let Ok((mut act, mut body, mut vitals, mut arsenal, mut boons, growth, hero, _, gear)) =
         hero.single_mut()
     else {
         return;
@@ -393,7 +405,7 @@ pub fn make_use(
             if !world.record.pages.contains(&mark) {
                 world.record.pages.push(mark);
             }
-            growth.learn(20.0 * level as f32);
+            world.taught.write(Taught(20.0 * level as f32));
             thing.used = Some(0.0);
             journey.note_use(placing.at);
         }
@@ -413,7 +425,10 @@ pub fn make_use(
             };
             chest.spill(&mut world, class);
             thing.used = Some(0.0);
-            journey.note_use(placing.at);
+            match thing.square {
+                Some(square) => journey.emptied.push(square),
+                None => journey.note_use(placing.at),
+            }
         }
         Thing::Gate { .. } => {
             journey.settle(placing.at);
@@ -452,7 +467,7 @@ pub fn make_use(
         }
         Thing::Way { to, .. } => {
             let luck = *world.luck;
-            world.record.take_down(&growth, gear, &arsenal, luck);
+            world.record.take_down(growth, gear, &arsenal, luck);
             set_out_for(
                 *to,
                 &mut chapter,

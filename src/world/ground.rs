@@ -102,7 +102,7 @@ impl Ground {
     }
 
     /// Fills a rectangle with something that stands in the way.
-    #[cfg(any(test, feature = "harness"))]
+    #[cfg(test)]
     pub fn block(&mut self, low: Vec2, high: Vec2, kind: u8) {
         let side = CELLS as i32;
         let (low, high) = (cell_of(low), cell_of(high));
@@ -160,10 +160,6 @@ impl Ground {
             let local = cell - chunk * side;
             data.cells[(local.y * side + local.x) as usize]
         })
-    }
-
-    pub fn flags(&self, at: Vec2) -> u8 {
-        self.cell(cell_of(at))
     }
 
     /// Whether a body of this radius fits here.
@@ -429,6 +425,8 @@ impl Trail {
         let middle = (target / Self::GRAIN).round().as_ivec2();
         self.corner = middle - Self::SIDE / 2;
         self.steps.fill(Self::FAR);
+        // Whether a body fits somewhere is asked once for each spot: it is the dear part.
+        let mut fits: Vec<Option<bool>> = vec![None; self.steps.len()];
         let mut front = BinaryHeap::new();
         let index = |local: IVec2| (local.y * Self::SIDE + local.x) as usize;
         let start = middle - self.corner;
@@ -457,7 +455,8 @@ impl Trail {
                 if self.steps[index(next)] <= total {
                     continue;
                 }
-                if !ground.fits((self.corner + next).as_vec2() * Self::GRAIN, Self::BODY) {
+                let spot = (self.corner + next).as_vec2() * Self::GRAIN;
+                if !*fits[index(next)].get_or_insert_with(|| ground.fits(spot, Self::BODY)) {
                     continue;
                 }
                 self.steps[index(next)] = total;
@@ -472,12 +471,6 @@ impl Trail {
             return Self::FAR;
         }
         self.steps[(local.y * Self::SIDE + local.x) as usize]
-    }
-
-    /// Metres to walk to the hero, if there is a way.
-    pub fn distance(&self, at: Vec2) -> Option<f32> {
-        let cost = self.cost((at / Self::GRAIN).round().as_ivec2());
-        (cost != Self::FAR).then_some(cost as f32 / 10.0 * Self::GRAIN)
     }
 
     /// Direction of the next step towards the hero.
@@ -626,7 +619,6 @@ mod tests {
         let mut trail = Trail::default();
         trail.refresh(&ground, hero);
         let mut at = Vec2::new(2.0, 4.0);
-        assert!(trail.distance(at).unwrap() > at.distance(hero) + 1.0);
         for _ in 0..200 {
             let Some(way) = trail.way(at) else { break };
             at = ground.walk(at, way * 0.12, 0.35);

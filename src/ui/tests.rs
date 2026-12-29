@@ -143,8 +143,10 @@ impl Room {
         for mut gear in world.query::<&mut Gear>().iter_mut(world) {
             gear.fill(self.class, 12, 23);
         }
-        let journey = "(step:1,seals:0,cleared:[],slain:[],used:[\"well\"],rest:None)";
-        world.insert_resource(ron::from_str::<Journey>(journey).expect("a journey"));
+        let mut journey = Journey::default();
+        journey.step = 1;
+        journey.note_use("well");
+        world.insert_resource(journey);
         self.rest();
     }
 

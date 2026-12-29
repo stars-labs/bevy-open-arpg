@@ -89,7 +89,7 @@
     "portal": (files: 1, gain: 0.353, pitch: 0.03, reach: 40.0, most: 2, gap: 0.3),
     "potion": (files: 1, gain: 0.506, pitch: 0.04, reach: 0.0, most: 1, gap: 0.2),
     "level_up": (files: 1, gain: 0.511, pitch: 0.0, reach: 0.0, most: 1, gap: 0.5),
-    "low_life": (files: 1, gain: 0.456, pitch: 0.0, reach: 0.0, most: 1, gap: 0.0, turns: true),
+    "low_life": (files: 1, gain: 0.456, pitch: 0.0, reach: 0.0, most: 1, gap: 0.0),
     "empty": (files: 1, gain: 0.213, pitch: 0.03, reach: 0.0, most: 1, gap: 0.25),
     "fallen": (files: 1, gain: 0.7, pitch: 0.0, reach: 0.0, most: 1, gap: 1.0),
     "ravens": (files: 3, gain: 0.299, pitch: 0.04, reach: 30.0, most: 2, gap: 0.5),
@@ -112,21 +112,21 @@
     "drown": (files: 3, gain: 0.8, pitch: 0.05, reach: 34.0, most: 3, gap: 0.06),
 
     // Music
-    "music_menu": (files: 1, gain: 0.491, pitch: 0.0, reach: 0.0, most: 1, gap: 0.0, turns: true),
-    "music_reliquary": (files: 1, gain: 0.36, pitch: 0.0, reach: 0.0, most: 1, gap: 0.0, turns: true),
-    "music_fight": (files: 1, gain: 0.547, pitch: 0.0, reach: 0.0, most: 1, gap: 0.0, turns: true),
-    "music_bastion": (files: 1, gain: 0.341, pitch: 0.0, reach: 0.0, most: 1, gap: 0.0, turns: true),
-    "music_boss": (files: 1, gain: 0.725, pitch: 0.0, reach: 0.0, most: 1, gap: 0.0, turns: true),
-    "music_boss_2": (files: 1, gain: 0.694, pitch: 0.0, reach: 0.0, most: 1, gap: 0.0, turns: true),
+    "music_menu": (files: 1, gain: 0.491, pitch: 0.0, reach: 0.0, most: 1, gap: 0.0),
+    "music_reliquary": (files: 1, gain: 0.36, pitch: 0.0, reach: 0.0, most: 1, gap: 0.0),
+    "music_fight": (files: 1, gain: 0.547, pitch: 0.0, reach: 0.0, most: 1, gap: 0.0),
+    "music_bastion": (files: 1, gain: 0.341, pitch: 0.0, reach: 0.0, most: 1, gap: 0.0),
+    "music_boss": (files: 1, gain: 0.725, pitch: 0.0, reach: 0.0, most: 1, gap: 0.0),
+    "music_boss_2": (files: 1, gain: 0.694, pitch: 0.0, reach: 0.0, most: 1, gap: 0.0),
     "music_victory": (files: 1, gain: 0.503, pitch: 0.0, reach: 0.0, most: 1, gap: 1.0),
 
     // Loops with places
-    "fire_loop": (files: 1, gain: 0.431, pitch: 0.02, reach: 18.0, most: 4, gap: 0.0, turns: true),
-    "water_loop": (files: 1, gain: 0.306, pitch: 0.02, reach: 20.0, most: 4, gap: 0.0, turns: true),
+    "fire_loop": (files: 1, gain: 0.431, pitch: 0.02, reach: 18.0, most: 4, gap: 0.0),
+    "water_loop": (files: 1, gain: 0.306, pitch: 0.02, reach: 20.0, most: 4, gap: 0.0),
 
     // The air of places
-    "air_ruins": (files: 1, gain: 0.142, pitch: 0.0, reach: 0.0, most: 1, gap: 0.0, turns: true),
-    "air_nave": (files: 1, gain: 0.176, pitch: 0.0, reach: 0.0, most: 1, gap: 0.0, turns: true),
-    "air_wild": (files: 1, gain: 0.121, pitch: 0.0, reach: 0.0, most: 1, gap: 0.0, turns: true),
-    "air_bastion": (files: 1, gain: 0.146, pitch: 0.0, reach: 0.0, most: 1, gap: 0.0, turns: true),
+    "air_ruins": (files: 1, gain: 0.142, pitch: 0.0, reach: 0.0, most: 1, gap: 0.0),
+    "air_nave": (files: 1, gain: 0.176, pitch: 0.0, reach: 0.0, most: 1, gap: 0.0),
+    "air_wild": (files: 1, gain: 0.121, pitch: 0.0, reach: 0.0, most: 1, gap: 0.0),
+    "air_bastion": (files: 1, gain: 0.146, pitch: 0.0, reach: 0.0, most: 1, gap: 0.0),
 }

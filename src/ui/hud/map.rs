@@ -413,6 +413,7 @@ pub fn sign_of(thing: &Thing) -> Option<(&'static str, Color)> {
         Thing::Gate { .. } => ("gate", BONE),
         Thing::Altar { .. } => ("altar", EMBER),
         Thing::Rift { .. } => ("rift", EMBER),
+        Thing::Font { .. } => ("rift", TEAL),
         Thing::Way { .. } => ("way", TEAL),
     })
 }

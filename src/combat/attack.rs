@@ -241,6 +241,28 @@ pub struct Payload {
 }
 
 impl Payload {
+    /// What an attack carries when its attacker stands there.
+    fn new(by: Entity, attack: &Attack, power: &Power, vitals: &Vitals, from: Vec2) -> Self {
+        let desperate = if vitals.share() < 0.4 {
+            1.0 + power.desperate
+        } else {
+            1.0
+        };
+        Self {
+            by,
+            side: vitals.side,
+            from,
+            power: *power,
+            damage: attack.damage * power.strength * desperate,
+            kind: attack.kind,
+            push: attack.push,
+            shake: attack.shake,
+            gift: attack.gift,
+            look: attack.look,
+            source: attack.source,
+        }
+    }
+
     /// The blow for someone at `at`, thrown along `way`.
     pub fn blow(&self, to: Entity, at: Vec2, way: Vec2, dice: &mut Dice) -> Blow {
         let power = &self.power;
@@ -276,6 +298,8 @@ pub struct Swing(Option<Active>);
 #[derive(Debug)]
 pub struct Active {
     pub attack: Attack,
+    /// The deed it belongs to; when another one begins, the attack is broken off.
+    serial: u32,
     pub from: Vec2,
     pub aim: Vec2,
     pub way: Vec2,
@@ -348,6 +372,7 @@ pub fn start(
     act.begin(deed);
     swing.0 = Some(Active {
         attack,
+        serial: act.serial(),
         from,
         aim,
         way,
@@ -369,7 +394,8 @@ pub fn carry(
         if let Some(there) = active.arrive.take() {
             body.jump = Some(there);
         }
-        let Some(deed) = act.deed() else {
+        let own = act.serial() == active.serial;
+        let Some(deed) = act.deed().filter(|_| own) else {
             swing.0 = None;
             body.lift = 0.0;
             continue;
@@ -458,24 +484,7 @@ pub fn perform(
         let Some(active) = &mut swing.0 else { continue };
         let attack = &active.attack;
         let (at, way) = (place.translation.xz(), active.way);
-        let desperate = if vitals.share() < 0.4 {
-            1.0 + power.desperate
-        } else {
-            1.0
-        };
-        let load = Payload {
-            by: *entity,
-            side: vitals.side,
-            from: at,
-            power: *power,
-            damage: attack.damage * power.strength * desperate,
-            kind: attack.kind,
-            push: attack.push,
-            shake: attack.shake,
-            gift: attack.gift,
-            look: attack.look,
-            source: attack.source,
-        };
+        let load = Payload::new(*entity, attack, power, vitals, at);
         // Where a cast lands: no farther than it reaches, and not behind a wall.
         let within = |range: f32| {
             let goal = at + (active.aim - at).clamp_length_max(range);
@@ -524,7 +533,14 @@ pub fn perform(
                         0.0
                     };
                     let way = Vec2::from_angle((volley.spread * share).to_radians()).rotate(way);
-                    commands.spawn(Shot::new(load, volley, at, way, active.prey, body.radius));
+                    commands.spawn(Shot::bundle(
+                        load,
+                        volley,
+                        at,
+                        way,
+                        active.prey,
+                        body.radius,
+                    ));
                 }
             }
             What::Blast(mut blast) => {
@@ -536,11 +552,11 @@ pub fn perform(
                     } else {
                         aim + dice.spot(blast.scatter)
                     };
-                    commands.spawn(Zone::new(load, blast, spot, i));
+                    commands.spawn(Zone::bundle(load, blast, spot, i));
                 }
             }
             What::Wave { range, speed } => {
-                commands.spawn(Wave::new(load, range, speed, at));
+                commands.spawn(Wave::bundle(load, range, speed, at));
             }
             What::Ward { radius, share } => {
                 let friends = targets.iter().filter(|(to, own, _, place)| {
@@ -582,19 +598,7 @@ pub fn cut_through(
         }
         let (at, way) = (place.translation.xz(), active.way);
         let attack = &active.attack;
-        let load = Payload {
-            by: entity,
-            side: vitals.side,
-            from: at,
-            power: *power,
-            damage: attack.damage * power.strength,
-            kind: attack.kind,
-            push: attack.push,
-            shake: attack.shake,
-            gift: attack.gift,
-            look: attack.look,
-            source: attack.source,
-        };
+        let load = Payload::new(entity, attack, power, vitals, at);
         let ahead = Shape::Lane {
             length: body.radius + 0.5,
             width,

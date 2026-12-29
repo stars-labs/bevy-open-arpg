@@ -7,7 +7,9 @@ use super::steer::Focus;
 use super::{Hero, Sheet, Stat};
 use crate::GameState;
 use crate::actor::{Act, Body, Deed, Fall, Looks, Marks};
-use crate::combat::{Attack, Hurt, Performed, Power, Side, Swing, Vitals, What, Word, name, start};
+use crate::combat::{
+    Attack, Gift, Hurt, Performed, Power, Side, Swing, Vitals, What, Word, name, start,
+};
 use crate::data::load_ron;
 use crate::foe::{Corpse, Mind};
 use crate::world::{Ground, TALL, way_to};
@@ -81,6 +83,8 @@ pub struct Spirit {
     pause: f32,
     link: usize,
     pub rage: f32,
+    /// What its blows do beside the damage while it rages.
+    fury: Gift,
     pub guard: f32,
     /// Gives itself up with the blow that it is carrying out.
     offers: bool,
@@ -122,6 +126,7 @@ fn call(
                 pause: 0.0,
                 link: 0,
                 rage: 0.0,
+                fury: default(),
                 guard: 0.0,
                 offers: false,
             },
@@ -233,6 +238,7 @@ pub fn obey(
     match order.order {
         Order::Rage => {
             spirit.rage = RAGE;
+            spirit.fury = order.attack.gift;
             let part = vitals.most * 0.3;
             vitals.heal(part);
             act.begin(Deed::new("roar", 0.2, 0.3));
@@ -265,7 +271,6 @@ pub fn obey(
             shown.write(sign(entity, "ward_soul", spot, way));
         }
         Order::Leap | Order::Burst => {
-            let attack = order.attack.expect("the blow that belongs to the order");
             spirit.offers = order.order == Order::Burst;
             let mut from = here;
             if spirit.offers {
@@ -279,7 +284,14 @@ pub fn obey(
                 shown.write(sign(entity, "gather", from, way));
             }
             start(
-                attack, &mut act, &mut body, &mut swing, from, order.aim, None, 1.0,
+                order.attack,
+                &mut act,
+                &mut body,
+                &mut swing,
+                from,
+                order.aim,
+                None,
+                1.0,
             );
         }
         Order::Choir => {}
@@ -369,8 +381,12 @@ pub fn lead(
             } else if spirit.pause <= 0.0 {
                 spirit.link += 1;
                 spirit.pause = (attack.secs() + kin.pause) / pace;
+                let mut attack = attack.clone();
+                if spirit.rage > 0.0 {
+                    attack.gift = attack.gift.and(spirit.fury);
+                }
                 start(
-                    attack.clone(),
+                    attack,
                     &mut act,
                     &mut body,
                     &mut swing,
@@ -489,12 +505,10 @@ mod tests {
     }
 
     fn order(arena: &mut Arena, order: Order, aim: Vec2) {
-        let attack = ClassId::Soulbinder
-            .class()
-            .skills
-            .iter()
-            .find(|skill| skill.order == Some(order))
-            .and_then(|skill| skill.spirit.clone());
+        let skills = &ClassId::Soulbinder.class().skills;
+        let skill = skills.iter().find(|skill| skill.order == Some(order));
+        let skill = skill.expect("a skill with that order");
+        let attack = skill.spirit.as_ref().unwrap_or(&skill.attack).clone();
         arena.app.world_mut().write_message(Ordered {
             order,
             aim,

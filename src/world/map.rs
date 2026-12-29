@@ -177,8 +177,10 @@ impl Map {
             width: head.w,
             depth: head.d,
             heights: heights
-                .chunks_exact(2)
-                .map(|h| head.low + u16::from_le_bytes([h[0], h[1]]) as f32 * head.scale)
+                .as_chunks()
+                .0
+                .iter()
+                .map(|h| head.low + u16::from_le_bytes(*h) as f32 * head.scale)
                 .collect(),
             paint: paint.into(),
             drop: head.drop,

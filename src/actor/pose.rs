@@ -12,7 +12,6 @@ pub enum Bone {
     Spine1 = 1,
     Spine2 = 2,
     Chest = 3,
-    Neck = 4,
     Head = 5,
     ArmL = 7,
     ForearmL = 8,

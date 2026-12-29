@@ -33,6 +33,10 @@ pub struct Risen {
     pub point: bool,
 }
 
+/// Something other than a kill has taught the hero.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Taught(pub f32);
+
 /// Experience that leads from a level to the next.
 pub fn needed(level: u32) -> f32 {
     let steps = level as f32 - 1.0;
@@ -124,21 +128,24 @@ pub fn pass(time: Res<Time>, mut boons: Query<&mut Boons>) {
 
 pub fn grow(
     mut slain: MessageReader<Slain>,
+    mut taught: MessageReader<Taught>,
     mut risen: MessageWriter<Risen>,
     mut hero: Query<(&mut Growth, &mut Arsenal, &mut Vitals), With<Hero>>,
 ) {
     let Ok((mut growth, mut arsenal, mut vitals)) = hero.single_mut() else {
         return;
     };
-    for fallen in slain.read() {
-        let foe = fallen.foe;
+    let kills = slain.read().map(|Slain { foe, .. }| {
         let rank = match foe.rank {
             Rank::Common | Rank::Boss => 1.0,
             Rank::Champion => 2.5,
             Rank::Elite => 5.0,
         };
+        foe.kind.xp * worth(foe.level) * rank
+    });
+    for xp in kills.chain(taught.read().map(|Taught(xp)| *xp)) {
         let before = growth.level;
-        let steps = growth.learn(foe.kind.xp * worth(foe.level) * rank);
+        let steps = growth.learn(xp);
         if steps == 0 || vitals.dead {
             continue;
         }

@@ -16,8 +16,10 @@ const TURNS: [usize; 2] = [2, 2];
 const RING: f32 = 3.5;
 /// Seconds without a sight of the hero until a foe gives up.
 const PATIENCE: f32 = 7.0;
-/// Farther from home than this nobody follows.
+/// Farther from home than this nobody follows, and whoever has turned back does not turn
+/// again before this.
 const LEASH: f32 = 34.0;
+const CALM: f32 = 24.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum State {
@@ -98,11 +100,12 @@ pub fn notice(
     let there = hero.translation.xz();
     let hurt: HashSet<Entity> = hurts.read().map(|hurt| hurt.to).collect();
     let mut woken: Vec<(u32, Vec2)> = Vec::new();
+    let astray = |mind: &Mind, at: Vec2| at.distance(mind.home) > CALM;
     for (entity, foe, vitals, place, mind) in &foes {
-        if vitals.dead || mind.fights() {
+        let at = place.translation.xz();
+        if vitals.dead || mind.fights() || astray(mind, at) {
             continue;
         }
-        let at = place.translation.xz();
         let sees =
             !hero_vitals.dead && at.distance(there) < foe.kind.sight && ground.sees(at, there);
         if sees || hurt.contains(&entity) {
@@ -121,6 +124,7 @@ pub fn notice(
             .min_by(f32::total_cmp);
         if let Some(near) = near
             && !vitals.dead
+            && !astray(&mind, at)
         {
             mind.startle(0.15 + near * 0.05 + dice.between(0.0, 0.25));
         }
@@ -371,9 +375,7 @@ pub fn decide(
                 } else {
                     RING
                 };
-                if !sees || distance > ring + 4.0 {
-                    hunt(kind.run)
-                } else if mind.turn && gap > reach * 0.9 {
+                if !sees || distance > ring + 4.0 || (mind.turn && gap > reach * 0.9) {
                     hunt(kind.run)
                 } else if mind.turn {
                     (around, kind.walk * 0.6)

@@ -1,10 +1,14 @@
 //! Enemies on a flat field: do they behave like a pack?
 
-use super::{Mind, Role, foe_kind};
+use super::mind::State;
+use super::{Foe, Mind, Role, kinds};
+use crate::GameState;
 use crate::actor::{Act, Body};
 use crate::arena::Arena;
+use crate::chapter::ChapterId;
 use crate::combat::Vitals;
 use crate::hero::{Arsenal, ClassId};
+use crate::quest::{Speech, Voice};
 use crate::world::{Ground, TALL};
 use bevy::prelude::*;
 
@@ -169,19 +173,72 @@ fn a_body_falls_to_ashes() {
 
 #[test]
 fn every_foe_of_the_data_finds_something_to_do() {
-    for id in [
-        "skeleton",
-        "acolyte",
-        "bonestalker",
-        "marksman",
-        "brute",
-        "vhal",
-        "malrec",
-    ] {
-        let mut arena = patient(Ground::flat(1));
-        arena.foe(id, Vec2::new(0.0, 7.0), 1);
-        arena.run(14.0);
-        assert!(foe_kind(id).1.role != Role::Thief);
-        assert!(arena.struck(arena.hero) >= 2, "{id} never hits");
+    let mut idle: Vec<&String> = kinds()
+        .iter()
+        .filter(|(_, kind)| kind.role != Role::Thief)
+        .filter(|(id, _)| {
+            let mut arena = patient(Ground::flat(1));
+            arena.foe(id, Vec2::new(0.0, 7.0), 1);
+            arena.run(14.0);
+            arena.struck(arena.hero) < 2
+        })
+        .map(|(id, _)| id)
+        .collect();
+    idle.sort();
+    assert!(idle.is_empty(), "{idle:?} never hit");
+}
+
+#[test]
+fn a_great_one_is_heard_when_it_changes_its_way_of_fighting() {
+    let mut arena = patient(Ground::flat(1));
+    let boss = arena.foe("vhal", Vec2::new(0.0, 6.0), 1);
+    arena.run(2.0);
+    arena.change::<Vitals>(boss, |vitals| vitals.life = vitals.most * 0.5);
+    arena.run(0.5);
+    let voice = arena.app.world().resource::<Speech>().current();
+    assert!(
+        matches!(voice, Some((Voice::Of(who), _)) if who == "vhal"),
+        "{voice:?}"
+    );
+}
+
+#[test]
+fn whoever_was_lured_too_far_goes_home_and_does_not_stand_about() {
+    let mut arena = Arena::new(ClassId::Stalker, 5, Ground::flat(3), 3);
+    let foe = arena.foe("skeleton", Vec2::new(0.0, 6.0), 5);
+    arena.change::<Mind>(foe, |mind| {
+        mind.home = Vec2::new(0.0, 42.0);
+        mind.state = State::Fighting;
+    });
+    arena.run(3.0);
+    let gone = arena.at(foe).y - 6.0;
+    assert!(gone > 5.0, "{gone} m toward home in three seconds");
+}
+
+#[test]
+fn now_and_then_a_thief_keeps_near_a_pack_and_leaves_it_alone() {
+    let mut arena = Arena::on_map(ClassId::Warden, 1, ChapterId::AshenReliquary, 7);
+    let mut met = 0;
+    for _ in 0..60 {
+        let world = arena.app.world_mut();
+        world
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Playing);
+        arena.step();
+        arena.step();
+        let world = arena.app.world_mut();
+        let mut foes = world.query::<&Foe>();
+        let thieves: Vec<u32> = foes
+            .iter(world)
+            .filter(|foe| foe.kind.role == Role::Thief)
+            .map(|foe| foe.pack)
+            .collect();
+        met += thieves.len();
+        // Whoever has cleared the pack has not to run after the thief as well.
+        let shared = foes
+            .iter(world)
+            .filter(|foe| foe.kind.role != Role::Thief && thieves.contains(&foe.pack));
+        assert_eq!(shared.count(), 0);
     }
+    assert!((1..30).contains(&met), "{met} thieves");
 }

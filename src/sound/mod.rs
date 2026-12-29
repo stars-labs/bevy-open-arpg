@@ -31,9 +31,6 @@ struct Sound {
     /// How many may sound at once, and the least seconds between two of them.
     most: usize,
     gap: f32,
-    /// Begins again when it is over.
-    #[serde(default)]
-    turns: bool,
 }
 
 /// Everything there is to hear.

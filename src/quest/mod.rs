@@ -9,7 +9,7 @@ mod things;
 
 pub use folk::{person, speaker};
 pub use rift::{RiftNews, Torn};
-pub use speech::{Speech, Spoken, Voice};
+pub use speech::{Speech, Voice};
 pub use tale::{Orders, Tale, Thing, Want, tale};
 pub use things::{Awakened, Bar, Near, Usable, Used};
 
@@ -36,8 +36,10 @@ pub struct Journey {
     slain: Vec<String>,
     used: Vec<String>,
     /// Zones whose sight has been shown.
-    #[serde(default)]
     seen: Vec<String>,
+    /// Squares of the wilderness whose guards have fallen, and whose chest is empty.
+    quiet: Vec<IVec2>,
+    emptied: Vec<IVec2>,
     /// The anchor at which a fallen hero comes back.
     rest: Option<String>,
 }
@@ -82,8 +84,13 @@ impl Journey {
         self.step > 0 || self.rest.is_some() || !self.used.is_empty()
     }
 
-    fn note_use(&mut self, thing: &str) {
+    pub fn note_use(&mut self, thing: &str) {
         note(&mut self.used, thing);
+    }
+
+    /// Nobody guards that place of the wilderness any more.
+    pub fn is_quiet(&self, square: IVec2) -> bool {
+        self.quiet.contains(&square)
     }
 
     /// A boss that still stands has to be called again and a font put out again, a rift
@@ -249,7 +256,6 @@ impl Plugin for QuestPlugin {
             .init_resource::<Speech>()
             .init_resource::<Near>()
             .add_message::<Advanced>()
-            .add_message::<Spoken>()
             .add_message::<Used>()
             .add_message::<Awakened>()
             .add_message::<RiftNews>()
@@ -308,13 +314,20 @@ fn count_the_fallen(
         }
         let number = fallen.foe.pack;
         let mut own = foes.iter().filter(|(foe, _)| foe.pack == number);
+        if !own.all(|(_, vitals)| vitals.dead) {
+            continue;
+        }
         let map = place(chapter.0);
         if let Some(pack) = map.packs.get((number as usize).wrapping_sub(1))
             && packs.has_come(number)
-            && own.all(|(_, vitals)| vitals.dead)
         {
             debug_assert_eq!(foe::number_of(chapter.0, pack.name()), number);
             note(&mut journey.cleared, pack.name());
+        }
+        if let Some(square) = foe::square_of(number)
+            && !journey.is_quiet(square)
+        {
+            journey.quiet.push(square);
         }
     }
 }

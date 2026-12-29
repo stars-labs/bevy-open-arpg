@@ -20,10 +20,6 @@ pub struct Speech {
     pub time: f32,
 }
 
-/// Somebody begins to speak.
-#[derive(Message, Clone, Debug)]
-pub struct Spoken(pub Voice);
-
 impl Speech {
     pub fn say(&mut self, who: &str, text: &Both) {
         self.lines
@@ -66,14 +62,11 @@ fn needed(text: &str) -> f32 {
     1.6 + wide * 0.155 + (signs - wide) * 0.052
 }
 
-pub fn talk(time: Res<Time>, mut speech: ResMut<Speech>, mut spoken: MessageWriter<Spoken>) {
-    let Some((who, text)) = speech.current() else {
+pub fn talk(time: Res<Time>, mut speech: ResMut<Speech>) {
+    let Some((_, text)) = speech.current() else {
         return;
     };
     let long = needed(text);
-    if speech.time == 0.0 {
-        spoken.write(Spoken(who.clone()));
-    }
     speech.time += time.delta_secs();
     if speech.time > long {
         speech.skip();

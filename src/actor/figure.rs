@@ -116,7 +116,7 @@ fn read_figure(bytes: &[u8]) -> Result<Read, String> {
     let mut layout = Vec::with_capacity(count);
     let mut joints = Vec::with_capacity(count);
     let mut weights = Vec::with_capacity(count);
-    for row in rows.chunks_exact(ROW) {
+    for row in rows.as_chunks::<ROW>().0 {
         let float = |at: usize| f32::from_le_bytes(row[at..at + 4].try_into().unwrap());
         let short = |at: usize| u16::from_le_bytes([row[at], row[at + 1]]) as f32 / 65535.0;
         places.push([float(0), float(4), float(8)]);
@@ -146,10 +146,8 @@ fn read_figure(bytes: &[u8]) -> Result<Read, String> {
     let joint = |bone: Bone| Vec3::from(header.rest[bone as usize].0);
     let back = back_of(parts.iter().copied(), joint(Bone::Chest), joint(Bone::Hips));
     let pads = [Bone::ArmL, Bone::ArmR].map(|arm| pad_of(parts.iter().copied(), arm, joint(arm)));
-    let corners = corners
-        .chunks_exact(2)
-        .map(|c| u16::from_le_bytes([c[0], c[1]]))
-        .collect();
+    let (corners, _) = corners.as_chunks();
+    let corners = corners.iter().map(|c| u16::from_le_bytes(*c)).collect();
     let mesh = Mesh::new(
         PrimitiveTopology::TriangleList,
         RenderAssetUsages::RENDER_WORLD,
@@ -302,8 +300,10 @@ impl Moves {
                 .collect(),
             clips: header.clips,
             frames: body
-                .chunks_exact(2)
-                .map(|c| i16::from_le_bytes([c[0], c[1]]))
+                .as_chunks()
+                .0
+                .iter()
+                .map(|c| i16::from_le_bytes(*c))
                 .collect(),
         })
     }

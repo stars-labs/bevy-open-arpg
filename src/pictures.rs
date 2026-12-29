@@ -38,7 +38,9 @@ pub fn shrink(image: &Image, srgb: bool, top: usize, out: &mut Vec<u8>) {
         })
         .collect();
     let mut level: Vec<[f32; 3]> = pixels
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .map(|p| {
             [
                 decode[p[0] as usize],

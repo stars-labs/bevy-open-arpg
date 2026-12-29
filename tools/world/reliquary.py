@@ -123,10 +123,10 @@ L.road([(38, 10), (42, 20), (56, 30), (72, 34)], 3.4, DIRT)
 L.wet(L.mask(road - 1.8, 1.5) * smooth(-L.noise(5) * 1.5 + 0.05), 0.9)
 L.wet(L.mask(west - 1.5, 2) * smooth(-L.noise(5) * 1.4 + 0.2), 1.0)
 
-# The stairs end short of the upper court; a landing joins them.
-landing = L.rect(0, -15.2, 8.2, 2.6)
-L.level(L.mask(landing, 0.4), UP)
-L.cover(FLAGS, L.mask(landing, 0.5))
+# The stairs, and the landing between their top and the floor of the cloister.
+stairs = L.rect(0, -13.4, 8.2, 5.6)
+L.level(L.mask(L.rect(0, -15.2, 8.2, 2.8), 0.4), UP)
+L.cover(FLAGS, L.mask(stairs, 0.4))
 L.ramp(0, -12.4, 8.2, 3.4, 0.0, UP)
 
 # ---- the camp
@@ -563,7 +563,7 @@ L.zone("nave", 0, -84, 32, 56)
 
 # ---- what lies around
 
-indoors = np.minimum.reduce([L.rect(0, 62, 26, 22), plaza, chapel, cloister, nave, L.rect(mx, mz, 12, 12)])
+indoors = np.minimum.reduce([L.rect(0, 62, 26, 22), plaza, chapel, stairs, cloister, nave, L.rect(mx, mz, 12, 12)])
 ways = np.minimum.reduce([road, west, east, south])
 steep = np.hypot(*np.gradient(L.h, 0.5))
 wild = (indoors > 1.5) & (ways > 2.6) & (steep < 0.9) & (gorge > 1.5)

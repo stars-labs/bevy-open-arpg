@@ -54,7 +54,6 @@ pub struct Built {
 /// What stands around, one entry per cell, with a margin on every side.
 struct Plans {
     side: usize,
-    corner: Vec2,
     cells: Vec<u8>,
 }
 
@@ -93,11 +92,7 @@ impl Plans {
                 }
             }
         }
-        Self {
-            side,
-            corner,
-            cells,
-        }
+        Self { side, cells }
     }
 
     /// How much of the sky the things around hide, for every cell.

@@ -572,7 +572,7 @@ fn height_of(thing: &Thing) -> f32 {
         Thing::Chest { .. } => 1.45,
         Thing::Gate { .. } => 3.4,
         Thing::Altar { .. } => 2.5,
-        Thing::Rift { .. } | Thing::Way { .. } => 2.6,
+        Thing::Rift { .. } | Thing::Font { .. } | Thing::Way { .. } => 2.6,
     }
 }
 

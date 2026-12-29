@@ -53,6 +53,12 @@ pub fn branches(class: ClassId) -> &'static [Branch] {
 }
 
 impl Talent {
+    /// The skill it changes, if it changes one.
+    #[cfg(feature = "harness")]
+    pub fn changes(&self) -> Option<&str> {
+        self.twist.as_ref().map(|(skill, _)| skill.as_str())
+    }
+
     /// What it does, in words.
     pub fn text(&self, class: ClassId) -> String {
         let mut lines: Vec<String> = self.gives.iter().map(|(s, v)| s.line(*v)).collect();
@@ -90,7 +96,7 @@ fn skill_of(class: ClassId, id: &str) -> &'static Skill {
 impl Twist {
     fn text(self, skill: &Skill) -> String {
         let name = skill.name.get();
-        let text = match self {
+        match self {
             Self::Wider(share) => L("{}的范围扩大 {}%。", "{} reaches {}% wider.")
                 .get()
                 .replacen("{}", name, 1)
@@ -120,8 +126,7 @@ impl Twist {
                 .get()
                 .replacen("{}", name, 1)
                 .replacen("{}", &percent(share), 1),
-        };
-        text
+        }
     }
 
     /// Works the change into the attack of the skill.

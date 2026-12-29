@@ -6,6 +6,7 @@
 //! | `bench SECS` | let it run and print how long the frames take |
 //! | `shot NAME` | save one frame |
 //! | `rec NAME SECS [EVERY]` | save every EVERY-th step of a stretch (default 2 = 30 fps) |
+//! | `watch PERSON NAME SECS [EVERY]` | a simulated player (`new`, `practised`, `good`) plays on; saves every EVERY-th step (default 300) |
 //! | `key CODE`, `down CODE`, `up CODE` | tap, press, release a key (`KeyQ`, `Escape`, `F3`) |
 //! | `mouse X Y`, `mouse off` | put the cursor on a screen position |
 //! | `aim X Z` | keep the cursor over a point of the ground |
@@ -31,6 +32,7 @@
 //! | `life SHARE` | how much life the hero has left |
 //! | `strip FIGURE CLIP COUNT [TURN [RIGHT [LEFT]]]` | one figure many times: a clip from its beginning to its end, with weapons in the hands (`-`: none) |
 
+use super::player::Person;
 use crate::actor::{Act, Body, Looks, Marks, Posture};
 use crate::chapter::{ActiveChapter, ChapterId};
 use crate::combat::Vitals;
@@ -53,6 +55,12 @@ pub enum Command {
     Bench(f32),
     Shot(String),
     Record {
+        name: String,
+        seconds: f32,
+        every: u32,
+    },
+    Watch {
+        person: Person,
         name: String,
         seconds: f32,
         every: u32,
@@ -299,6 +307,12 @@ fn parse_command(command: &str) -> Option<Command> {
             name: rest.first()?.to_string(),
             seconds: number(1)?,
             every: number(2).map_or(2, |every| (every as u32).max(1)),
+        },
+        "watch" => Command::Watch {
+            person: Person::parse(rest.first()?)?,
+            name: rest.get(1)?.to_string(),
+            seconds: number(2)?,
+            every: number(3).map_or(300, |every| (every as u32).max(1)),
         },
         "key" => Command::Tap(key()?),
         "down" => Command::KeyDown(key()?),

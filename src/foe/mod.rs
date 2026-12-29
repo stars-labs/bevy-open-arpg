@@ -17,7 +17,7 @@ use crate::combat::{BlowSet, Hurt, Power, Side, Swing, Vitals};
 use crate::dice::Dice;
 use crate::hero::{Growth, Hero};
 use crate::lang::L;
-use crate::quest::{Journey, Orders, tale};
+use crate::quest::{Journey, Orders, Speech, tale};
 use crate::running;
 use crate::world::{Ground, NEAR, Reached, WorldBuilt, place};
 use bevy::prelude::*;
@@ -290,15 +290,17 @@ fn haunt(
     mut dice: ResMut<Dice>,
     ground: Res<Ground>,
     chapter: Res<ActiveChapter>,
+    journey: Res<Journey>,
     hero: Query<&Growth, With<Hero>>,
-    mut met: Local<u32>,
 ) {
     let Ok(growth) = hero.single() else { return };
     for Reached(site) in reached.read() {
         let Some((members, spread)) = site.pack(chapter.0) else {
             continue;
         };
-        *met += 1;
+        if journey.is_quiet(site.square) {
+            continue;
+        }
         let luck = dice.roll();
         let group = Group {
             members,
@@ -309,14 +311,31 @@ fn haunt(
                 champions: (luck < 0.45) as usize,
                 elite: luck > 0.85,
             },
-            number: WILD + *met,
+            number: number_in(site.square),
         };
         group.stand(&mut commands, &mut dice, &ground, growth.level);
     }
 }
 
-/// Packs of the wilderness are numbered from here.
+/// Packs of the wilderness are numbered from here, by the square of their place.
 const WILD: u32 = 1000;
+/// Squares of the wilderness that are told apart in each direction.
+const ACROSS: i32 = 1024;
+/// Those who belong to nobody.
+const ALONE: u32 = u32::MAX;
+/// How often a thief with full pockets keeps near a pack.
+const THIEF: f32 = 0.09;
+
+fn number_in(square: IVec2) -> u32 {
+    let own = (square + ACROSS / 2).rem_euclid(IVec2::splat(ACROSS));
+    WILD + (own.y * ACROSS + own.x) as u32
+}
+
+/// The square of the wilderness in which a pack is at home.
+pub fn square_of(pack: u32) -> Option<IVec2> {
+    let own = pack.checked_sub(WILD).filter(|_| pack != ALONE)? as i32;
+    Some(IVec2::new(own % ACROSS, own / ACROSS) - ACROSS / 2)
+}
 
 /// Some who stand together.
 struct Group<'a> {
@@ -349,6 +368,17 @@ impl Group<'_> {
             };
             spawn(commands, dice, ground, id, place);
         }
+        if dice.chance(THIEF) {
+            let way = Vec2::from_angle(dice.between(0.0, std::f32::consts::TAU));
+            let place = Place {
+                at: ground.free_near(self.middle + way * (self.spread + 1.5), 0.5),
+                level: level.clamp(least, most),
+                pack: ALONE,
+                facing: dice.between(0.0, std::f32::consts::TAU),
+                rank: Rank::Common,
+            };
+            spawn(commands, dice, ground, "imp", place);
+        }
     }
 }
 
@@ -370,18 +400,21 @@ fn fall(
     }
 }
 
-/// Those a big one calls come from the edge of the fight.
+/// A big one is heard over everybody else, and those it calls come from the edge of the fight.
 fn answer(
     mut commands: Commands,
     mut called: MessageReader<Called>,
     mut dice: ResMut<Dice>,
+    mut speech: ResMut<Speech>,
     ground: Res<Ground>,
-    callers: Query<&Transform>,
+    callers: Query<(&Foe, &Transform)>,
 ) {
     for call in called.read() {
-        let Ok(place) = callers.get(call.by) else {
+        let Ok((caller, place)) = callers.get(call.by) else {
             continue;
         };
+        speech.hush();
+        speech.say(caller.id, &call.turn.shout);
         let middle = place.translation.xz();
         let begin = dice.between(0.0, std::f32::consts::TAU);
         for (i, id) in call.turn.call.iter().enumerate() {
