@@ -261,7 +261,7 @@ fn over() -> vec3<f32> {
 // Figures and what they carry stand in a light of their own, and the night outlines them on
 // the side of the moon: that lifts them off the ground wherever they are.
 fn staged(mood: Mood, s: Surface, v: vec3<f32>, rim: f32) -> vec3<f32> {
-    let stage = mood.moonlight.rgb * 0.62 + vec3(0.36, 0.32, 0.27);
+    let stage = mood.moonlight.rgb * 0.78 + vec3(0.46, 0.41, 0.35);
     let soft = normalize(s.form * 1.6 + s.normal);
     let turned = 1.0 - max(dot(soft, v), 0.0);
     let edge = 1.6 * pow(turned, 2.4) * smoothstep(-0.35, 0.75, dot(soft, mood.moon.xyz)) * s.open;
@@ -291,13 +291,20 @@ fn lit(mood: Mood, s: Surface, frag: vec4<f32>, world: vec4<f32>, flags: u32) ->
 
     let moon = mood.moon.xyz;
     let facing = dot(s.normal, moon);
+    // Where a flat facet already turns away from the moon and the round form it stands for
+    // does not, the facet would shade itself in hard patches: there the shadow is asked for
+    // from a little above it.
+    let facet = normalize(cross(dpdy(p), dpdx(p)));
+    let turned = saturate((dot(s.form, moon) - dot(facet, moon) * sign(dot(facet, s.form))) * 5.0);
+    let above = vec4(p + s.form * 0.06 * turned, 1.0);
     if facing > 0.0 {
         var through = cloud_gap(mood, p);
         if shaded && through > 0.0 {
-            through *= shadows::fetch_directional_shadow(0u, world, s.form, depth, frag.xy);
+            // The mist around a shadow is lit and shines into it.
+            through *= mix(0.15, 1.0, shadows::fetch_directional_shadow(0u, above, s.form, depth, frag.xy));
 #ifdef CONTACT_SHADOWS
 #ifdef DEPTH_PREPASS
-            through *= pbr_functions::calculate_contact_shadow(p, frag.xy, moon, 12u);
+            through *= pbr_functions::calculate_contact_shadow(above.xyz, frag.xy, moon, 12u);
 #endif
 #endif
         }
@@ -308,7 +315,11 @@ fn lit(mood: Mood, s: Surface, frag: vec4<f32>, world: vec4<f32>, flags: u32) ->
     // Fires, lamps and spells. Their light also hangs in the air in front of the surface.
     let ranges = clusters::unpack_clusterable_object_index_ranges(
         clusters::view_fragment_cluster_index(frag.xy, depth, false));
-    let mirror = reflect(-v, s.normal);
+    // Water on worn stone is never flat: a flame in it falls apart into flecks.
+    let w = p.xz;
+    let ripple = vec2(noise(w * 5.0), noise(w * 5.0 + 37.0)) + vec2(noise(w * 17.0 + 11.0), noise(w * 17.0 + 53.0)) - 1.0;
+    let lying = smoothstep(0.75, 0.95, s.form.y) * 0.24;
+    let mirror = reflect(-v, normalize(s.normal + vec3(ripple.x, 0.0, ripple.y) * lying));
     var hanging = vec3(0.0);
     for (var i = ranges.first_point_light_index_offset; i < ranges.first_spot_light_index_offset; i += 1u) {
         let id = clusters::get_clusterable_object_id(i);
@@ -354,7 +365,7 @@ fn lit(mood: Mood, s: Surface, frag: vec4<f32>, world: vec4<f32>, flags: u32) ->
             let flame = to - vec3(0.0, 0.42, 0.0);
             let aside = dot(flame, mirror) * mirror - flame;
             let bright = normalize(flame + aside * saturate(size / max(length(aside), 1e-4)));
-            let blur = max(rough, 0.30);
+            let blur = max(rough, 0.20);
             let sharp = blur * blur / saturate(blur * blur + size / (3.0 * sqrt(d2)));
             gloss = thrown_back(s, f0, v, bright, blur) * sharp * sharp * 0.4;
         }

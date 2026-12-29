@@ -123,7 +123,7 @@
         figure: "vhal", right: "censer_mace", left: "tower_shield",
         role: Boss, made: Armour, voice: "boss_wake",
         life: 620, strength: 18, walk: 1.8, run: 3.4, armour: 0.15,
-        radius: 0.55, weight: 260, poise: 130, sight: 13,
+        radius: 0.62, weight: 260, poise: 130, sight: 13,
         xp: 160, gold: (40, 70), rest: "kneel",
         attacks: [
             (
