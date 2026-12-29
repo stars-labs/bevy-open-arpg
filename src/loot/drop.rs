@@ -1,16 +1,17 @@
 //! What the fallen leave behind: it flies out of the body, lies on the ground, and comes
 //! to the hero.
 
-use super::gear::Gear;
+use super::gear::{Gear, ROOM};
 use super::item::{Item, Rarity};
 use crate::GameState;
 use crate::combat::Vitals;
 use crate::dice::Dice;
 use crate::foe::{Rank, Role, Slain};
 use crate::hero::{Arsenal, Growth, Hero};
-use crate::world::Ground;
+use crate::world::{Ground, STEP, Trail};
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
+use std::f32::consts::TAU;
 
 /// Something worth having.
 #[derive(Clone, Debug, PartialEq)]
@@ -71,7 +72,7 @@ pub fn toss(
     from: Vec3,
     reach: f32,
 ) -> Entity {
-    let way = Vec2::from_angle(dice.between(0.0, std::f32::consts::TAU));
+    let way = Vec2::from_angle(dice.between(0.0, TAU));
     let spot = from.xz() + way * reach * dice.between(0.55, 1.0);
     let spot = if ground.sees(from.xz(), spot) {
         ground.free_near(spot, 0.3)
@@ -90,7 +91,7 @@ pub fn toss(
                 refused: false,
             },
             Transform::from_translation(from)
-                .with_rotation(Quat::from_rotation_y(dice.between(0.0, 6.28))),
+                .with_rotation(Quat::from_rotation_y(dice.between(0.0, TAU))),
             Visibility::default(),
             DespawnOnExit(GameState::Playing),
         ))
@@ -105,7 +106,7 @@ pub fn drop_beside(
     find: Find,
     at: Vec3,
 ) {
-    let way = Vec2::from_angle(dice.between(0.0, std::f32::consts::TAU));
+    let way = Vec2::from_angle(dice.between(0.0, TAU));
     let spot = ground.free_near(at.xz() + way * 1.6, 0.3);
     commands.spawn((
         Drop {
@@ -245,10 +246,21 @@ pub fn spill(
     }
 }
 
+/// Whether the hero can walk up to a spot closely enough to take what lies there.
+fn can_be_taken(trail: &Trail, spot: Vec2) -> bool {
+    (-2..=2).any(|x| {
+        (-2..=2).any(|y| {
+            let side = Vec2::new(x as f32, y as f32) * STEP;
+            side.length() < 0.9 && trail.distance(spot + side).is_some()
+        })
+    })
+}
+
 /// Lets things fly, lie, and come to the hero.
 pub fn gather(
     mut commands: Commands,
     time: Res<Time>,
+    trail: Res<Trail>,
     mut looted: MessageWriter<Looted>,
     mut drops: Query<(Entity, &mut Drop, &mut Transform), Without<Hero>>,
     mut hero: Query<(&Transform, &mut Gear, &mut Vitals, &Growth), With<Hero>>,
@@ -279,6 +291,19 @@ pub fn gather(
             continue;
         }
         let gap = place.translation.xz().distance(stand.xz());
+        let comes = match &drop.find {
+            Find::Gold(_) => true,
+            Find::Life => vitals.life < vitals.most,
+            // Enemies fall where no hero can follow: what they leave comes by itself.
+            Find::Item(_) => gear.bag.len() < ROOM && !can_be_taken(&trail, drop.to.xz()),
+        };
+        if (gap < MAGNET && comes) || drop.pull > 0.0 {
+            // Slowly at first, then in a rush.
+            drop.pull += dt * 34.0;
+            let way = stand + Vec3::Y * 0.9 - place.translation;
+            let step = (drop.pull * dt).min(way.length());
+            place.translation += way.normalize_or_zero() * step;
+        }
         let taken = match &drop.find {
             Find::Item(item) => {
                 if gap > TAKE * 2.0 {
@@ -294,20 +319,7 @@ pub fn gather(
                     false
                 }
             }
-            find => {
-                let wanted = *find != Find::Life || vitals.life < vitals.most;
-                if (gap < MAGNET && wanted) || drop.pull > 0.0 {
-                    // Slowly at first, then in a rush.
-                    drop.pull += dt * 34.0;
-                    let chest = stand + Vec3::Y * 0.9;
-                    let way = chest - place.translation;
-                    let step = (drop.pull * dt).min(way.length());
-                    place.translation += way.normalize_or_zero() * step;
-                    place.translation.distance(chest) < 0.35
-                } else {
-                    false
-                }
-            }
+            _ => place.translation.distance(stand + Vec3::Y * 0.9) < 0.35,
         };
         if !taken {
             continue;
@@ -331,8 +343,10 @@ pub fn gather(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::arena::Arena;
     use crate::foe::{Foe, foe_kind};
     use crate::hero::ClassId;
+    use crate::world::TALL;
 
     fn slain(id: &str, level: u32, rank: Rank) -> Slain {
         let (id, kind) = foe_kind(id);
@@ -356,6 +370,33 @@ mod tests {
             _ => None,
         };
         finds.iter().filter_map(item).collect()
+    }
+
+    #[test]
+    fn what_lies_where_nobody_can_go_comes_to_the_hero() {
+        for closed in [false, true] {
+            let mut ground = Ground::flat(2);
+            if closed {
+                ground.block(Vec2::new(0.9, -1.4), Vec2::new(4.1, 1.4), TALL);
+            }
+            let mut arena = Arena::new(ClassId::Warden, 1, ground, 1);
+            arena.get_up();
+            let spot = Vec3::new(2.5, 0.0, 0.0);
+            let item = Item::make(&mut Dice::new(1), ClassId::Warden, 1, Rarity::Rare);
+            let thing = Drop {
+                find: Find::Item(item),
+                age: 0.0,
+                from: spot,
+                to: spot,
+                pull: 0.0,
+                refused: false,
+            };
+            let world = arena.app.world_mut();
+            let thing = world.spawn((thing, Transform::from_translation(spot))).id();
+            arena.run(2.5);
+            let taken = arena.app.world().get::<Drop>(thing).is_none();
+            assert_eq!(taken, closed, "walled in: {closed}");
+        }
     }
 
     #[test]
