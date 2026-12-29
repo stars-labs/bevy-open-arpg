@@ -29,6 +29,7 @@ pub use sites::{Site, plans};
 pub use view::{LENS, ViewRig, follow_hero, from_screen};
 
 use crate::GameState;
+use crate::actor::Body;
 use crate::chapter::{ActiveChapter, ChapterId};
 use crate::hero::Hero;
 use crate::quest::Journey;
@@ -500,10 +501,16 @@ fn refresh_trail(
     mut wait: Local<f32>,
     ground: Res<Ground>,
     mut trail: ResMut<Trail>,
-    hero: Query<&Transform, With<Hero>>,
+    hero: Query<(&Transform, &Body), With<Hero>>,
 ) {
     *wait -= time.delta_secs();
-    let Ok(hero) = hero.single() else { return };
+    let Ok((hero, body)) = hero.single() else {
+        return;
+    };
+    // It starts from the ground, not from the air above the stones.
+    if body.lift > 0.0 {
+        return;
+    }
     let at = hero.translation.xz();
     // Whoever is suddenly somewhere else does not wait for it.
     if *wait <= 0.0 || trail.target().distance(at) > 5.0 {

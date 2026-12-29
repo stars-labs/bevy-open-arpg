@@ -414,17 +414,24 @@ pub fn carry(
         if let Some(there) = active.arrive.take() {
             body.jump = Some(there);
         }
+        let at = place.translation.xz();
+        // Comes down where there is room, even if the leap is broken off over the stones.
+        let come_down = |body: &mut Body, from: Vec2| {
+            if body.lift > 0.0 {
+                body.jump = Some(landing(&ground, &trail, from, at, body.radius));
+                body.lift = 0.0;
+            }
+        };
         let own = act.serial() == active.serial;
         let Some(deed) = act.deed().filter(|_| own) else {
+            come_down(&mut body, active.from);
             swing.0 = None;
-            body.lift = 0.0;
             continue;
         };
         body.wish = Vec2::ZERO;
         if act.holding() {
             continue;
         }
-        let at = place.translation.xz();
         if deed.time < deed.windup * 0.55
             && let Some(prey) = active.prey
             && let Ok(prey) = places.get(prey)
@@ -451,7 +458,7 @@ pub fn carry(
                 body.lift = 4.0 * t * (1.0 - t) * (0.5 + active.carry * 0.22);
             }
         } else {
-            body.lift = 0.0;
+            come_down(&mut body, active.from);
         }
     }
 }

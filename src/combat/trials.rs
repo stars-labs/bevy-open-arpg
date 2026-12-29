@@ -226,6 +226,37 @@ fn nobody_leaps_or_blinks_to_where_no_feet_lead_out() {
 }
 
 #[test]
+fn a_leap_that_is_broken_off_does_not_end_between_the_stones() {
+    let mut ground = Ground::flat(1);
+    ground.block(Vec2::new(-2.0, 3.0), Vec2::new(2.0, 7.0), LOW);
+    ground.block(Vec2::new(-1.0, 4.0), Vec2::new(1.0, 6.0), 0);
+    let (mut arena, _) = field(ground, &[]);
+    let hero = arena.hero;
+    strike(
+        &mut arena,
+        r#"(clip: "leap_slam", windup: 0.6, recovery: 0.2, what: Leap(range: 12, radius: 2))"#,
+        Vec2::new(0.0, 10.0),
+    );
+    arena.run(0.4);
+    let over = arena.at(hero);
+    assert!((4.4..5.6).contains(&over.y), "not above it but at {over}");
+    arena.app.world_mut().write_message(Blow {
+        by: None,
+        to: hero,
+        damage: 1.0,
+        kind: default(),
+        crit: false,
+        push: Vec2::ZERO,
+        shake: 1e3,
+        gift: default(),
+        source: default(),
+    });
+    arena.run(0.5);
+    let end = arena.at(hero);
+    assert!((1.5..3.0).contains(&end.y), "ended at {end}");
+}
+
+#[test]
 fn a_mighty_blow_throws_the_unbalanced_on_their_backs() {
     for (push, falls) in [(1, false), (9, true)] {
         let (mut arena, targets) = field(Ground::flat(1), &[(0.0, 2.0)]);
