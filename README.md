@@ -440,10 +440,11 @@ The roster generator reproducibly rebuilds the differentiated enemy silhouettes 
 
 The runtime imagegen assets are committed under `assets/images/generated/`: `world/` contains the Ashen and Hollow ground/road albedos, while `ui/` contains `main-menu-reliquary-v2.png` and the six panel, slot, resource-orb, skill, gear, and talent atlases. Terrain and roads repeat-sample their chapter-specific textures. The six atlases use transparent RGBA at half source resolution, and the main-menu background uses an aspect-preserving cover crop. In windowed builds, these UI, terrain, detail, font, model, and VFX handles participate in the `Loading` gate before the menu opens. Headless gameplay smoke registers the same handles but skips asynchronous visual readiness so a fixed frame budget tests gameplay rather than worker timing.
 
-Regenerate local audio cues after changing sound scripts:
+Make the sounds and the music again after changing their scripts (needs curl and an ffmpeg with libvorbis):
 
 ```bash
-python3 tools/audio/generate_sfx.py
+uv run tools/audio/build.py
+uv run tools/audio/check.py
 ```
 
 The concept image was generated with the prompt in `docs/prompts/bevy-open-arpg-concept.md` and saved at `assets/images/generated/bevy-open-arpg-concept.png`.

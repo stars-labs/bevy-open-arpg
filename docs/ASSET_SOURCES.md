@@ -6,14 +6,14 @@ Generated files are never edited by hand: change the program and run it again.
 | Folder | Written by | Starts from |
 | --- | --- | --- |
 | `textures/` | `tools/textures/surfaces.py` | Poly Haven scans, CC0 (list below) |
-| `models/` | `tools/blender/kit/build.py` | own forms; rocks, roots and trunks from Poly Haven scans, CC0 (`tools/blender/kit/scans.py`) |
-| `figures/` | `tools/cast/` (`rig.py`, `finish.py`, `pack.py`; moves: `clips.py`, `moves.py`) | own pictures made with FLUX.2 klein (Apache-2.0), turned into models with TRELLIS.2 (MIT) and fitted to a skeleton here; skeleton and moves from Mesh2Motion, CC0 |
+| `models/` | `tools/blender/kit/build.py` | own forms; rocks, roots and trunks from Poly Haven scans, CC0 (`tools/blender/kit/scans.py`); statues made like the figures (`tools/blender/kit/statues.py`) |
+| `figures/` | `tools/cast/` (`rig.py`, `finish.py`, `pack.py`; cloaks: `cloaks.py`; moves: `collect.py`, `moves.py`, `clips.py`) | own pictures made with FLUX.2 klein (Apache-2.0; every prompt in `tools/cast/pictures.tsv`), turned into models with TRELLIS.2 (MIT) and fitted to a skeleton here; skeleton and single clips of motion from Mesh2Motion, CC0 |
 | `maps/` | `tools/world/reliquary.py` | own design |
 | `shaders/` | by hand | own |
 | `data/` | by hand | own |
 | `fonts/` | – | Cinzel, Crimson Pro and Noto Sans SC, SIL Open Font License (texts beside the files) |
 | `images/` | – | own pictures made with generative models for this game |
-| `audio/` | `tools/audio/generate_sfx.py` | own synthesis |
+| `audio/` | `tools/audio/build.py` (writes `data/sounds.ron` too) | recordings, cut and layered here, and own synthesis; own music, played with recorded single notes. CC0: VSCO 2 CE and VCSL by Versilian Studios, instruments by Karoryfer and D. Smolken, single clips from FSD50K and Wikimedia Commons; public domain: National Park Service; the choir: VocalSet by Wilkins, Seetharaman, Wahl and Pardo, CC BY 4.0, changed. Every file with its author, licence and address: `tools/audio/sources.tsv` |
 
 ## Poly Haven surfaces (CC0, polyhaven.com)
 

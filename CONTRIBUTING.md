@@ -32,7 +32,7 @@ When you add gameplay or rendering behavior, verify at least:
 - For gameplay balance changes, include rationale and references to tuning files in `assets/data/*.ron`.
 - For generated assets (models/audio), regenerate only via the project scripts:
   - `python3 tools/blender/generate_assets.py` (requires Blender)
-  - `python3 tools/audio/generate_sfx.py`
+  - `uv run tools/audio/build.py`, then `uv run tools/audio/check.py`
 
 ## Reporting issues
 

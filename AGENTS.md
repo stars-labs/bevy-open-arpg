@@ -58,7 +58,7 @@ cargo run -- --headless-smoke --no-audio --smoke-frames=30         # same via CL
 
 # Asset regeneration (only after changing generator scripts)
 blender --background --python tools/blender/generate_assets.py    # .glb models/VFX → assets/models/
-python3 tools/audio/generate_sfx.py                                # audio cues → assets/audio/
+uv run tools/audio/build.py                                         # sounds and music → assets/audio/, assets/data/sounds.ron
 
 # Web (WebGPU) build — deployed to GitHub Pages by .github/workflows/deploy-wasm-pages.yml
 bash scripts/build_web.sh                                          # full bundle → web/
@@ -89,4 +89,4 @@ The remaining modules (enemy, combat, loot, chapter, dungeon, challenge, milesto
 
 - Bevy's cargo feature list in `Cargo.toml` is deliberately audited and explicit (no `default` features). Don't add or remove Bevy features casually — the startup diagnostic and F6 clipboard summary audit the feature set, and the README documents the rationale for every inclusion/exclusion. Dev-only features belong under the `dev_tools` cargo feature.
 - The crate must keep compiling for `wasm32-unknown-unknown` (webgpu feature). Bevy features that only build natively go in the `native` cargo feature (in `default`), not the base list. Filesystem, threads, and rodio usage must be `#[cfg]`-gated; wasm embeds the RON tuning data and skips save/profile persistence.
-- Assets are generated, not hand-authored: models come from `tools/blender/generate_assets.py`, audio from `tools/audio/generate_sfx.py`. Keep output filenames stable; export models to `assets/models/` with ground-center origin, 1 Blender unit = 1 world unit. Original dark-fantasy designs only — do not recreate proprietary Diablo assets.
+- Assets are generated, not hand-authored: models come from `tools/blender/generate_assets.py`, audio from `tools/audio/build.py`. Keep output filenames stable; export models to `assets/models/` with ground-center origin, 1 Blender unit = 1 world unit. Original dark-fantasy designs only — do not recreate proprietary Diablo assets.
