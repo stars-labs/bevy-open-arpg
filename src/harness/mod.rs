@@ -219,9 +219,10 @@ impl Stage {
     }
 
     /// Lets a simulated player play on, films one of `every` steps and tells how the story
-    /// goes. Between two pictures nothing is drawn, so that long plays take little time.
+    /// goes. Between two pictures nothing is drawn, so that long plays take little time; the
+    /// lamps need some frames until they shine again.
     fn watch(&mut self, person: Person, name: &str, seconds: f32, every: u32) {
-        const WARM: u32 = 3;
+        const WARM: u32 = 14;
         let folder = self.out.join(name);
         std::fs::create_dir_all(&folder).expect("frame directory");
         let mut player: Option<Player> = None;
@@ -263,8 +264,11 @@ impl Stage {
                 break;
             }
         }
+        let mut last = None;
         for snag in player.iter().flat_map(|player| &player.snags) {
-            println!("stuck at {:.0} s, {}: {}", snag.time, snag.at, snag.what);
+            if last.replace(snag.at.as_ivec2()) != Some(snag.at.as_ivec2()) {
+                println!("stuck at {:.0} s, {}: {}", snag.time, snag.at, snag.what);
+            }
         }
         self.draw(true);
         self.app.world_mut().remove_resource::<Driven>();
