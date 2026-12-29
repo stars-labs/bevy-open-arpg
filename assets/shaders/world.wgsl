@@ -230,7 +230,8 @@ fn lit(mood: Mood, s: Surface, frag: vec4<f32>, world: vec4<f32>, flags: u32) ->
 #endif
 #endif
         }
-        c += mood.moonlight.rgb * facing * through * (dull + PI * thrown_back(s, f0, v, moon, rough));
+        let shine = PI * facing * through * thrown_back(s, f0, v, moon, rough) * mood.moonlight.rgb;
+        c += mood.moonlight.rgb * facing * through * dull + shine / (1.0 + shine.b * 2.2);
     }
 
     // Fires, lamps and spells. Their light also hangs in the air in front of the surface.

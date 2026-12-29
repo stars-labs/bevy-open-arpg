@@ -14,6 +14,7 @@
 //! | `hero CLASS LEVEL` | who sets out with the next `play` |
 //! | `story STEP` | the next `play` begins as if all steps before had been done |
 //! | `tp X Z` | put the hero somewhere |
+//! | `site chapel` | put the hero into the nearest place of the wilderness built after that plan |
 //! | `foe KIND X Z [LEVEL] [champion\|elite]` | an enemy, X to the right and Z towards the camera of the hero |
 //! | `god` | the hero cannot fall and never lacks anything |
 //! | `eye DISTANCE PITCH` | bring the camera closer; no words: back to normal |
@@ -28,7 +29,7 @@ use crate::foe::{self, Rank};
 use crate::hero::{Arsenal, ClassId, Hero};
 use crate::quest::{Journey, tale};
 use crate::record::Record;
-use crate::world::{Ground, ViewRig, from_screen};
+use crate::world::{Ground, ViewRig, find_site, from_screen};
 use bevy::{ecs::system::RunSystemOnce, input::touch::TouchPhase, prelude::*};
 
 pub enum Command {
@@ -61,6 +62,8 @@ pub enum WorldChange {
     Hero(ClassId, u32),
     Story(usize),
     Teleport(Vec2),
+    /// To the nearest place of the wilderness with this plan.
+    Site(String),
     Foe(String, Vec2, u32, Rank),
     God,
     Eye(f32, f32),
@@ -125,6 +128,11 @@ impl WorldChange {
                     place.translation = to;
                 }
                 world.resource_mut::<ViewRig>().jump();
+            }
+            Self::Site(plan) => {
+                let site = find_site(world, &plan, Vec2::ZERO).expect("a place of that plan");
+                let front = from_screen(Vec3::Z).xz() * site.radius() * 0.35;
+                Self::Teleport(site.at + front).apply(world);
             }
             Self::Eye(distance, pitch) => {
                 let mut rig = world.resource_mut::<ViewRig>();
@@ -245,6 +253,7 @@ fn parse_command(command: &str) -> Option<Command> {
             turn: number(3).unwrap_or(0.0),
         }),
         "tp" => Command::World(WorldChange::Teleport(point()?)),
+        "site" => Command::World(WorldChange::Site(rest.first()?.to_string())),
         "hero" => Command::World(WorldChange::Hero(
             ron::from_str(rest.first()?).ok()?,
             number(1)? as u32,

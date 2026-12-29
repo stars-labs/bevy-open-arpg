@@ -230,6 +230,17 @@ fn reach_sites(
     }
 }
 
+/// The nearest place of the wilderness that was built after this plan.
+#[cfg(feature = "harness")]
+pub fn find_site(world: &World, plan: &str, from: Vec2) -> Option<Site> {
+    let land = &world.get_resource::<Realm>()?.land;
+    let mut sites = land.sites_near(from, 600.0);
+    sites.retain(|site| site.plan.name == plan);
+    sites
+        .into_iter()
+        .min_by(|a, b| a.at.distance(from).total_cmp(&b.at.distance(from)))
+}
+
 /// A square of the world; everything drawn there hangs on it.
 #[derive(Component)]
 pub struct Chunk;

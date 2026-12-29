@@ -22,8 +22,9 @@
         },
         wilds: (2, 11),
         things: [
-            (at: "spawn", side: (2.6, -3.4), what: Folk("edda")),
+            (at: "spawn", side: (-1.0, 4.2), what: Folk("edda")),
             (at: "merchant", what: Folk("vey")),
+            (at: "watch", what: Folk("watchman")),
             (at: "well", what: Well),
             (at: "shrine_road", what: Shrine(Haste)),
             (at: "lore_0", what: Page(0)),
