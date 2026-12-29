@@ -1,0 +1,384 @@
+//! Who can be hurt, and what a blow does to them.
+
+use crate::actor::{Act, Body, Deed, Fall, Marks};
+use crate::dice::Dice;
+use bevy::prelude::*;
+use serde::Deserialize;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Side {
+    /// The hero and whoever fights beside them.
+    Hero,
+    Foe,
+}
+
+/// What a blow is made of: decides its colour, its sound and what it leaves behind.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Deserialize)]
+pub enum Kind {
+    #[default]
+    Steel,
+    Bone,
+    Ember,
+    Frost,
+    Soul,
+    Storm,
+}
+
+/// What a blow does beside the damage. Shares are of its damage, for each second.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Gift {
+    /// Seconds of slow legs and arms.
+    pub chill: f32,
+    pub burn: f32,
+    pub bleed: f32,
+    /// Seconds in which every blow hurts more.
+    pub expose: f32,
+}
+
+/// How long burning and bleeding last.
+const DRAIN_SECS: f32 = 3.0;
+/// A chilled body does everything at this share of its pace.
+pub const CHILLED: f32 = 0.6;
+const EXPOSED: f32 = 1.25;
+
+#[derive(Clone, Copy, Debug, Default)]
+struct Drain {
+    per_second: f32,
+    left: f32,
+    due: f32,
+}
+
+impl Drain {
+    fn add(&mut self, per_second: f32) {
+        if per_second > 0.0 {
+            self.per_second = self.per_second.max(per_second);
+            self.left = DRAIN_SECS;
+        }
+    }
+
+    /// Damage that falls due now; twice a second, so that the numbers can be read.
+    fn pass(&mut self, dt: f32) -> f32 {
+        if self.left <= 0.0 {
+            return 0.0;
+        }
+        let dt = dt.min(self.left);
+        self.left -= dt;
+        self.due += self.per_second * dt;
+        if self.left <= 0.0 || self.due >= self.per_second * 0.5 {
+            if self.left <= 0.0 {
+                self.per_second = 0.0;
+            }
+            std::mem::take(&mut self.due)
+        } else {
+            0.0
+        }
+    }
+}
+
+/// Life and what guards it.
+#[derive(Component, Clone, Debug)]
+pub struct Vitals {
+    pub side: Side,
+    pub life: f32,
+    pub most: f32,
+    /// Taken before life is.
+    pub barrier: f32,
+    /// Share of the damage that does not arrive.
+    pub armour: f32,
+    /// How much shaking it takes to throw the body off balance, and what is left of it.
+    pub poise: f32,
+    poise_left: f32,
+    /// Seconds in which nothing touches the body.
+    pub elusive: f32,
+    pub dead: bool,
+    pub chill: f32,
+    pub expose: f32,
+    burn: Drain,
+    bleed: Drain,
+}
+
+impl Vitals {
+    pub fn new(side: Side, life: f32, poise: f32) -> Self {
+        Self {
+            side,
+            life,
+            most: life,
+            barrier: 0.0,
+            armour: 0.0,
+            poise,
+            poise_left: poise,
+            elusive: 0.0,
+            dead: false,
+            chill: 0.0,
+            expose: 0.0,
+            burn: Drain::default(),
+            bleed: Drain::default(),
+        }
+    }
+
+    pub fn share(&self) -> f32 {
+        (self.life / self.most).clamp(0.0, 1.0)
+    }
+
+    pub fn heal(&mut self, life: f32) {
+        if !self.dead {
+            self.life = (self.life + life).min(self.most);
+        }
+    }
+
+    /// How fast the body does things.
+    pub fn pace(&self) -> f32 {
+        if self.chill > 0.0 { CHILLED } else { 1.0 }
+    }
+
+    pub fn burning(&self) -> bool {
+        self.burn.left > 0.0
+    }
+
+    pub fn bleeding(&self) -> bool {
+        self.bleed.left > 0.0
+    }
+
+    /// Washes off everything that harms.
+    pub fn cleanse(&mut self) {
+        self.chill = 0.0;
+        self.expose = 0.0;
+        self.burn = Drain::default();
+        self.bleed = Drain::default();
+    }
+
+    /// Takes damage; says how much of it reached life and whether that was the end.
+    fn suffer(&mut self, damage: f32) -> (f32, bool) {
+        let caught = damage.min(self.barrier);
+        self.barrier -= caught;
+        let hurt = damage - caught;
+        self.life -= hurt;
+        let end = self.life <= 0.0 && !self.dead;
+        if end {
+            self.life = 0.0;
+            self.dead = true;
+        }
+        (hurt, end)
+    }
+}
+
+/// Something hits a body.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Blow {
+    pub by: Option<Entity>,
+    pub to: Entity,
+    pub damage: f32,
+    pub kind: Kind,
+    pub crit: bool,
+    /// Metres per second it is thrown.
+    pub push: Vec2,
+    /// How hard it shakes.
+    pub shake: f32,
+    pub gift: Gift,
+}
+
+/// A blow has landed; for everything that shows, sounds or counts it.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Hurt {
+    pub by: Option<Entity>,
+    pub to: Entity,
+    pub side: Side,
+    /// What was taken from life, and what the barrier caught.
+    pub life: f32,
+    pub barrier: f32,
+    pub kind: Kind,
+    pub crit: bool,
+    pub killed: bool,
+    pub staggered: bool,
+    /// Burning or bleeding, not a blow.
+    pub drain: bool,
+    /// How hard it hit, 0 to 1 and beyond: a scratch, a cut, a hammer.
+    pub weight: f32,
+    pub at: Vec3,
+    pub way: Vec2,
+}
+
+/// How long the two bodies stand still when a blow lands.
+fn stop_of(weight: f32, crit: bool) -> f32 {
+    (0.030 + 0.045 * weight.min(1.4)) * if crit { 1.35 } else { 1.0 }
+}
+
+type Fighter<'a> = (
+    &'a mut Vitals,
+    &'a mut Act,
+    &'a mut Body,
+    &'a Transform,
+    Option<&'a mut Marks>,
+);
+
+/// Lets the blows of this frame land.
+pub fn land(
+    mut blows: MessageReader<Blow>,
+    mut hurts: MessageWriter<Hurt>,
+    mut dice: ResMut<Dice>,
+    mut bodies: Query<Fighter>,
+) {
+    for blow in blows.read() {
+        let Ok((mut vitals, mut act, mut body, place, marks)) = bodies.get_mut(blow.to) else {
+            continue;
+        };
+        if vitals.dead || vitals.elusive > 0.0 {
+            continue;
+        }
+        let expose = if vitals.expose > 0.0 { EXPOSED } else { 1.0 };
+        let damage = blow.damage * (1.0 - vitals.armour) * expose;
+        let before = vitals.barrier;
+        let (life, killed) = vitals.suffer(damage);
+        let barrier = before - vitals.barrier;
+        let gift = blow.gift;
+        vitals.chill = vitals.chill.max(gift.chill);
+        vitals.expose = vitals.expose.max(gift.expose);
+        vitals.burn.add(gift.burn * blow.damage);
+        vitals.bleed.add(gift.bleed * blow.damage);
+
+        // How hard it hit, compared with what this body can take.
+        let weight = (blow.shake / vitals.poise.max(1.0)).min(1.5);
+        vitals.poise_left -= blow.shake;
+        let staggered = vitals.poise_left <= 0.0 && !killed;
+        let way = blow.push.normalize_or_zero();
+        act.jolt += way * (2.2 + 4.5 * weight);
+        let heft = (90.0 / body.weight).clamp(0.15, 1.6);
+        body.shove += blow.push * heft;
+        if let Some(mut marks) = marks {
+            marks.flash = 1.0;
+        }
+        if killed {
+            act.stop();
+            act.posture = None;
+            // Falls away from the blow.
+            body.look_along(-way);
+            body.facing = body.look;
+            body.wish = Vec2::ZERO;
+            body.solid = false;
+            let falls = ["death_a", "death_b", "death_c", "death_d"];
+            act.fall = Some(Fall {
+                clip: falls[dice.below(falls.len())],
+                time: 0.0,
+            });
+        } else if staggered {
+            vitals.poise_left = vitals.poise;
+            body.look_along(-way);
+            let clip = if dice.chance(0.5) {
+                "hit_chest"
+            } else {
+                "hit_head"
+            };
+            act.begin(Deed::new(clip, 0.0, 0.42));
+        }
+        let stop = stop_of(weight, blow.crit || killed);
+        act.hold(stop);
+        let at = place.translation + Vec3::Y * 1.15 - Vec3::new(way.x, 0.0, way.y) * body.radius;
+        hurts.write(Hurt {
+            by: blow.by,
+            to: blow.to,
+            side: vitals.side,
+            life,
+            barrier,
+            kind: blow.kind,
+            crit: blow.crit,
+            killed,
+            staggered,
+            drain: false,
+            weight,
+            at,
+            way,
+        });
+        if let Some(by) = blow.by
+            && by != blow.to
+            && let Ok((_, mut act, ..)) = bodies.get_mut(by)
+        {
+            // The one who strikes feels it too.
+            act.hold(stop * 0.8);
+        }
+    }
+}
+
+/// Lets time work on everybody: balance comes back, fire and wounds drain.
+pub fn endure(
+    time: Res<Time>,
+    mut hurts: MessageWriter<Hurt>,
+    mut bodies: Query<(Entity, Fighter)>,
+) {
+    let dt = time.delta_secs();
+    for (entity, (mut vitals, mut act, mut body, place, marks)) in &mut bodies {
+        vitals.elusive = (vitals.elusive - dt).max(0.0);
+        vitals.chill = (vitals.chill - dt).max(0.0);
+        vitals.expose = (vitals.expose - dt).max(0.0);
+        let balance = vitals.poise * 0.25 * dt;
+        vitals.poise_left = (vitals.poise_left + balance).min(vitals.poise);
+        if let Some(mut marks) = marks {
+            let toward =
+                |now: f32, on: bool| (now + if on { dt * 5.0 } else { -dt * 2.5 }).clamp(0.0, 1.0);
+            marks.frost = toward(marks.frost, vitals.chill > 0.0);
+            marks.fire = toward(marks.fire, vitals.burning() && !vitals.dead);
+        }
+        if vitals.dead {
+            continue;
+        }
+        for (kind, due) in [
+            (Kind::Ember, vitals.burn.pass(dt)),
+            (Kind::Steel, vitals.bleed.pass(dt)),
+        ] {
+            if due <= 0.0 || vitals.dead {
+                continue;
+            }
+            let before = vitals.barrier;
+            let (life, killed) = vitals.suffer(due);
+            if killed {
+                act.stop();
+                act.posture = None;
+                body.wish = Vec2::ZERO;
+                body.solid = false;
+                act.fall = Some(Fall {
+                    clip: "death_d",
+                    time: 0.0,
+                });
+            }
+            hurts.write(Hurt {
+                by: None,
+                to: entity,
+                side: vitals.side,
+                life,
+                barrier: before - vitals.barrier,
+                kind,
+                crit: false,
+                killed,
+                staggered: false,
+                drain: true,
+                weight: 0.1,
+                at: place.translation + Vec3::Y * 1.2,
+                way: Vec2::ZERO,
+            });
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_barrier_is_used_up_before_life() {
+        let mut vitals = Vitals::new(Side::Hero, 100.0, 20.0);
+        vitals.barrier = 30.0;
+        assert_eq!(vitals.suffer(20.0), (0.0, false));
+        assert_eq!(vitals.suffer(20.0), (10.0, false));
+        assert_eq!((vitals.life, vitals.barrier), (90.0, 0.0));
+        assert_eq!(vitals.suffer(200.0), (200.0, true));
+        assert_eq!(vitals.life, 0.0);
+    }
+
+    #[test]
+    fn burning_takes_all_it_promised() {
+        let mut drain = Drain::default();
+        drain.add(10.0);
+        let total: f32 = (0..600).map(|_| drain.pass(1.0 / 60.0)).sum();
+        assert!((total - 10.0 * DRAIN_SECS).abs() < 0.01, "{total}");
+    }
+}

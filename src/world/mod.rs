@@ -1,0 +1,415 @@
+//! The world: ground, buildings, light and air, and what of it stands in the way.
+//!
+//! `land` says what is where, `chunk` turns a square of it into meshes and into
+//! the cells of `ground`, and this module keeps the squares around the hero.
+
+mod chunk;
+mod fire;
+mod ground;
+mod kit;
+mod land;
+mod map;
+mod material;
+mod mood;
+mod view;
+mod wild;
+
+pub use ground::{Ground, TALL, Trail};
+pub use map::{Map, Pack};
+pub use material::{KitMaterial, WorldMaterials};
+pub use mood::Mood;
+pub use view::{LENS, ViewRig, follow_hero, from_screen};
+
+use crate::GameState;
+use crate::chapter::{ActiveChapter, ChapterId};
+use crate::hero::Hero;
+use bevy::platform::collections::HashMap;
+use bevy::prelude::*;
+use bevy::tasks::{AsyncComputeTaskPool, Task, block_on, poll_once};
+use chunk::{Built, SmallMesh};
+use ground::{CHUNK, chunk_of};
+use kit::Kit;
+use land::Land;
+use std::sync::{Arc, OnceLock};
+
+/// Squares kept on every side of the one the hero is in.
+const AROUND: i32 = 1;
+
+/// The world is there from here on; whoever puts something on the ground on
+/// entering the game runs after it.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct WorldBuilt;
+
+/// The mood of this frame is known from here on.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct MoodSet;
+
+pub struct WorldPlugin;
+
+impl Plugin for WorldPlugin {
+    fn build(&self, app: &mut App) {
+        app.insert_resource(KitRules(kit().clone()))
+            .init_resource::<Ground>()
+            .init_resource::<Trail>()
+            .init_resource::<ViewRig>()
+            .add_systems(OnEnter(GameState::Playing), enter.in_set(WorldBuilt))
+            .add_systems(OnExit(GameState::Playing), leave)
+            .add_systems(
+                Update,
+                (stream, refresh_trail).run_if(in_state(GameState::Playing)),
+            );
+    }
+}
+
+/// Only the rules of a given ground, without a land around it.
+#[cfg(any(test, feature = "harness"))]
+pub fn bare(app: &mut App, ground: Ground) {
+    app.insert_resource(ground)
+        .init_resource::<Trail>()
+        .add_systems(Update, refresh_trail);
+}
+
+/// Everything that needs a graphics card.
+pub struct WorldRenderPlugin;
+
+impl Plugin for WorldRenderPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_plugins((
+            MaterialPlugin::<material::GroundMaterial>::default(),
+            MaterialPlugin::<material::KitMaterial>::default(),
+            MaterialPlugin::<fire::FireMaterial>::default(),
+        ))
+        .add_systems(
+            Startup,
+            (material::load_surfaces, load_kit, fire::set_up_fires, moon),
+        )
+        .add_systems(
+            Update,
+            (
+                material::stack_surfaces.run_if(resource_exists::<material::Stacking>),
+                read_small.run_if(resource_exists::<KitMeshes>),
+                fire::flicker,
+                shine.run_if(resource_changed::<ActiveChapter>),
+            ),
+        )
+        .init_resource::<Mood>()
+        .add_systems(PostUpdate, mood::set_mood.in_set(MoodSet));
+    }
+}
+
+#[derive(Resource)]
+pub struct KitRules(Arc<Kit>);
+
+impl KitRules {
+    /// How far a piece reaches up from its origin.
+    pub fn height(&self, piece: &str) -> f32 {
+        self.0.piece(self.0.index(piece)).height
+    }
+}
+
+fn kit() -> &'static Arc<Kit> {
+    static KIT: OnceLock<Arc<Kit>> = OnceLock::new();
+    KIT.get_or_init(|| Arc::new(Kit::load()))
+}
+
+/// The hand-made part of a chapter.
+pub fn place(chapter: ChapterId) -> &'static Map {
+    static RELIQUARY: OnceLock<Map> = OnceLock::new();
+    static BASTION: OnceLock<Map> = OnceLock::new();
+    match chapter {
+        ChapterId::AshenReliquary => RELIQUARY.get_or_init(|| Map::load("reliquary")),
+        ChapterId::HollowBastion => BASTION.get_or_init(|| Map::load("reliquary")),
+    }
+}
+
+/// Drawn forms of the kit's pieces, in the order of `Kit`.
+#[derive(Resource)]
+pub struct KitMeshes {
+    meshes: Vec<Handle<Mesh>>,
+    small: Option<Arc<Vec<Option<SmallMesh>>>>,
+}
+
+impl KitMeshes {
+    /// The form of a piece by its name, for what is carried around.
+    pub fn form(&self, rules: &KitRules, piece: &str) -> Handle<Mesh> {
+        self.meshes[rules.0.index(piece) as usize].clone()
+    }
+}
+
+fn load_kit(mut commands: Commands, server: Res<AssetServer>, rules: Res<KitRules>) {
+    commands.insert_resource(KitMeshes {
+        meshes: (0..rules.0.len())
+            .map(|mesh| {
+                server.load(
+                    GltfAssetLabel::Primitive { mesh, primitive: 0 }.from_asset("models/kit.glb"),
+                )
+            })
+            .collect(),
+        small: None,
+    });
+}
+
+/// Takes the forms of the small pieces once their file has arrived.
+fn read_small(mut drawn: ResMut<KitMeshes>, rules: Res<KitRules>, meshes: Res<Assets<Mesh>>) {
+    if drawn.small.is_some() || !drawn.meshes.iter().all(|mesh| meshes.contains(mesh)) {
+        return;
+    }
+    let small = drawn
+        .meshes
+        .iter()
+        .enumerate()
+        .map(|(i, mesh)| {
+            let piece = rules.0.piece(i as u16);
+            let small = piece.plan.is_none() && piece.fire.is_none() && piece.height < 1.3;
+            small.then(|| SmallMesh::read(meshes.get(mesh)?)).flatten()
+        })
+        .collect();
+    drawn.small = Some(Arc::new(small));
+}
+
+/// Share of the world's surfaces and forms that has arrived; 1 when it can be entered.
+pub fn loaded(stacking: Option<&material::Stacking>, drawn: Option<&KitMeshes>) -> f32 {
+    let surfaces = stacking.map_or(1.0, |stacking| stacking.share());
+    let forms = drawn.is_none_or(|drawn| drawn.small.is_some()) as u8 as f32;
+    surfaces * 0.6 + forms * 0.4
+}
+
+pub use material::Stacking;
+
+/// The land of the running chapter and the squares of it that are there.
+#[derive(Resource)]
+struct Realm {
+    land: Arc<Land>,
+    small: Arc<Vec<Option<SmallMesh>>>,
+    roots: HashMap<IVec2, Entity>,
+    coming: HashMap<IVec2, Task<Built>>,
+}
+
+/// A square of the world; everything drawn there hangs on it.
+#[derive(Component)]
+pub struct Chunk;
+
+/// What it takes to draw a square; absent when nothing is drawn.
+#[derive(bevy::ecs::system::SystemParam)]
+struct Drawing<'w> {
+    kit: Res<'w, KitRules>,
+    meshes: Option<ResMut<'w, Assets<Mesh>>>,
+    drawn: Option<Res<'w, KitMeshes>>,
+    materials: Option<Res<'w, WorldMaterials>>,
+    fires: Option<Res<'w, fire::Fires>>,
+}
+
+fn enter(
+    mut commands: Commands,
+    chapter: Res<ActiveChapter>,
+    mut ground: ResMut<Ground>,
+    mut rig: ResMut<ViewRig>,
+    mut drawing: Drawing,
+) {
+    let land = Arc::new(Land::new(
+        drawing.kit.0.clone(),
+        place(chapter.0),
+        match chapter.0 {
+            ChapterId::AshenReliquary => 0x0A5E,
+            ChapterId::HollowBastion => 0x4011,
+        },
+    ));
+    let small = drawing
+        .drawn
+        .as_ref()
+        .and_then(|drawn| drawn.small.clone())
+        .unwrap_or_else(|| Arc::new((0..drawing.kit.0.len()).map(|_| None).collect()));
+    let middle = chunk_of(land.map.anchor("spawn").at());
+    let wanted: Vec<IVec2> = around(middle).collect();
+    let built = AsyncComputeTaskPool::get().scope(|scope| {
+        for chunk in &wanted {
+            let (land, small) = (&land, &small);
+            scope.spawn(async move { chunk::build(land, small, *chunk) });
+        }
+    });
+    ground.clear();
+    let mut roots = HashMap::default();
+    for (chunk, built) in wanted.into_iter().zip(built) {
+        roots.insert(
+            chunk,
+            put_up(&mut commands, &mut ground, &mut drawing, chunk, built),
+        );
+    }
+    rig.jump();
+    commands.insert_resource(Realm {
+        land,
+        small,
+        roots,
+        coming: HashMap::default(),
+    });
+}
+
+fn leave(mut commands: Commands, realm: Option<Res<Realm>>, mut ground: ResMut<Ground>) {
+    let Some(realm) = realm else { return };
+    for root in realm.roots.values() {
+        commands.entity(*root).despawn();
+    }
+    ground.clear();
+    commands.remove_resource::<Realm>();
+}
+
+fn around(middle: IVec2) -> impl Iterator<Item = IVec2> {
+    (-AROUND..=AROUND).flat_map(move |y| (-AROUND..=AROUND).map(move |x| middle + IVec2::new(x, y)))
+}
+
+/// Builds what comes near and drops what is left behind.
+fn stream(
+    mut commands: Commands,
+    realm: Option<ResMut<Realm>>,
+    hero: Query<&Transform, With<Hero>>,
+    mut ground: ResMut<Ground>,
+    mut drawing: Drawing,
+) {
+    let (Some(mut realm), Ok(hero)) = (realm, hero.single()) else {
+        return;
+    };
+    let realm = &mut *realm;
+    let at = hero.translation.xz();
+    let middle = chunk_of(at);
+    for chunk in around(middle) {
+        if !realm.roots.contains_key(&chunk) && !realm.coming.contains_key(&chunk) {
+            let (land, small) = (realm.land.clone(), realm.small.clone());
+            let task = async move { chunk::build(&land, &small, chunk) };
+            realm
+                .coming
+                .insert(chunk, AsyncComputeTaskPool::get().spawn(task));
+        }
+    }
+    // One square a frame is enough; the nearest first if the hero is about to enter it.
+    let mut ready = None;
+    for (chunk, task) in &mut realm.coming {
+        let built = if *chunk == middle {
+            Some(block_on(task))
+        } else {
+            block_on(poll_once(task))
+        };
+        if let Some(built) = built {
+            ready = Some((*chunk, built));
+            break;
+        }
+    }
+    if let Some((chunk, built)) = ready {
+        realm.coming.remove(&chunk);
+        let root = put_up(&mut commands, &mut ground, &mut drawing, chunk, built);
+        realm.roots.insert(chunk, root);
+    }
+    // Half a square of patience keeps a hero at the border from building in turns.
+    let far = |chunk: &IVec2| {
+        let gap = ((chunk.as_vec2() + 0.5) * CHUNK - at).abs().max_element();
+        gap > (AROUND as f32 + 1.0) * CHUNK + CHUNK * 0.5
+    };
+    realm.coming.retain(|chunk, _| !far(chunk));
+    realm.roots.retain(|chunk, root| {
+        let keep = !far(chunk);
+        if !keep {
+            commands.entity(*root).despawn();
+            ground.remove(*chunk);
+        }
+        keep
+    });
+}
+
+fn put_up(
+    commands: &mut Commands,
+    ground: &mut Ground,
+    drawing: &mut Drawing,
+    chunk: IVec2,
+    built: Built,
+) -> Entity {
+    ground.insert(chunk, built.ground);
+    let corner = chunk.as_vec2() * CHUNK;
+    let root = commands
+        .spawn((
+            Chunk,
+            Name::new(format!("Chunk {chunk}")),
+            Transform::from_xyz(corner.x, 0.0, corner.y),
+            Visibility::default(),
+        ))
+        .id();
+    let (Some(meshes), Some(drawn), Some(materials), Some(fires)) = (
+        drawing.meshes.as_mut(),
+        &drawing.drawn,
+        &drawing.materials,
+        &drawing.fires,
+    ) else {
+        return root;
+    };
+    commands.entity(root).with_children(|children| {
+        children.spawn((
+            Mesh3d(meshes.add(built.surface)),
+            MeshMaterial3d(materials.ground.clone()),
+            Name::new("Ground"),
+        ));
+        for mesh in built.small {
+            children.spawn((
+                Mesh3d(meshes.add(mesh)),
+                MeshMaterial3d(materials.kit.clone()),
+                bevy::light::NotShadowCaster,
+            ));
+        }
+        for standing in built.standing {
+            let phase = standing.place.translation.x * 3.7 + standing.place.translation.z * 5.1;
+            children
+                .spawn((
+                    Mesh3d(drawn.meshes[standing.piece as usize].clone()),
+                    MeshMaterial3d(materials.kit.clone()),
+                    standing.place,
+                ))
+                .with_children(|piece| fires.light(piece, &drawing.kit.0, standing.piece, phase));
+        }
+    });
+    root
+}
+
+fn refresh_trail(
+    time: Res<Time>,
+    mut wait: Local<f32>,
+    ground: Res<Ground>,
+    mut trail: ResMut<Trail>,
+    hero: Query<&Transform, With<Hero>>,
+) {
+    *wait -= time.delta_secs();
+    if let Ok(hero) = hero.single()
+        && *wait <= 0.0
+    {
+        *wait = 0.2;
+        trail.refresh(&ground, hero.translation.xz());
+    }
+}
+
+#[derive(Component)]
+struct Moon;
+
+fn moon(mut commands: Commands) {
+    commands.spawn((
+        Moon,
+        DirectionalLight {
+            shadow_maps_enabled: true,
+            contact_shadows_enabled: true,
+            #[cfg(feature = "native")]
+            soft_shadow_size: Some(1.6),
+            ..default()
+        },
+        bevy::light::CascadeShadowConfigBuilder {
+            num_cascades: 2,
+            minimum_distance: 4.0,
+            first_cascade_far_bound: 24.0,
+            maximum_distance: 46.0,
+            ..default()
+        }
+        .build(),
+        Transform::from_translation(mood::MOON).looking_at(Vec3::ZERO, Vec3::Y),
+        Name::new("Moon"),
+    ));
+}
+
+fn shine(chapter: Res<ActiveChapter>, mut moons: Query<&mut DirectionalLight, With<Moon>>) {
+    for mut light in &mut moons {
+        (light.color, light.illuminance) = mood::moonlight(chapter.0);
+    }
+}

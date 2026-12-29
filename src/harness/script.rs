@@ -7,23 +7,26 @@
 //! | `rec NAME SECS [EVERY]` | save every EVERY-th step of a stretch (default 2 = 30 fps) |
 //! | `key CODE`, `down CODE`, `up CODE` | tap, press, release a key (`KeyQ`, `Escape`, `F3`) |
 //! | `mouse X Y`, `mouse off` | put the cursor on a screen position |
-//! | `aim X Z`, `aim enemy` | keep the cursor over a ground point or the nearest enemy |
+//! | `aim X Z` | keep the cursor over a point of the ground |
 //! | `click`/`hold`/`release` `[left\|right]` | mouse buttons |
 //! | `touch down\|move\|up X Y [ID]` | fingers |
-//! | `play CLASS [CHAPTER]` | skip the menus into a chapter |
+//! | `play [CHAPTER]` | skip the menus into a chapter |
+//! | `hero CLASS LEVEL` | who sets out with the next `play` |
 //! | `tp X Z` | put the hero somewhere |
-//! | `undying on\|off` | keep the hero above half health |
-//! | `level N`, `gold N`, `hp FRACTION` | set up the hero |
-//! | `open inventory\|build\|journal`, `close` | panels |
-//! | `state NAME` | switch the game state (`menu`, `victory`, `gameover`) |
+//! | `foe KIND X Z [LEVEL]` | an enemy, X to the right and Z towards the camera of the hero |
+//! | `god` | the hero cannot fall and never lacks anything |
+//! | `eye DISTANCE PITCH` | bring the camera closer; no words: back to normal |
+//! | `strip FIGURE CLIP COUNT [TURN]` | one figure many times: a clip from its beginning to its end |
 
-use crate::{
-    BuildOpen, GameState, InventoryOpen, JournalOpen, RunStats,
-    chapter::{ActiveChapter, ChapterId},
-    class::{HeroClass, SelectedClass},
-    player::{Health, Player, PlayerLevel},
-};
-use bevy::{input::touch::TouchPhase, prelude::*};
+use crate::GameState;
+use crate::actor::{Act, Body, Looks, Marks, Posture};
+use crate::chapter::{ActiveChapter, ChapterId};
+use crate::combat::Vitals;
+use crate::dice::Dice;
+use crate::foe;
+use crate::hero::{Arsenal, Choice, ClassId, Hero};
+use crate::world::{Ground, ViewRig, from_screen};
+use bevy::{ecs::system::RunSystemOnce, input::touch::TouchPhase, prelude::*};
 
 pub enum Command {
     Wait(f32),
@@ -41,71 +44,128 @@ pub enum Command {
     Release(MouseButton),
     /// `None` takes the cursor off the window.
     Mouse(Option<Vec2>),
-    /// `None` follows the nearest enemy.
-    Aim(Option<Vec2>),
+    Aim(Vec2),
     Touch {
         phase: TouchPhase,
         position: Vec2,
         id: u64,
     },
-    Undying(bool),
     World(WorldChange),
 }
 
 pub enum WorldChange {
-    Play(HeroClass, ChapterId),
+    Play(ChapterId),
+    Hero(ClassId, u32),
     Teleport(Vec2),
-    Level(u32),
-    Gold(u32),
-    HealthFraction(f32),
-    Panels {
-        inventory: bool,
-        build: bool,
-        journal: bool,
+    Foe(String, Vec2, u32),
+    God,
+    Eye(f32, f32),
+    Strip {
+        figure: String,
+        clip: String,
+        count: usize,
+        turn: f32,
     },
-    State(GameState),
 }
+
+/// Figures of a `strip`; the next one takes their place.
+#[derive(Component)]
+struct Dummy;
 
 impl WorldChange {
     pub fn apply(self, world: &mut World) {
         match self {
-            Self::Play(class, chapter) => {
-                world.resource_mut::<SelectedClass>().0 = class;
+            Self::Play(chapter) => {
                 world.resource_mut::<ActiveChapter>().0 = chapter;
                 world
                     .resource_mut::<NextState<GameState>>()
-                    .set(GameState::InGame);
+                    .set(GameState::Playing);
+            }
+            Self::Hero(class, level) => world.insert_resource(Choice { class, level }),
+            Self::Foe(id, offset, level) => {
+                let mut hero = world.query_filtered::<&Transform, With<Hero>>();
+                let Ok(hero) = hero.single(world) else { return };
+                let way = from_screen(Vec3::new(offset.x, 0.0, offset.y)).xz();
+                let at = hero.translation.xz() + way;
+                let placed = world.run_system_once(
+                    move |mut commands: Commands, mut dice: ResMut<Dice>, ground: Res<Ground>| {
+                        let place = foe::Place {
+                            at,
+                            level,
+                            pack: 900,
+                            facing: (-way).x.atan2((-way).y),
+                        };
+                        foe::spawn(&mut commands, &mut dice, &ground, &id, place);
+                    },
+                );
+                placed.expect("the enemy stands");
+            }
+            Self::God => {
+                let mut hero = world.query_filtered::<(&mut Vitals, &mut Arsenal), With<Hero>>();
+                for (mut vitals, mut arsenal) in hero.iter_mut(world) {
+                    vitals.most = 1e6;
+                    vitals.life = 1e6;
+                    arsenal.most = 1e6;
+                    arsenal.resource = 1e6;
+                }
             }
             Self::Teleport(to) => {
-                let mut hero = world.query_filtered::<&mut Transform, With<Player>>();
-                for mut transform in hero.iter_mut(world) {
-                    transform.translation.x = to.x;
-                    transform.translation.z = to.y;
+                let to = world.resource::<Ground>().place(to);
+                let mut hero = world.query_filtered::<&mut Transform, With<Hero>>();
+                for mut place in hero.iter_mut(world) {
+                    place.translation = to;
                 }
+                world.resource_mut::<ViewRig>().jump();
             }
-            Self::Level(level) => {
-                let mut hero = world.query_filtered::<&mut PlayerLevel, With<Player>>();
-                for mut current in hero.iter_mut(world) {
-                    current.level = level;
-                }
+            Self::Eye(distance, pitch) => {
+                let mut rig = world.resource_mut::<ViewRig>();
+                rig.step_to(distance, pitch);
+                rig.jump();
             }
-            Self::Gold(gold) => world.resource_mut::<RunStats>().gold = gold,
-            Self::HealthFraction(fraction) => {
-                let mut hero = world.query_filtered::<&mut Health, With<Player>>();
-                for mut health in hero.iter_mut(world) {
-                    health.current = health.max * fraction;
-                }
-            }
-            Self::Panels {
-                inventory,
-                build,
-                journal,
+            Self::Strip {
+                figure,
+                clip,
+                count,
+                turn,
             } => {
-                world.resource_mut::<InventoryOpen>().open = inventory;
-                world.resource_mut::<BuildOpen>().open = build;
-                world.resource_mut::<JournalOpen>().open = journal;
+                let mut old = world.query_filtered::<Entity, With<Dummy>>();
+                for old in old.iter(world).collect::<Vec<_>>() {
+                    world.despawn(old);
+                }
+                let mut hero = world.query_filtered::<&Transform, With<Hero>>();
+                let Ok(hero) = hero.single(world) else { return };
+                let middle = hero.translation.xz();
+                let right = from_screen(Vec3::X).xz();
+                let looks = Looks::new(&figure);
+                let clip: &'static str = clip.leak();
+                for i in 0..count {
+                    let share = i as f32 / count.max(2) as f32;
+                    let at = middle + right * (i as f32 - (count as f32 - 1.0) / 2.0) * 1.7;
+                    let mut body = Body::new(0.4, 80.0);
+                    body.solid = false;
+                    // Turn 0 looks at the camera.
+                    body.look_along(
+                        Vec2::from_angle(turn.to_radians()).rotate(from_screen(Vec3::Z).xz()),
+                    );
+                    body.facing = body.look;
+                    let mut act = Act::default();
+                    act.posture = Some(Posture {
+                        clip,
+                        still: Some(share),
+                    });
+                    let place = Transform::from_translation(world.resource::<Ground>().place(at));
+                    world.spawn((
+                        Dummy,
+                        body,
+                        act,
+                        looks,
+                        Marks::default(),
+                        place,
+                        Visibility::default(),
+                        DespawnOnExit(GameState::Playing),
+                    ));
+                }
             }
-            Self::State(state) => world.resource_mut::<NextState<GameState>>().set(state),
         }
     }
 }
@@ -150,8 +210,7 @@ fn parse_command(command: &str) -> Option<Command> {
         "release" => Command::Release(button()?),
         "mouse" if rest == ["off"] => Command::Mouse(None),
         "mouse" => Command::Mouse(Some(point()?)),
-        "aim" if rest == ["enemy"] => Command::Aim(None),
-        "aim" => Command::Aim(Some(point()?)),
+        "aim" => Command::Aim(point()?),
         "touch" => Command::Touch {
             phase: match *rest.first()? {
                 "down" => TouchPhase::Started,
@@ -162,35 +221,31 @@ fn parse_command(command: &str) -> Option<Command> {
             position: Vec2::new(number(1)?, number(2)?),
             id: number(3).unwrap_or(0.0) as u64,
         },
-        "undying" => Command::Undying(*rest.first()? == "on"),
-        "play" => Command::World(WorldChange::Play(
-            HeroClass::ALL
-                .into_iter()
-                .find(|class| format!("{class:?}").eq_ignore_ascii_case(rest[0]))?,
-            match rest.get(1) {
-                Some(&"2") => ChapterId::HollowBastion,
-                _ => ChapterId::AshenReliquary,
-            },
-        )),
-        "tp" => Command::World(WorldChange::Teleport(point()?)),
-        "level" => Command::World(WorldChange::Level(number(0)? as u32)),
-        "gold" => Command::World(WorldChange::Gold(number(0)? as u32)),
-        "hp" => Command::World(WorldChange::HealthFraction(number(0)?)),
-        "open" | "close" => {
-            let panel = rest.first().copied().unwrap_or("");
-            Command::World(WorldChange::Panels {
-                inventory: panel == "inventory",
-                build: panel == "build",
-                journal: panel == "journal",
-            })
-        }
-        "state" => Command::World(WorldChange::State(match *rest.first()? {
-            "menu" => GameState::MainMenu,
-            "game" => GameState::InGame,
-            "victory" => GameState::Victory,
-            "gameover" => GameState::GameOver,
-            _ => return None,
+        "play" => Command::World(WorldChange::Play(match rest.first() {
+            Some(number) => ChapterId::parse(number)?,
+            None => ChapterId::AshenReliquary,
         })),
+        "eye" => Command::World(WorldChange::Eye(
+            number(0).unwrap_or(19.5),
+            number(1).unwrap_or(42.0),
+        )),
+        "strip" => Command::World(WorldChange::Strip {
+            figure: rest.first()?.to_string(),
+            clip: rest.get(1)?.to_string(),
+            count: number(2)? as usize,
+            turn: number(3).unwrap_or(0.0),
+        }),
+        "tp" => Command::World(WorldChange::Teleport(point()?)),
+        "hero" => Command::World(WorldChange::Hero(
+            ron::from_str(rest.first()?).ok()?,
+            number(1)? as u32,
+        )),
+        "foe" => Command::World(WorldChange::Foe(
+            rest.first()?.to_string(),
+            Vec2::new(number(1)?, number(2)?),
+            number(3).unwrap_or(1.0) as u32,
+        )),
+        "god" => Command::World(WorldChange::God),
         _ => return None,
     })
 }

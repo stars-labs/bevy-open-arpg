@@ -1,0 +1,190 @@
+//! Braziers, bowls, lamps and candles: the flame, its sparks and its light.
+
+use super::kit::Kit;
+use bevy::asset::RenderAssetUsages;
+use bevy::mesh::{Indices, MeshVertexBufferLayoutRef, PrimitiveTopology};
+use bevy::pbr::{MaterialPipeline, MaterialPipelineKey};
+use bevy::platform::collections::HashMap;
+use bevy::prelude::*;
+use bevy::render::render_resource::{
+    AsBindGroup, RenderPipelineDescriptor, SpecializedMeshPipelineError,
+};
+use bevy::shader::ShaderRef;
+
+#[derive(Asset, AsBindGroup, TypePath, Clone)]
+pub struct FireMaterial {
+    #[uniform(0)]
+    core: Vec4,
+    #[uniform(0)]
+    edge: Vec4,
+}
+
+impl Material for FireMaterial {
+    fn vertex_shader() -> ShaderRef {
+        "shaders/fire.wgsl".into()
+    }
+
+    fn fragment_shader() -> ShaderRef {
+        "shaders/fire.wgsl".into()
+    }
+
+    fn alpha_mode(&self) -> AlphaMode {
+        AlphaMode::Add
+    }
+
+    fn enable_prepass() -> bool {
+        false
+    }
+
+    fn enable_shadows() -> bool {
+        false
+    }
+
+    fn specialize(
+        _: &MaterialPipeline,
+        descriptor: &mut RenderPipelineDescriptor,
+        layout: &MeshVertexBufferLayoutRef,
+        _: MaterialPipelineKey<Self>,
+    ) -> Result<(), SpecializedMeshPipelineError> {
+        descriptor.vertex.buffers = vec![layout.0.get_layout(&[
+            Mesh::ATTRIBUTE_POSITION.at_shader_location(0),
+            Mesh::ATTRIBUTE_UV_0.at_shader_location(2),
+            Mesh::ATTRIBUTE_UV_1.at_shader_location(3),
+        ])?];
+        descriptor.primitive.cull_mode = None;
+        Ok(())
+    }
+}
+
+/// How a burning piece looks and how far it lights.
+struct Burn {
+    /// Height and width of the flame; none for a lamp behind glass.
+    flame: Option<Vec2>,
+    lumens: f32,
+    range: f32,
+}
+
+fn burn(piece: &str) -> Burn {
+    let (flame, lumens, range) = match piece.trim_end_matches(|c: char| c == '_' || c.is_numeric())
+    {
+        "brazier" => (Some(Vec2::new(1.05, 0.72)), 420_000.0, 10.0),
+        "firebowl" => (Some(Vec2::new(2.3, 1.75)), 1_150_000.0, 15.0),
+        "campfire" => (Some(Vec2::new(1.35, 1.05)), 700_000.0, 12.0),
+        "altar" => (Some(Vec2::new(1.6, 1.15)), 900_000.0, 13.0),
+        "candles" => (Some(Vec2::new(0.13, 0.05)), 40_000.0, 4.5),
+        _ => (None, 190_000.0, 8.0),
+    };
+    Burn {
+        flame,
+        lumens,
+        range,
+    }
+}
+
+/// Light that breathes like a fire.
+#[derive(Component)]
+pub struct Flicker {
+    lumens: f32,
+    phase: f32,
+}
+
+#[derive(Resource)]
+pub struct Fires {
+    mesh: Handle<Mesh>,
+    flames: HashMap<u16, Handle<FireMaterial>>,
+}
+
+impl Fires {
+    /// A fire on top of a piece, as a child of it.
+    pub fn light(&self, commands: &mut ChildSpawnerCommands, kit: &Kit, piece: u16, phase: f32) {
+        let part = kit.piece(piece);
+        let Some(at) = part.fire else { return };
+        let burn = burn(&part.name);
+        commands.spawn((
+            PointLight {
+                color: Color::srgb(1.0, 0.60, 0.30),
+                intensity: burn.lumens,
+                range: burn.range,
+                radius: 0.15,
+                shadow_maps_enabled: false,
+                ..default()
+            },
+            Transform::from_translation(
+                at + Vec3::Y * (0.45 + burn.flame.map_or(0.0, |f| f.x * 0.4)),
+            ),
+            Flicker {
+                lumens: burn.lumens,
+                phase,
+            },
+        ));
+        if let Some(material) = self.flames.get(&piece) {
+            commands.spawn((
+                Mesh3d(self.mesh.clone()),
+                MeshMaterial3d(material.clone()),
+                Transform::from_translation(at),
+            ));
+        }
+    }
+}
+
+/// The square of the flame and the squares of the sparks.
+fn fire_mesh() -> Mesh {
+    const SPARKS: usize = 14;
+    let (mut uvs, mut sparks, mut indices) = (Vec::new(), Vec::new(), Vec::new());
+    for i in 0..=SPARKS {
+        let first = (i * 4) as u16;
+        for corner in [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [1.0, 1.0]] {
+            uvs.push(corner);
+            sparks.push([i as f32, (i as f32 * 0.618_034).fract()]);
+        }
+        indices.extend([0, 1, 2, 2, 1, 3].map(|k| first + k));
+    }
+    // The shader sets the points; these only tell how much room the fire needs.
+    let positions: Vec<[f32; 3]> = uvs
+        .iter()
+        .map(|uv: &[f32; 2]| [uv[0] * 2.0 - 1.0, uv[1] * 3.0, uv[0] * 2.0 - 1.0])
+        .collect();
+    Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::RENDER_WORLD,
+    )
+    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uvs)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, sparks)
+    .with_inserted_indices(Indices::U16(indices))
+}
+
+pub fn set_up_fires(
+    mut commands: Commands,
+    rules: Res<super::KitRules>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<FireMaterial>>,
+) {
+    let kit = &rules.0;
+    let flames = (0..kit.len() as u16)
+        .filter(|piece| kit.piece(*piece).fire.is_some())
+        .filter_map(|piece| {
+            let flame = burn(&kit.piece(piece).name).flame?;
+            let material = materials.add(FireMaterial {
+                core: Vec3::new(9.0, 4.2, 1.1).extend(flame.x),
+                edge: Vec3::new(3.4, 0.62, 0.06).extend(flame.y),
+            });
+            Some((piece, material))
+        })
+        .collect();
+    commands.insert_resource(Fires {
+        mesh: meshes.add(fire_mesh()),
+        flames,
+    });
+}
+
+pub fn flicker(time: Res<Time>, mut lights: Query<(&Flicker, &mut PointLight)>) {
+    let t = time.elapsed_secs();
+    for (flicker, mut light) in &mut lights {
+        let p = flicker.phase;
+        let wave = (t * 7.3 + p).sin() * 0.5
+            + (t * 12.7 + p * 2.3).sin() * 0.3
+            + (t * 3.1 + p * 0.7).sin() * 0.5;
+        light.intensity = flicker.lumens * (1.0 + wave * 0.085);
+    }
+}

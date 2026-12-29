@@ -1,0 +1,211 @@
+// Everyone the hero fights. Life and strength are those of level 1; `src/foe` says how they grow.
+// An attack's `near` is the distance to the hero's skin from which it is used, `wait` the seconds
+// until it is used again. A wind-up shorter than 0.35 s cannot be read and is refused by a test.
+#![enable(implicit_some)]
+{
+    // ---- Chapter I: the Ashen Reliquary
+
+    "skeleton": (
+        name: ("灰骨守卫", "Ashbone Guard"),
+        figure: "skeleton", right: "falchion", left: "round_shield",
+        role: Fighter,
+        life: 46, strength: 9, walk: 1.7, run: 3.9,
+        radius: 0.40, weight: 70, poise: 16, sight: 10.5,
+        xp: 12, gold: (2, 6),
+        attacks: [
+            (
+                attack: (clip: "slash", windup: 0.62, recovery: 0.75, lunge: (1.0, 0.22), shake: 9,
+                    what: Strike(Sweep(reach: 2.2, arc: 110)), look: "cut"),
+                near: (0, 2.5), wait: 1.8, weight: 3,
+            ),
+            (
+                attack: (clip: "slam", windup: 0.85, recovery: 0.9, damage: 1.6, lunge: (1.2, 0.25), shake: 16, push: 4,
+                    what: Strike(Lane(length: 2.6, width: 1.3)), look: "cut", tell: true),
+                near: (0.6, 2.9), wait: 5.0,
+            ),
+        ],
+    ),
+    "acolyte": (
+        name: ("余烬侍僧", "Cinder Acolyte"),
+        figure: "acolyte",
+        role: Shooter,
+        life: 34, strength: 12, walk: 1.5, run: 3.2,
+        radius: 0.38, weight: 60, poise: 10, sight: 12,
+        xp: 16, gold: (3, 8), rest: "pray",
+        attacks: [
+            (
+                attack: (clip: "throw", windup: 0.70, recovery: 0.8, kind: Ember, gift: (burn: 0.12),
+                    what: Shots((speed: 11, range: 14, radius: 0.32)), look: "ember_bolt"),
+                near: (3.0, 11), wait: 2.2, weight: 3,
+            ),
+            (
+                attack: (clip: "summon", windup: 0.75, recovery: 0.9, damage: 1.5, kind: Ember, push: 4, gift: (burn: 0.15),
+                    what: Blast((range: 11, radius: 2.2, delay: 0.95)), look: "pyre", tell: true),
+                near: (2.0, 10), wait: 7.0,
+            ),
+        ],
+    ),
+    "bonestalker": (
+        name: ("灰骨潜猎者", "Ashbone Stalker"),
+        figure: "bonestalker",
+        role: Prowler,
+        life: 38, strength: 10, walk: 2.6, run: 6.0,
+        radius: 0.38, weight: 55, poise: 12, sight: 12,
+        xp: 15, gold: (2, 7),
+        attacks: [
+            (
+                attack: (clip: "hook", windup: 0.42, recovery: 0.55, lunge: (0.9, 0.18), shake: 7,
+                    what: Strike(Sweep(reach: 1.9, arc: 120)), look: "claw"),
+                near: (0, 2.2), wait: 1.2, weight: 2,
+            ),
+            (
+                attack: (clip: "leap_slam", windup: 0.80, recovery: 0.7, damage: 1.5, shake: 14, push: 3, tell: true,
+                    what: Leap(range: 6.5, radius: 1.5), look: "pounce"),
+                near: (2.6, 6.2), wait: 4.5, weight: 3,
+            ),
+        ],
+    ),
+    "marksman": (
+        name: ("灰烬射手", "Ashen Marksman"),
+        figure: "marksman", left: "bone_bow",
+        role: Shooter,
+        life: 42, strength: 15, walk: 1.6, run: 3.6,
+        radius: 0.38, weight: 62, poise: 12, sight: 14,
+        xp: 20, gold: (4, 10),
+        attacks: [
+            (
+                attack: (clip: "bow", windup: 0.95, recovery: 0.7, kind: Bone,
+                    what: Shots((speed: 19, range: 17, radius: 0.22)), look: "arrow"),
+                near: (3.0, 14), wait: 2.4, weight: 3,
+            ),
+            (
+                attack: (clip: "bow", windup: 1.25, recovery: 0.9, damage: 0.8, kind: Bone,
+                    what: Shots((speed: 16, range: 12, radius: 0.22, count: 5, spread: 46)), look: "arrow"),
+                near: (2.0, 9), wait: 8.0,
+            ),
+        ],
+    ),
+    "brute": (
+        name: ("碎骨行刑者", "Reliquary Bonebreaker"),
+        figure: "brute", right: "maul",
+        role: Heavy,
+        life: 170, strength: 20, walk: 1.6, run: 2.9, armour: 0.12,
+        radius: 0.62, weight: 190, poise: 60, sight: 12,
+        xp: 42, gold: (10, 22),
+        attacks: [
+            (
+                attack: (clip: "swing", windup: 0.85, recovery: 1.0, lunge: (0.9, 0.25), shake: 22, push: 8,
+                    what: Strike(Sweep(reach: 3.2, arc: 170)), look: "heavy_cut", tell: true),
+                near: (0, 3.2), wait: 2.6, weight: 3,
+            ),
+            (
+                attack: (clip: "pound", windup: 1.15, recovery: 1.3, damage: 1.5, shake: 34, push: 9,
+                    what: Strike(Ring(radius: 4.2)), look: "quake", tell: true),
+                near: (0, 3.6), wait: 6.5, weight: 2,
+            ),
+            (
+                attack: (clip: "rage", windup: 0.95, recovery: 1.2, damage: 1.3, lunge: (7.5, 0.55), shake: 30, push: 10,
+                    what: Rush(width: 1.8), look: "charge", tell: true),
+                near: (3.6, 7.2), wait: 8.0, weight: 3,
+            ),
+        ],
+    ),
+    "imp": (
+        name: ("圣匣窃宝魔", "Reliquary Treasure Imp"),
+        figure: "imp",
+        role: Thief,
+        life: 95, strength: 5, walk: 2.4, run: 5.0,
+        radius: 0.36, weight: 45, poise: 30, sight: 9,
+        xp: 60, gold: (90, 150), attacks: [],
+    ),
+    "vhal": (
+        name: ("封印守卫 瓦尔", "Vhal, Seal Warden"),
+        figure: "vhal", right: "censer_mace", left: "tower_shield",
+        role: Boss,
+        life: 620, strength: 18, walk: 1.8, run: 3.4, armour: 0.15,
+        radius: 0.55, weight: 260, poise: 130, sight: 13,
+        xp: 160, gold: (40, 70), rest: "kneel",
+        attacks: [
+            (
+                attack: (clip: "swing", windup: 0.72, recovery: 0.75, lunge: (1.4, 0.25), shake: 20, push: 6,
+                    what: Strike(Sweep(reach: 3.0, arc: 150)), look: "heavy_cut", tell: true),
+                near: (0, 3.6), wait: 1.8, weight: 4,
+            ),
+            (
+                attack: (clip: "slam", windup: 0.95, recovery: 0.9, damage: 1.5, kind: Ember, shake: 30, push: 5, gift: (burn: 0.1),
+                    what: Strike(Lane(length: 6.5, width: 1.8)), look: "fissure", tell: true),
+                near: (1.0, 6.0), wait: 5.0, weight: 3,
+            ),
+            (
+                attack: (clip: "shield_bash", windup: 0.65, recovery: 0.9, damage: 1.1, lunge: (6.5, 0.4), shake: 26, push: 9,
+                    what: Rush(width: 1.8), look: "charge", tell: true),
+                near: (3.4, 6.4), wait: 6.0, weight: 4,
+            ),
+            (
+                attack: (clip: "summon", windup: 0.8, recovery: 1.0, damage: 1.1, kind: Ember, push: 3,
+                    what: Blast((range: 13, radius: 1.9, delay: 0.9, count: 5, scatter: 4.5, every: 0.18)), look: "pyre", tell: true),
+                near: (0, 12), wait: 9.0, weight: 2, life: (0, 0.66),
+            ),
+        ],
+        turns: [
+            (
+                below: 0.55,
+                attack: (clip: "roar", windup: 1.0, recovery: 1.1, damage: 0.8, shake: 40, push: 11,
+                    what: Strike(Ring(radius: 5.5)), look: "roar", tell: true),
+                call: ["skeleton", "skeleton", "acolyte"],
+                shout: ("封印不容亵渎！", "The seal will not be profaned!"),
+            ),
+        ],
+    ),
+    "malrec": (
+        name: ("灰烬守护者 马尔雷克", "Malrec, Keeper of Ash"),
+        figure: "malrec", right: "ember_crozier",
+        role: Boss,
+        life: 1500, strength: 23, walk: 1.9, run: 3.6, armour: 0.15,
+        radius: 0.80, weight: 500, poise: 220, sight: 16,
+        xp: 420, gold: (90, 140),
+        attacks: [
+            (
+                attack: (clip: "swing", windup: 0.80, recovery: 0.8, lunge: (1.6, 0.25), shake: 24, push: 8,
+                    what: Strike(Sweep(reach: 4.0, arc: 160)), look: "heavy_cut", tell: true),
+                near: (0, 4.6), wait: 1.8, weight: 4,
+            ),
+            (
+                attack: (clip: "slam", windup: 1.0, recovery: 1.0, damage: 1.5, kind: Ember, shake: 34, push: 6, gift: (burn: 0.1),
+                    what: Strike(Lane(length: 9, width: 2.4)), look: "fissure", tell: true),
+                near: (1.0, 8.5), wait: 5.0, weight: 3,
+            ),
+            (
+                attack: (clip: "throw", windup: 0.75, recovery: 0.8, damage: 0.8, kind: Ember, gift: (burn: 0.1),
+                    what: Shots((speed: 12, range: 18, radius: 0.4, count: 7, spread: 80)), look: "ember_bolt"),
+                near: (3.0, 14), wait: 5.0, weight: 3,
+            ),
+            (
+                attack: (clip: "leap_slam", windup: 1.1, recovery: 1.1, damage: 1.7, kind: Ember, shake: 40, push: 10,
+                    what: Leap(range: 11, radius: 4.0), look: "quake", tell: true),
+                near: (5.0, 11), wait: 9.0, weight: 4, life: (0, 0.7),
+            ),
+            (
+                attack: (clip: "summon", windup: 0.9, recovery: 1.1, kind: Ember, push: 3,
+                    what: Blast((range: 16, radius: 2.2, delay: 1.0, count: 9, scatter: 7, every: 0.16, stay: 3.0)), look: "pyre", tell: true),
+                near: (0, 15), wait: 11.0, weight: 3, life: (0, 0.7),
+            ),
+        ],
+        turns: [
+            (
+                below: 0.70,
+                attack: (clip: "roar", windup: 1.1, recovery: 1.2, damage: 0.8, kind: Ember, shake: 50, push: 12,
+                    what: Strike(Ring(radius: 7)), look: "roar", tell: true),
+                call: ["acolyte", "acolyte", "skeleton", "skeleton"],
+                shout: ("烧吧，为了无人应答的祈祷！", "Burn, for every prayer nobody answered!"),
+            ),
+            (
+                below: 0.35,
+                attack: (clip: "roar", windup: 1.1, recovery: 1.2, damage: 0.8, kind: Ember, shake: 50, push: 12,
+                    what: Strike(Ring(radius: 7)), look: "roar", tell: true),
+                call: ["bonestalker", "bonestalker", "bonestalker"],
+                shout: ("圣匣与我同焚！", "The reliquary burns with me!"),
+            ),
+        ],
+    ),
+}

@@ -1,0 +1,182 @@
+// The ground: nine scanned surfaces laid over each other by their own height,
+// rock where it is steep, puddles in the hollows.
+
+#import bevy_pbr::{
+    mesh_bindings::mesh,
+    mesh_functions,
+    mesh_types::MESH_FLAGS_SHADOW_RECEIVER_BIT,
+    view_transformations::position_world_to_clip,
+}
+#import "shaders/world.wgsl"::{Mood, Scan, Surface, cloud, lit, noise, scan}
+
+@group(#{MATERIAL_BIND_GROUP}) @binding(0) var<uniform> mood: Mood;
+@group(#{MATERIAL_BIND_GROUP}) @binding(1) var colours: texture_2d_array<f32>;
+@group(#{MATERIAL_BIND_GROUP}) @binding(2) var shapes: texture_2d_array<f32>;
+@group(#{MATERIAL_BIND_GROUP}) @binding(3) var filtering: sampler;
+
+struct Vertex {
+    @builtin(instance_index) instance_index: u32,
+    @location(0) position: vec3<f32>,
+    @location(1) normal: vec3<f32>,
+    // ash, dirt, mud, moss
+    @location(2) soft: vec4<f32>,
+    // straw, flags, crazed paving, cobbles
+    @location(3) hard: vec4<f32>,
+    // rubble, water, soot, open sky
+    @location(4) more: vec4<f32>,
+}
+
+struct Out {
+    @builtin(position) position: vec4<f32>,
+    @location(0) world: vec4<f32>,
+    @location(1) normal: vec3<f32>,
+    @location(2) soft: vec4<f32>,
+    @location(3) hard: vec4<f32>,
+    @location(4) more: vec4<f32>,
+}
+
+@vertex
+fn vertex(in: Vertex) -> Out {
+    var out: Out;
+    let world_from_local = mesh_functions::get_world_from_local(in.instance_index);
+    out.world = mesh_functions::mesh_position_local_to_world(world_from_local, vec4(in.position, 1.0));
+    out.position = position_world_to_clip(out.world.xyz);
+    out.normal = in.normal;
+    out.soft = in.soft;
+    out.hard = in.hard;
+    out.more = in.more;
+    return out;
+}
+
+const KINDS: i32 = 9;
+const CLIFF: i32 = 8;
+
+// Layer in the arrays, tiles per metre, roughness, strength of the relief.
+var<private> KIND: array<vec4<f32>, 9> = array(
+    vec4(0.0, 0.31, 0.92, 0.9),   // ash
+    vec4(1.0, 0.36, 0.88, 1.0),   // dirt
+    vec4(6.0, 0.40, 0.70, 1.0),   // mud
+    vec4(7.0, 0.38, 0.90, 1.0),   // moss
+    vec4(15.0, 0.42, 0.92, 1.0),  // straw
+    vec4(2.0, 0.27, 0.66, 1.1),   // flags
+    vec4(3.0, 0.30, 0.70, 1.1),   // crazed
+    vec4(4.0, 0.36, 0.68, 1.2),   // cobbles
+    vec4(5.0, 0.40, 0.85, 1.2),   // rubble
+);
+
+@fragment
+fn fragment(in: Out) -> @location(0) vec4<f32> {
+    let p = in.world.xyz;
+    let dx = dpdx(p);
+    let dy = dpdy(p);
+    let form = normalize(in.normal);
+
+    var weight: array<f32, 9>;
+    weight[0] = in.soft.x;
+    weight[1] = in.soft.y;
+    weight[2] = in.soft.z;
+    weight[3] = in.soft.w;
+    weight[4] = in.hard.x;
+    weight[5] = in.hard.y;
+    weight[6] = in.hard.z;
+    weight[7] = in.hard.w;
+    weight[8] = in.more.x;
+
+    // Large patches of slightly different tone, and small ones that break the edges.
+    let broad = cloud(p.xz * 0.055);
+    let fine = cloud(p.xz * 0.85 + 11.0);
+
+    var top = 0.0;
+    var scans: array<Scan, 9>;
+    var rise: array<f32, 9>;
+    for (var i = 0; i < KINDS; i += 1) {
+        rise[i] = -1.0;
+        let w = weight[i];
+        if w < 0.02 {
+            continue;
+        }
+        let kind = KIND[i];
+        let paved = i >= 5 && i <= 7;
+        var uv = p.xz * kind.y;
+        var gx = dx.xz * kind.y;
+        var gy = dy.xz * kind.y;
+        var s = scan(colours, shapes, filtering, uv, i32(kind.x), gx, gy);
+        if !paved {
+            // Loose ground: a second, turned copy hides the repetition.
+            let turn = mat2x2(0.62, 0.785, -0.785, 0.62);
+            let other = scan(colours, shapes, filtering, turn * uv * 0.83 + 0.37, i32(kind.x), turn * gx * 0.83, turn * gy * 0.83);
+            let share = smoothstep(0.40, 0.60, noise(p.xz * 0.23 + f32(i) * 5.3) + (other.height - s.height) * 0.3);
+            s.colour = mix(s.colour, other.colour, share);
+            s.bump = mix(s.bump, transpose(turn) * other.bump, share);
+            s.height = mix(s.height, other.height, share);
+        }
+        scans[i] = s;
+        let torn = (fine - 0.5) * 0.5 + (cloud(p.xz * 0.31 + f32(i) * 7.7) - 0.5) * 0.7;
+        let edge = w + torn * smoothstep(0.0, 0.3, w) * smoothstep(1.0, 0.7, w);
+        rise[i] = edge * 1.25 + s.height * 0.55;
+        top = max(top, rise[i]);
+    }
+
+    var colour = vec3(0.0);
+    var bump = vec2(0.0);
+    var height = 0.0;
+    var rough = 0.0;
+    var sum = 1e-4;
+    for (var i = 0; i < KINDS; i += 1) {
+        let share = max(rise[i] - top + 0.16, 0.0);
+        if share <= 0.0 || rise[i] < 0.0 {
+            continue;
+        }
+        colour += scans[i].colour * share;
+        bump += scans[i].bump * KIND[i].w * share;
+        height += scans[i].height * share;
+        rough += KIND[i].z * share;
+        sum += share;
+    }
+    colour /= sum;
+    bump /= sum;
+    height /= sum;
+    rough /= sum;
+    var normal = normalize(vec3(form.x + bump.x * form.y, form.y, form.z - bump.y * form.y));
+
+    // Rock on steep ground, seen from the side it faces.
+    let steep = smoothstep(0.80, 0.66, form.y + (fine - 0.5) * 0.10);
+    if steep > 0.0 {
+        let across = abs(form.x) > abs(form.z);
+        let uv = select(p.xy, p.zy, across) * vec2(0.24, -0.24);
+        let gx = select(dx.xy, dx.zy, across) * vec2(0.24, -0.24);
+        let gy = select(dy.xy, dy.zy, across) * vec2(0.24, -0.24);
+        let s = scan(colours, shapes, filtering, uv, CLIFF, gx, gy);
+        colour = mix(colour, s.colour, steep);
+        rough = mix(rough, 0.82, steep);
+        height = mix(height, s.height, steep);
+        let side = select(vec3(s.bump, 0.0), vec3(0.0, s.bump.y, s.bump.x), across);
+        normal = normalize(mix(normal, form + side * 1.3, steep));
+    }
+
+    colour *= mix(0.80, 1.18, broad) * mix(0.92, 1.06, fine);
+    colour = mix(colour, colour * vec3(1.05, 1.0, 0.93), smoothstep(0.45, 0.75, broad));
+
+    // Soot of the great fire.
+    colour *= mix(1.0, 0.36, in.more.z * smoothstep(0.15, 0.75, in.more.z + (fine - 0.5) * 0.5));
+
+    // Damp everywhere, water in the hollows.
+    let water = in.more.y * mood.focus.z;
+    let level = water * 1.45 - 0.12 + (broad - 0.5) * 0.5;
+    let puddle = smoothstep(0.0, 0.14, level - height * 0.72) * smoothstep(0.93, 0.985, form.y) * smoothstep(0.05, 0.25, water);
+    let damp = clamp(water * 1.2 + puddle, 0.0, 1.0);
+    colour *= mix(1.0, 0.48, damp);
+    // The surface lies still before it mirrors: no glitter along the shore.
+    rough = mix(mix(rough, rough * 0.72, damp), 0.08, smoothstep(0.42, 0.55, puddle));
+    normal = normalize(mix(normal, form, smoothstep(0.0, 0.40, puddle) * 0.97));
+
+    var s: Surface;
+    s.albedo = colour;
+    s.metal = 0.0;
+    s.rough = rough;
+    s.normal = normal;
+    s.form = form;
+    s.open = in.more.w * mix(0.62 + 0.38 * height, 1.0, puddle);
+    s.glow = vec3(0.0);
+    return lit(mood, s, in.position, in.world, MESH_FLAGS_SHADOW_RECEIVER_BIT);
+}

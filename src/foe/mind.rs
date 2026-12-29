@@ -1,0 +1,442 @@
+//! What enemies want: notice, close in, wait for their turn, strike, step back.
+
+use super::Foe;
+use super::kind::{FoeAttack, FoeKind, Role};
+use crate::actor::{Act, Body};
+use crate::combat::{Hurt, Swing, Vitals, What, start};
+use crate::dice::Dice;
+use crate::hero::Hero;
+use crate::world::{Ground, Trail};
+use bevy::platform::collections::HashSet;
+use bevy::prelude::*;
+
+/// How many may strike at the same time, hand to hand and from afar.
+const TURNS: [usize; 2] = [2, 2];
+/// Where those wait whose turn it is not.
+const RING: f32 = 3.5;
+/// Seconds without a sight of the hero until a foe gives up.
+const PATIENCE: f32 = 7.0;
+/// Farther from home than this nobody follows.
+const LEASH: f32 = 34.0;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum State {
+    Resting,
+    /// Has noticed something; seconds until it moves.
+    Startled(f32),
+    Fighting,
+    Returning,
+}
+
+#[derive(Component, Debug)]
+pub struct Mind {
+    pub state: State,
+    pub home: Vec2,
+    /// Seconds until each attack can be used again.
+    ready: Vec<f32>,
+    /// Seconds until the next attack is thought of.
+    pause: f32,
+    /// It is this one's turn to strike.
+    turn: bool,
+    /// Which way it circles, and seconds until it thinks better of it.
+    side: f32,
+    swap: f32,
+    /// Seconds since it last saw the hero.
+    lost: f32,
+    /// How many changes of a long fight have happened.
+    pub turned: usize,
+}
+
+impl Mind {
+    pub fn new(kind: &FoeKind, home: Vec2, dice: &mut Dice) -> Self {
+        Self {
+            state: State::Resting,
+            home,
+            ready: kind
+                .attacks
+                .iter()
+                .map(|attack| attack.wait * dice.between(0.0, 0.5))
+                .collect(),
+            pause: dice.between(0.1, 0.6),
+            turn: false,
+            side: if dice.chance(0.5) { 1.0 } else { -1.0 },
+            swap: dice.between(1.0, 3.0),
+            lost: 0.0,
+            turned: 0,
+        }
+    }
+
+    pub fn fights(&self) -> bool {
+        matches!(self.state, State::Fighting | State::Startled(_))
+    }
+
+    /// Joins the fight after a moment.
+    pub fn startle(&mut self, delay: f32) {
+        if matches!(self.state, State::Resting | State::Returning) {
+            self.state = State::Startled(delay);
+            self.lost = 0.0;
+        }
+    }
+}
+
+/// Eyes and ears: who sees the hero or is hurt wakes the whole pack.
+pub fn notice(
+    ground: Res<Ground>,
+    mut dice: ResMut<Dice>,
+    mut hurts: MessageReader<Hurt>,
+    hero: Query<(&Transform, &Vitals), With<Hero>>,
+    mut foes: Query<(Entity, &Foe, &Vitals, &Transform, &mut Mind)>,
+) {
+    let Ok((hero, hero_vitals)) = hero.single() else {
+        return;
+    };
+    let there = hero.translation.xz();
+    let hurt: HashSet<Entity> = hurts.read().map(|hurt| hurt.to).collect();
+    let mut woken: Vec<(u32, Vec2)> = Vec::new();
+    for (entity, foe, vitals, place, mind) in &foes {
+        if vitals.dead || mind.fights() {
+            continue;
+        }
+        let at = place.translation.xz();
+        let sees =
+            !hero_vitals.dead && at.distance(there) < foe.kind.sight && ground.sees(at, there);
+        if sees || hurt.contains(&entity) {
+            woken.push((foe.pack, at));
+        }
+    }
+    if woken.is_empty() {
+        return;
+    }
+    for (_, foe, vitals, place, mut mind) in &mut foes {
+        let at = place.translation.xz();
+        let near = woken
+            .iter()
+            .filter(|(pack, _)| *pack == foe.pack)
+            .map(|(_, from)| from.distance(at))
+            .min_by(f32::total_cmp);
+        if let Some(near) = near
+            && !vitals.dead
+        {
+            mind.startle(0.15 + near * 0.05 + dice.between(0.0, 0.25));
+        }
+    }
+}
+
+/// Decides whose turn it is to strike. The nearest that is ready goes first.
+pub fn take_turns(
+    hero: Query<&Transform, With<Hero>>,
+    mut foes: Query<(Entity, &Foe, &Vitals, &Act, &Transform, &mut Mind)>,
+) {
+    let Ok(hero) = hero.single() else { return };
+    let there = hero.translation.xz();
+    for (group, most) in TURNS.into_iter().enumerate() {
+        let belongs = |role: Role| match role {
+            Role::Fighter | Role::Prowler => group == 0,
+            Role::Shooter => group == 1,
+            Role::Heavy | Role::Thief | Role::Boss => false,
+        };
+        let mut taken = 0;
+        let mut waiting: Vec<(f32, Entity)> = Vec::new();
+        for (entity, foe, vitals, act, place, mut mind) in &mut foes {
+            if !belongs(foe.kind.role) {
+                continue;
+            }
+            if vitals.dead || mind.state != State::Fighting {
+                mind.turn = false;
+            } else if mind.turn || act.deed().is_some() {
+                // A turn lasts until the attack is over.
+                taken += 1;
+            } else if mind.pause <= 0.0 && !act.busy() && mind.ready.iter().any(|wait| *wait <= 0.0)
+            {
+                waiting.push((place.translation.xz().distance(there), entity));
+            }
+        }
+        waiting.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for (distance, entity) in waiting.into_iter().take(most.saturating_sub(taken)) {
+            if distance < 14.0
+                && let Ok((.., mut mind)) = foes.get_mut(entity)
+            {
+                mind.turn = true;
+            }
+        }
+    }
+}
+
+/// The attack to use now from this distance, if any.
+fn choose(
+    kind: &'static FoeKind,
+    mind: &Mind,
+    distance: f32,
+    life: f32,
+    dice: &mut Dice,
+) -> Option<(usize, &'static FoeAttack)> {
+    let weights = kind.attacks.iter().zip(&mind.ready).map(|(attack, wait)| {
+        let fits = *wait <= 0.0
+            && distance >= attack.near.0
+            && distance <= attack.near.1
+            && life >= attack.life.0
+            && life <= attack.life.1;
+        if fits { attack.weight } else { 0.0 }
+    });
+    let index = dice.weighted(weights)?;
+    Some((index, &kind.attacks[index]))
+}
+
+type Fighter<'a> = (
+    Entity,
+    &'a Foe,
+    &'a Vitals,
+    &'a Transform,
+    &'a mut Mind,
+    &'a mut Act,
+    &'a mut Body,
+    &'a mut Swing,
+);
+
+/// Everyone's next step.
+pub fn decide(
+    time: Res<Time>,
+    ground: Res<Ground>,
+    trail: Res<Trail>,
+    mut dice: ResMut<Dice>,
+    hero: Query<(Entity, &Transform, &Vitals, &Body), (With<Hero>, Without<Foe>)>,
+    mut foes: Query<Fighter>,
+) {
+    let Ok((prey, hero, hero_vitals, hero_body)) = hero.single() else {
+        return;
+    };
+    let dt = time.delta_secs().min(0.05);
+    let there = hero.translation.xz();
+    let crowd: Vec<(Entity, Vec2, f32)> = foes
+        .iter()
+        .filter(|(_, _, vitals, ..)| !vitals.dead)
+        .map(|(entity, _, _, place, _, _, body, _)| (entity, place.translation.xz(), body.radius))
+        .collect();
+    for (entity, foe, vitals, place, mut mind, mut act, mut body, mut swing) in &mut foes {
+        if vitals.dead {
+            continue;
+        }
+        let kind = foe.kind;
+        let at = place.translation.xz();
+        let distance = at.distance(there);
+        let slow = vitals.pace();
+        for wait in &mut mind.ready {
+            *wait -= dt * slow;
+        }
+        if !act.busy() {
+            mind.pause -= dt * slow;
+        }
+        if act.busy() {
+            // An attack that has begun is this one's turn; it is over with it.
+            mind.turn = false;
+            body.wish = Vec2::ZERO;
+            continue;
+        }
+        match mind.state {
+            State::Resting => {
+                body.wish = Vec2::ZERO;
+                continue;
+            }
+            State::Startled(left) => {
+                act.posture = None;
+                body.wish = Vec2::ZERO;
+                body.look_along(there - at);
+                mind.state = if left > dt {
+                    State::Startled(left - dt)
+                } else {
+                    State::Fighting
+                };
+                continue;
+            }
+            State::Returning => {
+                if at.distance(mind.home) < 0.6 {
+                    mind.state = State::Resting;
+                    body.wish = Vec2::ZERO;
+                } else {
+                    let way = step(&ground, None, at, mind.home, body.radius);
+                    body.wish = way * (kind.run * 0.7).max(kind.walk);
+                    body.look_along(way);
+                }
+                continue;
+            }
+            State::Fighting => {}
+        }
+
+        let sees = distance < kind.sight * 1.8 && ground.sees(at, there);
+        mind.lost = if sees { 0.0 } else { mind.lost + dt };
+        if hero_vitals.dead || mind.lost > PATIENCE || at.distance(mind.home) > LEASH {
+            mind.state = State::Returning;
+            mind.turn = false;
+            continue;
+        }
+
+        let free = mind.turn || matches!(kind.role, Role::Heavy | Role::Boss);
+        let gap = distance - hero_body.radius;
+        if free
+            && mind.pause <= 0.0
+            && sees
+            && let Some((index, chosen)) = choose(kind, &mind, gap, vitals.share(), &mut dice)
+        {
+            // Shooters aim at where the hero is going to be, and not always well.
+            let mut aim = there;
+            if let What::Shots(volley) = chosen.attack.what
+                && volley.seek == 0.0
+            {
+                aim += hero_body.velocity * (distance / volley.speed) * dice.between(0.0, 0.9);
+            }
+            let track = matches!(
+                chosen.attack.what,
+                What::Strike(_) | What::Rush { .. } | What::Leap { .. }
+            );
+            start(
+                chosen.attack.clone(),
+                &mut act,
+                &mut body,
+                &mut swing,
+                at,
+                aim,
+                track.then_some(prey),
+                slow,
+            );
+            mind.ready[index] = chosen.wait * dice.between(0.85, 1.25);
+            mind.pause = dice.between(0.25, 0.8);
+            continue;
+        }
+
+        mind.swap -= dt;
+        if mind.swap <= 0.0 {
+            mind.swap = dice.between(1.6, 4.0);
+            mind.side = -mind.side;
+        }
+        let out = (at - there).normalize_or(Vec2::Y);
+        let around = out.perp() * mind.side;
+        // The farthest distance from which it can do something.
+        let reach = kind
+            .attacks
+            .iter()
+            .zip(&mind.ready)
+            .filter(|(_, wait)| **wait <= 0.4)
+            .map(|(attack, _)| attack.near.1)
+            .fold(0.0, f32::max);
+        let hunt = |speed: f32| (step(&ground, Some(&trail), at, there, body.radius), speed);
+        let (mut way, mut speed) = match kind.role {
+            Role::Boss | Role::Heavy => {
+                if gap > reach.max(1.2) * 0.9 || !sees {
+                    hunt(if gap > 6.0 { kind.run } else { kind.walk })
+                } else {
+                    (Vec2::ZERO, 0.0)
+                }
+            }
+            Role::Fighter | Role::Prowler => {
+                let ring = if kind.role == Role::Prowler {
+                    RING + 2.0
+                } else {
+                    RING
+                };
+                if !sees || distance > ring + 4.0 {
+                    hunt(kind.run)
+                } else if mind.turn && gap > reach * 0.9 {
+                    hunt(kind.run)
+                } else if mind.turn {
+                    (around, kind.walk * 0.6)
+                } else if distance > ring + 0.6 {
+                    let slower = ((distance - ring) / 3.0).clamp(0.35, 1.0);
+                    hunt(kind.run * slower)
+                } else if distance < ring - 0.7 {
+                    (out + around * 0.4, kind.walk)
+                } else {
+                    (around, kind.walk * 0.7)
+                }
+            }
+            Role::Shooter => {
+                if !sees || gap > reach.max(6.0) * 0.92 {
+                    hunt(kind.run)
+                } else if gap < 4.2 {
+                    (out + around * 0.6, kind.run * 0.8)
+                } else {
+                    (around, kind.walk * 0.6)
+                }
+            }
+            Role::Thief => (out + around * 0.35, kind.run),
+        };
+        way = way.normalize_or_zero();
+        // Backing into a wall helps nobody: slide along it.
+        if speed > 0.0 && !ground.fits(at + way * (body.radius + 0.35), body.radius * 0.9) {
+            let other = if way.dot(around) >= 0.0 {
+                way.perp()
+            } else {
+                -way.perp()
+            };
+            if ground.fits(at + other * (body.radius + 0.35), body.radius * 0.9) {
+                way = other;
+            } else {
+                mind.side = -mind.side;
+                mind.swap = 1.5;
+            }
+        }
+        let mut apart = Vec2::ZERO;
+        for (other, spot, radius) in &crowd {
+            let gap = at - *spot;
+            let near = body.radius + radius + 0.7;
+            let far = gap.length();
+            if *other != entity && far < near && far > 1e-3 {
+                apart += gap / far * (1.0 - far / near);
+            }
+        }
+        if apart != Vec2::ZERO {
+            speed = speed.max(kind.walk * 0.6 * apart.length().min(1.0));
+            way = (way + apart * 1.6).normalize_or_zero();
+        }
+        body.wish = way * speed * slow;
+        if distance < 9.0 && kind.role != Role::Thief && sees {
+            body.look_along(there - at);
+        } else {
+            body.look_along(way);
+        }
+    }
+}
+
+/// Direction of the next step on the way to a goal; the trail knows the way to the hero.
+fn step(ground: &Ground, trail: Option<&Trail>, at: Vec2, goal: Vec2, radius: f32) -> Vec2 {
+    if at.distance(goal) < 12.0 && ground.clear_way(at, goal, radius * 0.9) {
+        return (goal - at).normalize_or_zero();
+    }
+    match trail {
+        Some(trail) => trail.way(at).unwrap_or((goal - at).normalize_or_zero()),
+        None => ground
+            .path(at, goal, radius)
+            .first()
+            .map_or(Vec2::ZERO, |corner| (*corner - at).normalize_or_zero()),
+    }
+}
+
+/// Big ones change their way of fighting when they are hurt enough.
+pub fn turn_about(mut called: MessageWriter<super::Called>, mut foes: Query<Fighter>) {
+    for (entity, foe, vitals, place, mut mind, mut act, mut body, mut swing) in &mut foes {
+        let Some(turn) = foe.kind.turns.get(mind.turned) else {
+            continue;
+        };
+        if vitals.dead || vitals.share() >= turn.below || !mind.fights() {
+            continue;
+        }
+        mind.turned += 1;
+        let at = place.translation.xz();
+        let aim = at + body.way();
+        start(
+            turn.attack.clone(),
+            &mut act,
+            &mut body,
+            &mut swing,
+            at,
+            aim,
+            None,
+            1.0,
+        );
+        called.write(super::Called {
+            by: entity,
+            turn,
+            pack: foe.pack,
+            level: foe.level,
+        });
+    }
+}

@@ -1,0 +1,185 @@
+//! Enemies on a flat field: do they behave like a pack?
+
+use super::{Mind, Role, foe_kind};
+use crate::actor::{Act, Body};
+use crate::arena::Arena;
+use crate::combat::Vitals;
+use crate::hero::{Arsenal, ClassId};
+use crate::world::{Ground, TALL};
+use bevy::prelude::*;
+
+fn ring(count: usize, radius: f32) -> impl Iterator<Item = Vec2> {
+    (0..count).map(move |i| Vec2::from_angle(i as f32 * 0.35) * radius)
+}
+
+/// A hero who does nothing and cannot fall.
+fn patient(ground: Ground) -> Arena {
+    let mut arena = Arena::new(ClassId::Warden, 1, ground, 11);
+    let hero = arena.hero;
+    arena.change::<Vitals>(hero, |vitals| {
+        vitals.most = 1e6;
+        vitals.life = 1e6;
+    });
+    arena
+}
+
+#[test]
+fn a_pack_surrounds_the_hero_and_strikes_in_turns() {
+    let mut arena = patient(Ground::flat(1));
+    let pack: Vec<Entity> = ring(6, 9.0)
+        .map(|at| arena.foe("skeleton", at, 1))
+        .collect();
+    arena.run(4.0);
+    let mut most = 0;
+    let (mut crowded, mut frames) = (0, 0);
+    let mut widest: f32 = 0.0;
+    for _ in 0..600 {
+        arena.step();
+        let busy = pack
+            .iter()
+            .filter(|foe| arena.get::<Act>(**foe).deed().is_some())
+            .count();
+        most = most.max(busy);
+        let spots: Vec<Vec2> = pack.iter().map(|foe| arena.at(*foe)).collect();
+        for (i, a) in spots.iter().enumerate() {
+            for b in &spots[i + 1..] {
+                frames += 1;
+                crowded += (a.distance(*b) < 0.72) as usize;
+            }
+        }
+        let mut angles: Vec<f32> = spots.iter().map(|spot| spot.to_angle()).collect();
+        angles.sort_by(f32::total_cmp);
+        let gap = angles
+            .windows(2)
+            .map(|pair| pair[1] - pair[0])
+            .chain([angles[0] + std::f32::consts::TAU - angles[5]])
+            .fold(0.0, f32::max);
+        widest = widest.max(std::f32::consts::TAU - gap);
+    }
+    assert!(arena.struck(arena.hero) >= 6, "they do strike");
+    assert!(most <= 3, "{most} at once");
+    assert!(crowded * 50 < frames, "{crowded} of {frames} too close");
+    assert!(widest > 3.4, "they only stand within {widest} radians");
+}
+
+#[test]
+fn shooters_keep_their_distance_and_look_for_a_free_line() {
+    let mut ground = Ground::flat(1);
+    ground.block(Vec2::new(-4.0, 4.0), Vec2::new(4.0, 4.5), TALL);
+    let mut arena = patient(ground);
+    let foe = arena.foe("marksman", Vec2::new(0.0, 8.0), 1);
+    arena.change::<Mind>(foe, |mind| mind.startle(0.1));
+    arena.run(12.0);
+    assert!(arena.struck(arena.hero) >= 2, "it found a line");
+    let gap = arena.at(foe).length();
+    assert!((3.5..14.0).contains(&gap), "stands {gap} m away");
+}
+
+#[test]
+fn whoever_sees_nothing_goes_home() {
+    let mut arena = patient(Ground::flat(2));
+    let foe = arena.foe("skeleton", Vec2::new(8.0, 0.0), 1);
+    arena.run(2.0);
+    assert!(arena.get::<Mind>(foe).fights());
+    let hero = arena.hero;
+    arena.change::<Transform>(hero, |place| {
+        place.translation = Vec3::new(-55.0, 0.0, -55.0)
+    });
+    arena.run(25.0);
+    assert!(!arena.get::<Mind>(foe).fights());
+    assert!(arena.at(foe).distance(Vec2::new(8.0, 0.0)) < 1.5);
+}
+
+#[test]
+fn one_that_is_hurt_wakes_its_pack() {
+    let mut arena = patient(Ground::flat(2));
+    let near = arena.foe("skeleton", Vec2::new(0.0, 14.0), 1);
+    let far = arena.foe("skeleton", Vec2::new(3.0, 18.0), 1);
+    arena.run(1.0);
+    assert!(!arena.get::<Mind>(far).fights());
+    let hero = arena.hero;
+    arena.app.world_mut().write_message(crate::combat::Blow {
+        by: Some(hero),
+        to: near,
+        damage: 1.0,
+        kind: default(),
+        crit: false,
+        push: Vec2::ZERO,
+        shake: 0.0,
+        gift: default(),
+    });
+    arena.run(1.5);
+    assert!(arena.get::<Mind>(near).fights() && arena.get::<Mind>(far).fights());
+}
+
+#[test]
+fn an_evasion_at_the_right_moment_costs_no_life() {
+    let mut arena = Arena::new(ClassId::Warden, 1, Ground::flat(1), 3);
+    let foe = arena.foe("skeleton", Vec2::new(0.0, 2.2), 1);
+    let hero = arena.hero;
+    let full = arena.life(hero);
+    let mut dodged = 0;
+    let mut last = 0;
+    for _ in 0..1_800 {
+        let act = arena.get::<Act>(foe);
+        let falls = act.deed().is_some_and(|deed| deed.time > deed.windup - 0.2);
+        let serial = act.serial();
+        let ready = arena.get::<Arsenal>(hero).evades >= 1.0;
+        let now = falls && ready && serial != last;
+        if now {
+            last = serial;
+            dodged += 1;
+        }
+        arena.intent().evade = now;
+        arena.step();
+        if dodged >= 3 {
+            break;
+        }
+    }
+    arena.intent().evade = false;
+    arena.run(0.5);
+    assert!(dodged >= 3, "only {dodged} attacks came");
+    assert_eq!(arena.life(hero), full);
+}
+
+#[test]
+fn a_body_falls_to_ashes() {
+    let mut arena = patient(Ground::flat(1));
+    let foe = arena.foe("skeleton", Vec2::new(0.0, 5.0), 1);
+    arena.run(0.1);
+    arena.change::<Vitals>(foe, |vitals| vitals.life = 1.0);
+    arena.app.world_mut().write_message(crate::combat::Blow {
+        by: None,
+        to: foe,
+        damage: 50.0,
+        kind: default(),
+        crit: false,
+        push: Vec2::ZERO,
+        shake: 0.0,
+        gift: default(),
+    });
+    arena.run(1.0);
+    assert!(arena.get::<Act>(foe).fall.is_some());
+    assert!(!arena.get::<Body>(foe).solid);
+    arena.run(4.0);
+    assert!(arena.app.world().get_entity(foe).is_err());
+}
+
+#[test]
+fn every_foe_of_the_data_finds_something_to_do() {
+    for id in [
+        "skeleton",
+        "acolyte",
+        "bonestalker",
+        "marksman",
+        "brute",
+        "vhal",
+        "malrec",
+    ] {
+        let mut arena = patient(Ground::flat(1));
+        arena.foe(id, Vec2::new(0.0, 7.0), 1);
+        arena.run(14.0);
+        assert!(foe_kind(id).1.role != Role::Thief);
+        assert!(arena.struck(arena.hero) >= 2, "{id} never hits");
+    }
+}

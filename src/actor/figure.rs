@@ -1,0 +1,291 @@
+//! Figures and moves as files: `figures/<name>.fig` with its pictures beside it, and
+//! `figures/moves.bin`, the library everyone shares. `tools/cast` makes both.
+
+use super::pose::{BONES, PARENT, Pose, Spot};
+use crate::pictures::{shrink, texture};
+use bevy::asset::{AssetLoader, LoadContext, RenderAssetUsages, io::Reader};
+use bevy::image::{CompressedImageFormats, ImageSampler, ImageType};
+use bevy::mesh::skinning::SkinnedMeshInverseBindposes;
+use bevy::mesh::{Indices, PrimitiveTopology, VertexAttributeValues};
+use bevy::platform::collections::HashMap;
+use bevy::prelude::*;
+use serde::Deserialize;
+
+/// Side of the largest picture of a figure that goes to the graphics card.
+const SIDE: usize = if cfg!(target_arch = "wasm32") {
+    512
+} else {
+    1024
+};
+
+#[derive(Asset, TypePath)]
+pub struct Figure {
+    pub mesh: Handle<Mesh>,
+    pub bind: Handle<SkinnedMeshInverseBindposes>,
+    /// Colour; shape and glow; openness, roughness and metal.
+    pub pictures: [Handle<Image>; 3],
+    /// Where each bone begins in its parent's axes.
+    pub joints: [Vec3; BONES],
+    /// The bones as the mesh was made.
+    pub rest: [Spot; BONES],
+    /// Where a cloak hangs, from the right shoulder to the left.
+    pub cape: Vec<Vec3>,
+}
+
+type Triple = [f32; 3];
+type Turn = [f32; 4];
+
+#[derive(Deserialize)]
+struct FigureHeader {
+    vertices: usize,
+    triangles: usize,
+    rest: Vec<(Triple, Turn)>,
+    cape: Vec<Triple>,
+}
+
+/// Splits a file into its header and what follows.
+fn open<'a, T: Deserialize<'a>>(bytes: &'a [u8], magic: &[u8; 4]) -> Result<(T, &'a [u8]), String> {
+    if bytes.get(..4) != Some(magic) {
+        return Err("not the expected kind of file".into());
+    }
+    let length = bytes.get(4..8).ok_or("cut off")?;
+    let length = u32::from_le_bytes(length.try_into().unwrap()) as usize;
+    let text = bytes.get(8..8 + length).ok_or("cut off")?;
+    let header = ron::de::from_bytes(text).map_err(|error| error.to_string())?;
+    Ok((header, &bytes[8 + length..]))
+}
+
+const ROW: usize = 28;
+
+fn read_figure(bytes: &[u8]) -> Result<(Mesh, Vec<Mat4>, FigureHeader), String> {
+    let (header, body): (FigureHeader, _) = open(bytes, b"FIGR")?;
+    let (count, corners) = (header.vertices, header.triangles * 3);
+    if body.len() != count * ROW + corners * 2 || header.rest.len() != BONES {
+        return Err("sizes do not fit together".into());
+    }
+    let (rows, corners) = body.split_at(count * ROW);
+    let mut places = Vec::with_capacity(count);
+    let mut normals = Vec::with_capacity(count);
+    let mut layout = Vec::with_capacity(count);
+    let mut joints = Vec::with_capacity(count);
+    let mut weights = Vec::with_capacity(count);
+    for row in rows.chunks_exact(ROW) {
+        let float = |at: usize| f32::from_le_bytes(row[at..at + 4].try_into().unwrap());
+        let short = |at: usize| u16::from_le_bytes([row[at], row[at + 1]]) as f32 / 65535.0;
+        places.push([float(0), float(4), float(8)]);
+        let normal = Vec3::new(
+            f32::from(row[12] as i8),
+            f32::from(row[13] as i8),
+            f32::from(row[14] as i8),
+        );
+        normals.push(normal.normalize_or(Vec3::Y).to_array());
+        layout.push([short(16), short(18)]);
+        joints.push(std::array::from_fn::<u16, 4, _>(|i| u16::from(row[20 + i])));
+        weights.push(std::array::from_fn::<f32, 4, _>(|i| {
+            f32::from(row[24 + i]) / 255.0
+        }));
+    }
+    let corners = corners
+        .chunks_exact(2)
+        .map(|c| u16::from_le_bytes([c[0], c[1]]))
+        .collect();
+    let mesh = Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::RENDER_WORLD,
+    )
+    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, places)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, layout)
+    .with_inserted_attribute(
+        Mesh::ATTRIBUTE_JOINT_INDEX,
+        VertexAttributeValues::Uint16x4(joints),
+    )
+    .with_inserted_attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT, weights)
+    .with_inserted_indices(Indices::U16(corners));
+    let bind = header
+        .rest
+        .iter()
+        .map(|&(at, turn)| {
+            Mat4::from_rotation_translation(Quat::from_array(turn), at.into()).inverse()
+        })
+        .collect();
+    Ok((mesh, bind, header))
+}
+
+#[derive(Default, TypePath)]
+pub struct FigureLoader;
+
+impl AssetLoader for FigureLoader {
+    type Asset = Figure;
+    type Settings = ();
+    type Error = BevyError;
+
+    async fn load(
+        &self,
+        reader: &mut dyn Reader,
+        _: &(),
+        context: &mut LoadContext<'_>,
+    ) -> Result<Figure, BevyError> {
+        let mut bytes = Vec::new();
+        reader.read_to_end(&mut bytes).await?;
+        let (mesh, bind, header) = read_figure(&bytes)?;
+        let path = context.path().path().with_extension("");
+        let stem = path.to_string_lossy().into_owned();
+        let mut pictures = Vec::with_capacity(3);
+        for (part, srgb) in [("c", true), ("n", false), ("s", false)] {
+            let file = context
+                .read_asset_bytes(format!("{stem}_{part}.jpg"))
+                .await?;
+            let picture = Image::from_buffer(
+                &file,
+                ImageType::Extension("jpg"),
+                CompressedImageFormats::NONE,
+                srgb,
+                ImageSampler::Default,
+                RenderAssetUsages::MAIN_WORLD,
+            )?;
+            let side = (picture.width() as usize).min(SIDE);
+            let mut sizes = Vec::new();
+            shrink(&picture, srgb, side, &mut sizes);
+            pictures.push(context.add_labeled_asset(part, texture(sizes, srgb, side, None)));
+        }
+        let rest: [Spot; BONES] = std::array::from_fn(|i| Spot {
+            at: header.rest[i].0.into(),
+            turn: Quat::from_array(header.rest[i].1),
+        });
+        Ok(Figure {
+            mesh: context.add_labeled_asset("mesh", mesh),
+            bind: context.add_labeled_asset("bind", SkinnedMeshInverseBindposes::from(bind)),
+            pictures: pictures.try_into().expect("three pictures"),
+            joints: std::array::from_fn(|i| {
+                let parent = rest[PARENT[i]];
+                parent.turn.inverse() * (rest[i].at - parent.at)
+            }),
+            rest,
+            cape: header.cape.iter().map(|&at| at.into()).collect(),
+        })
+    }
+
+    fn extensions(&self) -> &[&str] {
+        &["fig"]
+    }
+}
+
+/// One move of the library.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Clip {
+    name: String,
+    first: usize,
+    frames: usize,
+    /// Moment of contact as a share of the clip.
+    pub hit: f32,
+    /// Metres per second the ground passes under the feet.
+    pub stride: f32,
+    /// Share of the clip at which the left foot is farthest ahead.
+    pub lead: f32,
+    #[serde(rename = "loop")]
+    pub looped: bool,
+}
+
+#[derive(Deserialize)]
+struct MovesHeader {
+    fps: f32,
+    bones: usize,
+    clips: Vec<Clip>,
+}
+
+#[derive(Asset, TypePath)]
+pub struct Moves {
+    fps: f32,
+    clips: Vec<Clip>,
+    names: HashMap<String, usize>,
+    frames: Vec<i16>,
+}
+
+const WIDTH: usize = 3 + BONES * 4;
+
+impl Moves {
+    fn read(bytes: &[u8]) -> Result<Self, String> {
+        let (header, body): (MovesHeader, _) = open(bytes, b"MOVE")?;
+        let total: usize = header.clips.iter().map(|clip| clip.frames).sum();
+        if header.bones != BONES || body.len() != total * WIDTH * 2 {
+            return Err("sizes do not fit together".into());
+        }
+        Ok(Self {
+            fps: header.fps,
+            names: header
+                .clips
+                .iter()
+                .enumerate()
+                .map(|(i, clip)| (clip.name.clone(), i))
+                .collect(),
+            clips: header.clips,
+            frames: body
+                .chunks_exact(2)
+                .map(|c| i16::from_le_bytes([c[0], c[1]]))
+                .collect(),
+        })
+    }
+
+    /// The clip of that name. A missing one is a mistake in the data files.
+    pub fn clip(&self, name: &str) -> &Clip {
+        let index = self.names.get(name);
+        &self.clips[*index.unwrap_or_else(|| panic!("no move is called {name}"))]
+    }
+
+    /// Seconds a clip takes at its own speed.
+    pub fn length(&self, clip: &Clip) -> f32 {
+        (clip.frames - 1) as f32 / self.fps
+    }
+
+    /// The pose at a share of the clip.
+    pub fn pose(&self, clip: &Clip, share: f32) -> Pose {
+        let last = (clip.frames - 1) as f32;
+        let at = if clip.looped {
+            share.rem_euclid(1.0) * last
+        } else {
+            share.clamp(0.0, 1.0) * last
+        };
+        let low = (at as usize).min(clip.frames - 1);
+        let high = (low + 1).min(clip.frames - 1);
+        let mut pose = self.frame(clip.first + low);
+        pose.mix(&self.frame(clip.first + high), at - low as f32);
+        pose
+    }
+
+    fn frame(&self, index: usize) -> Pose {
+        let row = &self.frames[index * WIDTH..(index + 1) * WIDTH];
+        let value = |i: usize| f32::from(row[i]);
+        Pose {
+            hips: Vec3::new(value(0), value(1), value(2)) / 8192.0,
+            turns: std::array::from_fn(|i| {
+                let i = 3 + i * 4;
+                Quat::from_xyzw(value(i), value(i + 1), value(i + 2), value(i + 3)).normalize()
+            }),
+        }
+    }
+}
+
+#[derive(Default, TypePath)]
+pub struct MovesLoader;
+
+impl AssetLoader for MovesLoader {
+    type Asset = Moves;
+    type Settings = ();
+    type Error = BevyError;
+
+    async fn load(
+        &self,
+        reader: &mut dyn Reader,
+        _: &(),
+        _: &mut LoadContext<'_>,
+    ) -> Result<Moves, BevyError> {
+        let mut bytes = Vec::new();
+        reader.read_to_end(&mut bytes).await?;
+        Ok(Moves::read(&bytes)?)
+    }
+
+    fn extensions(&self) -> &[&str] {
+        &["bin"]
+    }
+}

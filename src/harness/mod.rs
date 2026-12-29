@@ -10,7 +10,9 @@
 
 mod script;
 
-use crate::{GameState, OpenArpgRuntimeConfig, build_app};
+use crate::options::Options;
+use crate::world::Ground;
+use crate::{GameState, app};
 use bevy::{
     camera::RenderTarget,
     input::{
@@ -47,12 +49,7 @@ enum Cursor {
     Away,
     Screen(Vec2),
     Ground(Vec3),
-    NearestEnemy,
 }
-
-/// Keeps the hero alive through a scripted fight.
-#[derive(Resource, Default)]
-struct Undying(bool);
 
 pub fn capture(args: impl Iterator<Item = String>) {
     let mut size = UVec2::new(1280, 720);
@@ -92,9 +89,9 @@ struct Stage {
 
 impl Stage {
     fn new(size: UVec2, out: PathBuf) -> Self {
-        let mut config = OpenArpgRuntimeConfig::from_env_and_args(["--no-audio"]);
-        config.offscreen = true;
-        let mut app = build_app(config);
+        let mut options = Options::from_env_and_args(["--no-audio"]);
+        options.offscreen = true;
+        let mut app = app::build(options);
         let mut target =
             Image::new_target_texture(size.x, size.y, TextureFormat::Rgba8UnormSrgb, None);
         target.texture_descriptor.usage |= TextureUsages::COPY_SRC;
@@ -103,15 +100,13 @@ impl Stage {
             image: image.clone(),
         });
         app.init_resource::<Cursor>()
-            .init_resource::<Undying>()
             .add_systems(
                 PreUpdate,
                 (place_cursor, aim_ui_at_window)
                     .chain()
                     .before(UiSystems::Focus),
             )
-            .add_systems(PreUpdate, aim_ui_at_image.after(UiSystems::Focus))
-            .add_systems(Last, keep_alive);
+            .add_systems(PreUpdate, aim_ui_at_image.after(UiSystems::Focus));
         let window = app
             .world_mut()
             .spawn((
@@ -155,12 +150,17 @@ impl Stage {
         }
     }
 
-    /// Lets pending screenshots reach the disk.
+    /// Runs on until the last picture has come back from the graphics card.
     fn settle(&mut self) {
-        for _ in 0..12 {
+        for _ in 0..2_000 {
             self.app.update();
+            let world = self.app.world_mut();
+            if world.query::<&Screenshot>().iter(world).next().is_none() {
+                return;
+            }
             std::thread::sleep(Duration::from_millis(5));
         }
+        panic!("the last pictures never came back");
     }
 
     fn save_frame(&mut self, path: PathBuf) {
@@ -248,19 +248,15 @@ impl Stage {
                     .insert_resource(position.map_or(Cursor::Away, Cursor::Screen));
             }
             Command::Aim(target) => {
+                let height = self.app.world().resource::<Ground>().height(target);
                 self.app
-                    .insert_resource(target.map_or(Cursor::NearestEnemy, |p| {
-                        Cursor::Ground(Vec3::new(p.x, 0.0, p.y))
-                    }));
+                    .insert_resource(Cursor::Ground(Vec3::new(target.x, height, target.y)));
             }
             Command::Touch {
                 phase,
                 position,
                 id,
             } => self.touch(phase, position, id),
-            Command::Undying(on) => {
-                self.app.insert_resource(Undying(on));
-            }
             Command::World(change) => {
                 change.apply(self.app.world_mut());
                 self.app.update();
@@ -273,8 +269,6 @@ fn place_cursor(
     cursor: Res<Cursor>,
     mut windows: Query<&mut Window, With<PrimaryWindow>>,
     cameras: Query<(&Camera, &GlobalTransform), With<Camera3d>>,
-    hero: Query<&Transform, With<crate::player::Player>>,
-    enemies: Query<&Transform, With<crate::enemy::Enemy>>,
 ) {
     let Ok(mut window) = windows.single_mut() else {
         return;
@@ -287,16 +281,6 @@ fn place_cursor(
         Cursor::Away => None,
         Cursor::Screen(position) => Some(position),
         Cursor::Ground(point) => on_screen(point),
-        Cursor::NearestEnemy => hero.single().ok().and_then(|hero| {
-            enemies
-                .iter()
-                .map(|enemy| enemy.translation)
-                .min_by(|a, b| {
-                    a.distance_squared(hero.translation)
-                        .total_cmp(&b.distance_squared(hero.translation))
-                })
-                .and_then(on_screen)
-        }),
     };
     window.set_cursor_position(position);
 }
@@ -314,16 +298,5 @@ fn aim_ui_at_image(
 ) {
     for mut target in &mut targets {
         *target.bypass_change_detection() = offscreen.image.clone().into();
-    }
-}
-
-fn keep_alive(
-    undying: Res<Undying>,
-    mut hero: Query<&mut crate::player::Health, With<crate::player::Player>>,
-) {
-    if undying.0 {
-        for mut health in &mut hero {
-            health.current = health.current.max(health.max * 0.5);
-        }
     }
 }

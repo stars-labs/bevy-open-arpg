@@ -1,0 +1,623 @@
+//! The ground as the rules know it: height, and what stops feet, sight and shots.
+//!
+//! Every chunk holds a lattice of heights (the same one the terrain mesh is
+//! drawn from) and a grid of quarter-metre cells filled from the ground plans
+//! of the pieces that stand there. All movement, sight and path finding asks
+//! this one structure, so the rules cannot disagree with the picture.
+
+use bevy::platform::collections::HashMap;
+use bevy::prelude::*;
+use std::cmp::Reverse;
+use std::collections::BinaryHeap;
+
+/// Side of a chunk in metres.
+pub const CHUNK: f32 = 32.0;
+/// Distance between height samples.
+pub const STEP: f32 = 0.5;
+/// Height samples per chunk side, both borders included.
+pub const SAMPLES: usize = (CHUNK / STEP) as usize + 1;
+/// Side of a cell in metres.
+pub const CELL: f32 = 0.25;
+/// Cells per chunk side.
+pub const CELLS: usize = (CHUNK / CELL) as usize;
+
+/// Stops feet, not sight: rubble, parapets, tombs.
+pub const LOW: u8 = 1;
+/// Stops feet, sight and shots: walls, piers, big rocks.
+pub const TALL: u8 = 2;
+/// Too steep to climb.
+pub const STEEP: u8 = 4;
+/// Deep water.
+pub const WATER: u8 = 8;
+/// A drop.
+pub const DROP: u8 = 16;
+
+pub struct GroundChunk {
+    pub heights: Box<[f32]>,
+    pub cells: Box<[u8]>,
+}
+
+impl GroundChunk {
+    #[cfg(any(test, feature = "harness"))]
+    pub fn flat() -> Self {
+        Self {
+            heights: vec![0.0; SAMPLES * SAMPLES].into(),
+            cells: vec![0; CELLS * CELLS].into(),
+        }
+    }
+}
+
+#[derive(Resource, Default)]
+pub struct Ground {
+    chunks: HashMap<IVec2, GroundChunk>,
+}
+
+pub fn chunk_of(at: Vec2) -> IVec2 {
+    (at / CHUNK).floor().as_ivec2()
+}
+
+fn cell_of(at: Vec2) -> IVec2 {
+    (at / CELL).floor().as_ivec2()
+}
+
+fn cell_middle(cell: IVec2) -> Vec2 {
+    (cell.as_vec2() + 0.5) * CELL
+}
+
+impl Ground {
+    pub fn insert(&mut self, chunk: IVec2, data: GroundChunk) {
+        self.chunks.insert(chunk, data);
+    }
+
+    pub fn remove(&mut self, chunk: IVec2) {
+        self.chunks.remove(&chunk);
+    }
+
+    pub fn clear(&mut self) {
+        self.chunks.clear();
+    }
+
+    /// Level ground, `half` squares to every side of the middle.
+    #[cfg(any(test, feature = "harness"))]
+    pub fn flat(half: i32) -> Self {
+        let mut ground = Self::default();
+        for z in -half..half {
+            for x in -half..half {
+                ground.insert(IVec2::new(x, z), GroundChunk::flat());
+            }
+        }
+        ground
+    }
+
+    /// Fills a rectangle with something that stands in the way.
+    #[cfg(any(test, feature = "harness"))]
+    pub fn block(&mut self, low: Vec2, high: Vec2, kind: u8) {
+        let side = CELLS as i32;
+        let (low, high) = (cell_of(low), cell_of(high));
+        for z in low.y..high.y {
+            for x in low.x..high.x {
+                let cell = IVec2::new(x, z);
+                let chunk = cell.div_euclid(IVec2::splat(side));
+                if let Some(data) = self.chunks.get_mut(&chunk) {
+                    let local = cell - chunk * side;
+                    data.cells[(local.y * side + local.x) as usize] = kind;
+                }
+            }
+        }
+    }
+
+    /// Whether the square around a point is built.
+    pub fn there(&self, at: Vec2) -> bool {
+        self.chunks.contains_key(&chunk_of(at))
+    }
+
+    /// Height of the drawn surface: the two triangles of a lattice square.
+    pub fn height(&self, at: Vec2) -> f32 {
+        let chunk = chunk_of(at);
+        let Some(data) = self.chunks.get(&chunk) else {
+            return 0.0;
+        };
+        let local = (at - chunk.as_vec2() * CHUNK) / STEP;
+        let last = (SAMPLES - 2) as f32;
+        let corner = local.floor().clamp(Vec2::ZERO, Vec2::splat(last));
+        let part = (local - corner).clamp(Vec2::ZERO, Vec2::ONE);
+        let (x, z) = (corner.x as usize, corner.y as usize);
+        let h = |x: usize, z: usize| data.heights[z * SAMPLES + x];
+        let (a, b, c, d) = (h(x, z), h(x + 1, z), h(x, z + 1), h(x + 1, z + 1));
+        if part.x + part.y <= 1.0 {
+            a + (b - a) * part.x + (c - a) * part.y
+        } else {
+            d + (c - d) * (1.0 - part.x) + (b - d) * (1.0 - part.y)
+        }
+    }
+
+    /// Puts a point of the plan onto the ground.
+    pub fn place(&self, at: Vec2) -> Vec3 {
+        Vec3::new(at.x, self.height(at), at.y)
+    }
+
+    fn cell(&self, cell: IVec2) -> u8 {
+        let side = CELLS as i32;
+        let chunk = cell.div_euclid(IVec2::splat(side));
+        self.chunks.get(&chunk).map_or(0, |data| {
+            let local = cell - chunk * side;
+            data.cells[(local.y * side + local.x) as usize]
+        })
+    }
+
+    pub fn flags(&self, at: Vec2) -> u8 {
+        self.cell(cell_of(at))
+    }
+
+    /// Whether a body of this radius fits here.
+    pub fn fits(&self, at: Vec2, radius: f32) -> bool {
+        let (low, high) = (cell_of(at - radius), cell_of(at + radius));
+        for z in low.y..=high.y {
+            for x in low.x..=high.x {
+                let cell = IVec2::new(x, z);
+                if self.cell(cell) != 0 && nearest_in_cell(cell, at).distance(at) < radius {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
+    /// Walks a body along `delta`; it slides along what it touches.
+    pub fn walk(&self, from: Vec2, delta: Vec2, radius: f32) -> Vec2 {
+        let length = delta.length();
+        if length < 1e-6 {
+            return self.push_out(from, radius);
+        }
+        let steps = (length / (radius * 0.4).min(0.12)).ceil().max(1.0);
+        let step = delta / steps;
+        let mut at = from;
+        for _ in 0..steps as usize {
+            let next = self.push_out(at + step, radius);
+            // Never let the push carry a body through a wall.
+            if next.distance(at) > step.length() * 2.5 + 0.02 && self.fits(at, radius * 0.98) {
+                break;
+            }
+            at = next;
+        }
+        at
+    }
+
+    fn push_out(&self, mut at: Vec2, radius: f32) -> Vec2 {
+        for _ in 0..4 {
+            let (low, high) = (cell_of(at - radius), cell_of(at + radius));
+            let mut worst: Option<(f32, Vec2)> = None;
+            for z in low.y..=high.y {
+                for x in low.x..=high.x {
+                    let cell = IVec2::new(x, z);
+                    if self.cell(cell) == 0 {
+                        continue;
+                    }
+                    let near = nearest_in_cell(cell, at);
+                    let away = at - near;
+                    let distance = away.length();
+                    let (depth, direction) = if distance > 1e-4 {
+                        (radius - distance, away / distance)
+                    } else {
+                        let out = at - cell_middle(cell);
+                        (radius, self.way_out(cell, out))
+                    };
+                    if depth > 1e-4 && worst.is_none_or(|(most, _)| depth > most) {
+                        worst = Some((depth, direction));
+                    }
+                }
+            }
+            let Some((depth, direction)) = worst else {
+                break;
+            };
+            at += direction * depth;
+        }
+        at
+    }
+
+    /// For a body whose middle is inside a blocked cell: the open side next to it.
+    fn way_out(&self, cell: IVec2, lean: Vec2) -> Vec2 {
+        [IVec2::X, IVec2::NEG_X, IVec2::Y, IVec2::NEG_Y]
+            .into_iter()
+            .filter(|side| self.cell(cell + *side) == 0)
+            .map(|side| side.as_vec2())
+            .max_by(|a, b| a.dot(lean).total_cmp(&b.dot(lean)))
+            .unwrap_or_else(|| lean.normalize_or(Vec2::X))
+    }
+
+    /// The first point on the way where something of the given kinds stands.
+    pub fn first_hit(&self, from: Vec2, to: Vec2, kinds: u8) -> Option<Vec2> {
+        let line = to - from;
+        let length = line.length();
+        if length < 1e-6 {
+            return None;
+        }
+        let way = line / length;
+        let mut cell = cell_of(from);
+        let sign = IVec2::new(
+            if way.x > 0.0 { 1 } else { -1 },
+            if way.y > 0.0 { 1 } else { -1 },
+        );
+        let edge = |axis: usize, cell: IVec2| {
+            let border = (cell[axis] + (sign[axis] > 0) as i32) as f32 * CELL;
+            if way[axis].abs() < 1e-8 {
+                f32::INFINITY
+            } else {
+                (border - from[axis]) / way[axis]
+            }
+        };
+        let mut travelled = 0.0;
+        while travelled <= length {
+            if self.cell(cell) & kinds != 0 {
+                return Some(from + way * travelled);
+            }
+            let (x, y) = (edge(0, cell), edge(1, cell));
+            if x < y {
+                travelled = x;
+                cell.x += sign.x;
+            } else {
+                travelled = y;
+                cell.y += sign.y;
+            }
+        }
+        None
+    }
+
+    pub fn sees(&self, from: Vec2, to: Vec2) -> bool {
+        self.first_hit(from, to, TALL).is_none()
+    }
+
+    /// The closest place where a body fits, looking up to eight metres around.
+    pub fn free_near(&self, at: Vec2, radius: f32) -> Vec2 {
+        if self.fits(at, radius) {
+            return at;
+        }
+        for ring in 1..=32 {
+            let reach = ring as f32 * CELL;
+            let count = 6 + ring * 4;
+            let best = (0..count)
+                .map(|i| {
+                    let angle = i as f32 / count as f32 * std::f32::consts::TAU;
+                    at + Vec2::from_angle(angle) * reach
+                })
+                .find(|spot| self.fits(*spot, radius));
+            if let Some(spot) = best {
+                return spot;
+            }
+        }
+        at
+    }
+
+    /// Whether a body can walk the straight line.
+    pub fn clear_way(&self, from: Vec2, to: Vec2, radius: f32) -> bool {
+        let line = to - from;
+        let count = (line.length() / CELL).ceil().max(1.0);
+        (1..=count as usize).all(|i| self.fits(from + line * (i as f32 / count), radius))
+    }
+
+    /// Way around obstacles as corner points, the goal last. Goes to the
+    /// closest reachable place when the goal itself cannot be reached.
+    pub fn path(&self, from: Vec2, to: Vec2, radius: f32) -> Vec<Vec2> {
+        const GRAIN: f32 = 0.5;
+        const LIMIT: usize = 9_000;
+        let goal = self.free_near(to, radius);
+        if self.clear_way(from, goal, radius) {
+            return vec![goal];
+        }
+        let node = |at: Vec2| (at / GRAIN).round().as_ivec2();
+        let spot = |node: IVec2| node.as_vec2() * GRAIN;
+        let guess = |node: IVec2| {
+            let d = (spot(node) - goal).abs() / GRAIN;
+            (d.max_element() * 10.0 + d.min_element() * 4.14) as i32
+        };
+        let start = node(from);
+        let mut open = BinaryHeap::new();
+        let mut best: HashMap<IVec2, (i32, IVec2)> = HashMap::default();
+        best.insert(start, (0, start));
+        open.push(Reverse((guess(start), start.x, start.y)));
+        let mut nearest = (guess(start), start);
+        let mut seen = 0;
+        while let Some(Reverse((_, x, y))) = open.pop() {
+            let here = IVec2::new(x, y);
+            let cost = best[&here].0;
+            let rest = guess(here);
+            if rest < nearest.0 {
+                nearest = (rest, here);
+            }
+            if rest <= 10 {
+                break;
+            }
+            seen += 1;
+            if seen > LIMIT {
+                break;
+            }
+            for (dx, dy, price) in [
+                (1, 0, 10),
+                (-1, 0, 10),
+                (0, 1, 10),
+                (0, -1, 10),
+                (1, 1, 14),
+                (1, -1, 14),
+                (-1, 1, 14),
+                (-1, -1, 14),
+            ] {
+                let next = here + IVec2::new(dx, dy);
+                let total = cost + price;
+                if best.get(&next).is_some_and(|(known, _)| *known <= total) {
+                    continue;
+                }
+                let middle = (spot(here) + spot(next)) / 2.0;
+                if !self.fits(spot(next), radius) || !self.fits(middle, radius) {
+                    continue;
+                }
+                best.insert(next, (total, here));
+                open.push(Reverse((total + guess(next), next.x, next.y)));
+            }
+        }
+        let mut corners = Vec::new();
+        let mut here = nearest.1;
+        while here != start {
+            corners.push(spot(here));
+            here = best[&here].1;
+        }
+        corners.reverse();
+        if nearest.0 <= 10 {
+            corners.push(goal);
+        }
+        self.straighten(from, corners, radius)
+    }
+
+    /// Drops every corner that can be skipped in a straight line.
+    fn straighten(&self, from: Vec2, corners: Vec<Vec2>, radius: f32) -> Vec<Vec2> {
+        let mut way = Vec::new();
+        let (mut here, mut next) = (from, 0);
+        while next < corners.len() {
+            let mut far = next;
+            let mut probe = corners.len() - 1;
+            while probe > next {
+                if self.clear_way(here, corners[probe], radius) {
+                    far = probe;
+                    break;
+                }
+                probe = next + (probe - next) / 2;
+            }
+            here = corners[far];
+            way.push(here);
+            next = far + 1;
+        }
+        way
+    }
+}
+
+fn nearest_in_cell(cell: IVec2, at: Vec2) -> Vec2 {
+    let low = cell.as_vec2() * CELL;
+    at.clamp(low, low + CELL)
+}
+
+/// Walking distance to the hero for every half metre around, so that a pack
+/// can come through doors without a path search for each body.
+#[derive(Resource)]
+pub struct Trail {
+    corner: IVec2,
+    steps: Box<[u16]>,
+}
+
+impl Trail {
+    const GRAIN: f32 = 0.5;
+    const SIDE: i32 = 120;
+    const FAR: u16 = u16::MAX;
+    const BODY: f32 = 0.42;
+
+    pub fn refresh(&mut self, ground: &Ground, target: Vec2) {
+        let middle = (target / Self::GRAIN).round().as_ivec2();
+        self.corner = middle - Self::SIDE / 2;
+        self.steps.fill(Self::FAR);
+        let mut front = BinaryHeap::new();
+        let index = |local: IVec2| (local.y * Self::SIDE + local.x) as usize;
+        let start = middle - self.corner;
+        self.steps[index(start)] = 0;
+        front.push(Reverse((0u16, start.x, start.y)));
+        while let Some(Reverse((cost, x, y))) = front.pop() {
+            let here = IVec2::new(x, y);
+            if self.steps[index(here)] < cost || cost > 1_400 {
+                continue;
+            }
+            for (dx, dy, price) in [
+                (1, 0, 10),
+                (-1, 0, 10),
+                (0, 1, 10),
+                (0, -1, 10),
+                (1, 1, 14),
+                (1, -1, 14),
+                (-1, 1, 14),
+                (-1, -1, 14),
+            ] {
+                let next = here + IVec2::new(dx, dy);
+                if next.min_element() < 0 || next.max_element() >= Self::SIDE {
+                    continue;
+                }
+                let total = cost + price;
+                if self.steps[index(next)] <= total {
+                    continue;
+                }
+                if !ground.fits((self.corner + next).as_vec2() * Self::GRAIN, Self::BODY) {
+                    continue;
+                }
+                self.steps[index(next)] = total;
+                front.push(Reverse((total, next.x, next.y)));
+            }
+        }
+    }
+
+    fn cost(&self, node: IVec2) -> u16 {
+        let local = node - self.corner;
+        if local.min_element() < 0 || local.max_element() >= Self::SIDE {
+            return Self::FAR;
+        }
+        self.steps[(local.y * Self::SIDE + local.x) as usize]
+    }
+
+    /// Metres to walk to the hero, if there is a way.
+    pub fn distance(&self, at: Vec2) -> Option<f32> {
+        let cost = self.cost((at / Self::GRAIN).round().as_ivec2());
+        (cost != Self::FAR).then_some(cost as f32 / 10.0 * Self::GRAIN)
+    }
+
+    /// Direction of the next step towards the hero.
+    pub fn way(&self, at: Vec2) -> Option<Vec2> {
+        let node = (at / Self::GRAIN).round().as_ivec2();
+        let mut best = (self.cost(node), IVec2::ZERO);
+        for x in -2..=2 {
+            for y in -2..=2 {
+                let side = IVec2::new(x, y);
+                let cost = self.cost(node + side);
+                if cost < best.0 {
+                    best = (cost, side);
+                }
+            }
+        }
+        if best.0 == Self::FAR || best.1 == IVec2::ZERO {
+            return None;
+        }
+        ((node + best.1).as_vec2() * Self::GRAIN - at).try_normalize()
+    }
+}
+
+impl Default for Trail {
+    fn default() -> Self {
+        Self {
+            corner: IVec2::MAX / 2,
+            steps: vec![Self::FAR; (Self::SIDE * Self::SIDE) as usize].into(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A chunk drawn with letters: `#` tall, `o` low, one letter per half metre.
+    fn drawn(rows: &[&str]) -> Ground {
+        let mut chunk = GroundChunk::flat();
+        for (z, row) in rows.iter().enumerate() {
+            for (x, letter) in row.chars().enumerate() {
+                let flag = match letter {
+                    '#' => TALL,
+                    'o' => LOW,
+                    _ => continue,
+                };
+                for dz in 0..2 {
+                    for dx in 0..2 {
+                        chunk.cells[(z * 2 + dz) * CELLS + x * 2 + dx] = flag;
+                    }
+                }
+            }
+        }
+        let mut ground = Ground::default();
+        ground.insert(IVec2::ZERO, chunk);
+        ground
+    }
+
+    fn room() -> Ground {
+        drawn(&[
+            "####################",
+            "#..................#",
+            "#..................#",
+            "#.........#........#",
+            "#.........#........#",
+            "#.........#........#",
+            "#.........#........#",
+            "#.........#...ooo..#",
+            "#.........#........#",
+            "####################",
+        ])
+    }
+
+    #[test]
+    fn a_body_stops_at_a_wall_and_slides_along_it() {
+        let ground = room();
+        let start = Vec2::new(3.0, 3.0);
+        let end = ground.walk(start, Vec2::new(6.0, 0.6), 0.4);
+        assert!((end.x - 4.6).abs() < 0.03, "stopped at {end}");
+        assert!(end.y > 3.4, "slid to {end}");
+    }
+
+    #[test]
+    fn a_fast_body_does_not_jump_through_a_wall() {
+        let ground = room();
+        let end = ground.walk(Vec2::new(3.0, 3.0), Vec2::new(9.0, 0.0), 0.3);
+        assert!(end.x < 5.0, "ended at {end}");
+    }
+
+    #[test]
+    fn low_things_stop_feet_but_not_sight() {
+        let ground = room();
+        let (a, b) = (Vec2::new(6.0, 3.75), Vec2::new(9.0, 3.75));
+        assert!(ground.sees(a, b));
+        assert!(!ground.clear_way(a, b, 0.3));
+        assert!(!ground.sees(Vec2::new(3.0, 3.0), Vec2::new(8.0, 3.0)));
+    }
+
+    #[test]
+    fn a_shot_ends_on_the_face_of_the_wall() {
+        let ground = room();
+        let hit = ground.first_hit(Vec2::new(2.0, 2.5), Vec2::new(9.0, 2.5), TALL);
+        assert!((hit.unwrap().x - 5.0).abs() < 1e-3, "{hit:?}");
+    }
+
+    #[test]
+    fn a_path_leads_around_the_wall() {
+        let ground = room();
+        let (from, to) = (Vec2::new(3.0, 4.0), Vec2::new(7.0, 2.5));
+        let way = ground.path(from, to, 0.35);
+        assert_eq!(way.last(), Some(&to));
+        let mut here = from;
+        for corner in &way {
+            assert!(ground.clear_way(here, *corner, 0.3), "{way:?}");
+            here = *corner;
+        }
+        assert!(way.iter().any(|p| p.y < 1.5), "through the gap: {way:?}");
+    }
+
+    #[test]
+    fn a_path_to_a_closed_place_ends_beside_it() {
+        let ground = room();
+        let way = ground.path(Vec2::new(3.0, 3.0), Vec2::new(5.25, 3.0), 0.35);
+        let end = *way.last().unwrap();
+        assert!(ground.fits(end, 0.34), "{end}");
+        assert!(end.distance(Vec2::new(5.25, 3.0)) < 1.2, "{end}");
+    }
+
+    #[test]
+    fn the_trail_leads_every_body_to_the_hero() {
+        let ground = room();
+        let hero = Vec2::new(8.0, 2.5);
+        let mut trail = Trail::default();
+        trail.refresh(&ground, hero);
+        let mut at = Vec2::new(2.0, 4.0);
+        assert!(trail.distance(at).unwrap() > at.distance(hero) + 1.0);
+        for _ in 0..200 {
+            let Some(way) = trail.way(at) else { break };
+            at = ground.walk(at, way * 0.12, 0.35);
+        }
+        assert!(at.distance(hero) < 0.6, "ended at {at}");
+    }
+
+    #[test]
+    fn a_body_put_inside_a_wall_is_set_free() {
+        let ground = room();
+        let spot = ground.free_near(Vec2::new(5.25, 2.6), 0.4);
+        assert!(ground.fits(spot, 0.4));
+    }
+
+    #[test]
+    fn height_follows_the_drawn_triangles() {
+        let mut chunk = GroundChunk::flat();
+        chunk.heights[SAMPLES + 1] = 1.0;
+        let mut ground = Ground::default();
+        ground.insert(IVec2::ZERO, chunk);
+        assert!((ground.height(Vec2::new(0.5, 0.5)) - 1.0).abs() < 1e-5);
+        assert!((ground.height(Vec2::new(0.25, 0.25))).abs() < 1e-5);
+        assert!((ground.height(Vec2::new(0.375, 0.375)) - 0.5).abs() < 1e-5);
+    }
+}

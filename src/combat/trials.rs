@@ -1,0 +1,168 @@
+//! Attacks on a flat field: do they hit what is seen, when it is seen?
+
+use super::{Attack, Swing, Vitals, start};
+use crate::actor::{Act, Body};
+use crate::arena::{Arena, STEP};
+use crate::hero::ClassId;
+use crate::world::{Ground, TALL};
+use bevy::prelude::*;
+
+/// A hero in the middle and targets that only stand there.
+fn field(ground: Ground, targets: &[(f32, f32)]) -> (Arena, Vec<Entity>) {
+    let mut arena = Arena::new(ClassId::Warden, 1, ground, 7);
+    let targets = targets
+        .iter()
+        .map(|(x, z)| {
+            let target = arena.foe("skeleton", Vec2::new(*x, *z), 1);
+            arena.step();
+            arena.numb(target);
+            arena.change::<Vitals>(target, |vitals| {
+                vitals.most = 1e6;
+                vitals.life = 1e6;
+            });
+            target
+        })
+        .collect();
+    (arena, targets)
+}
+
+fn strike(arena: &mut Arena, attack: &str, aim: Vec2) {
+    let attack: Attack = ron::from_str(attack).expect("an attack");
+    let hero = arena.hero;
+    let from = arena.at(hero);
+    let mut entity = arena.app.world_mut().entity_mut(hero);
+    let (mut act, mut body, mut swing) = entity
+        .get_components_mut::<(&mut Act, &mut Body, &mut Swing)>()
+        .expect("a fighter");
+    start(
+        attack, &mut act, &mut body, &mut swing, from, aim, None, 1.0,
+    );
+}
+
+const SWEEP: &str = r#"(clip: "slash_a", windup: 0.3, recovery: 0.3,
+    what: Strike(Sweep(reach: 2.5, arc: 120)))"#;
+
+#[test]
+fn a_sweep_hits_those_before_the_blade_and_nobody_else() {
+    let (mut arena, targets) = field(
+        Ground::flat(1),
+        &[(0.0, 2.0), (1.6, 1.4), (0.0, -1.5), (0.0, 4.5)],
+    );
+    strike(&mut arena, SWEEP, Vec2::new(0.0, 5.0));
+    arena.run(1.0);
+    let struck: Vec<usize> = targets.iter().map(|target| arena.struck(*target)).collect();
+    assert_eq!(struck, [1, 1, 0, 0]);
+}
+
+#[test]
+fn a_blow_counts_when_the_blade_arrives() {
+    let (mut arena, _) = field(Ground::flat(1), &[(0.0, 2.0)]);
+    let begin = arena.time;
+    strike(&mut arena, SWEEP, Vec2::new(0.0, 2.0));
+    arena.run(1.0);
+    let after = arena.hurts[0].0 - begin;
+    assert!((after - 0.3).abs() < 2.5 * STEP, "after {after} s");
+}
+
+#[test]
+fn a_wall_covers_from_steel_shots_and_fire() {
+    for attack in [
+        SWEEP,
+        r#"(clip: "bow", windup: 0.2, recovery: 0.2, what: Shots((speed: 20, range: 12)))"#,
+        r#"(clip: "cast", windup: 0.2, recovery: 0.2, what: Strike(Ring(radius: 4)))"#,
+    ] {
+        let mut ground = Ground::flat(1);
+        ground.block(Vec2::new(-2.0, 0.8), Vec2::new(2.0, 1.2), TALL);
+        let (mut arena, targets) = field(ground, &[(0.0, 1.8)]);
+        strike(&mut arena, attack, Vec2::new(0.0, 2.0));
+        arena.run(1.5);
+        assert_eq!(arena.struck(targets[0]), 0, "{attack}");
+    }
+}
+
+#[test]
+fn a_rush_cuts_everyone_on_the_way_once_and_ends_at_the_wall() {
+    let mut ground = Ground::flat(1);
+    ground.block(Vec2::new(-3.0, 5.0), Vec2::new(3.0, 5.5), TALL);
+    let (mut arena, targets) = field(ground, &[(0.5, 2.0), (-0.6, 3.5), (3.0, 2.5)]);
+    strike(
+        &mut arena,
+        r#"(clip: "dash_cut", windup: 0.3, recovery: 0.3, lunge: (8, 0.25), what: Rush(width: 2))"#,
+        Vec2::new(0.0, 8.0),
+    );
+    arena.run(1.0);
+    let struck: Vec<usize> = targets.iter().map(|target| arena.struck(*target)).collect();
+    assert_eq!(struck, [1, 1, 0]);
+    let end = arena.at(arena.hero);
+    assert!(end.y > 4.0 && end.y < 4.7, "ended at {end}");
+}
+
+#[test]
+fn a_plain_shot_stops_in_the_first_body_a_piercing_one_goes_on() {
+    for (pierce, expected) in [("false", [1, 0]), ("true", [1, 1])] {
+        let (mut arena, targets) = field(Ground::flat(1), &[(0.0, 4.0), (0.1, 7.0)]);
+        let attack = format!(
+            r#"(clip: "bow", windup: 0.2, recovery: 0.2, what: Shots((speed: 25, range: 12, pierce: {pierce})))"#
+        );
+        strike(&mut arena, &attack, Vec2::new(0.0, 9.0));
+        arena.run(1.2);
+        let struck: Vec<usize> = targets.iter().map(|target| arena.struck(*target)).collect();
+        assert_eq!(struck, expected, "pierce: {pierce}");
+    }
+}
+
+#[test]
+fn a_shot_arrives_after_the_time_its_way_takes() {
+    let (mut arena, _) = field(Ground::flat(1), &[(0.0, 8.0)]);
+    let begin = arena.time;
+    strike(
+        &mut arena,
+        r#"(clip: "bow", windup: 0.2, recovery: 0.2, what: Shots((speed: 20, range: 14)))"#,
+        Vec2::new(0.0, 8.0),
+    );
+    arena.run(1.5);
+    let after = arena.hurts[0].0 - begin;
+    assert!((0.48..0.62).contains(&after), "after {after} s");
+}
+
+#[test]
+fn fire_from_the_sky_spares_who_has_left_the_mark() {
+    let (mut arena, targets) = field(Ground::flat(1), &[(0.0, 6.0), (1.0, 6.5)]);
+    strike(
+        &mut arena,
+        r#"(clip: "summon", windup: 0.2, recovery: 0.2, what: Blast((range: 10, radius: 2, delay: 0.8)))"#,
+        Vec2::new(0.0, 6.0),
+    );
+    arena.run(0.6);
+    arena.change::<Transform>(targets[0], |place| place.translation.x = 6.0);
+    arena.run(1.0);
+    assert_eq!(arena.struck(targets[0]), 0);
+    assert_eq!(arena.struck(targets[1]), 1);
+}
+
+#[test]
+fn nobody_leaps_or_blinks_through_a_wall() {
+    for what in ["Leap(range: 9, radius: 2)", "Blink(range: 9, radius: 2)"] {
+        let mut ground = Ground::flat(1);
+        ground.block(Vec2::new(-8.0, 3.0), Vec2::new(8.0, 3.5), TALL);
+        let (mut arena, _) = field(ground, &[]);
+        let attack = format!(r#"(clip: "leap_slam", windup: 0.4, recovery: 0.2, what: {what})"#);
+        strike(&mut arena, &attack, Vec2::new(0.0, 7.0));
+        arena.run(1.2);
+        let end = arena.at(arena.hero);
+        assert!(end.y < 3.0, "{what} ended at {end}");
+        assert!(end.y > 1.5, "{what} ended at {end}");
+    }
+}
+
+#[test]
+fn a_whirl_strikes_as_often_as_it_turns() {
+    let (mut arena, targets) = field(Ground::flat(1), &[(1.5, 0.0)]);
+    strike(
+        &mut arena,
+        r#"(clip: "staff_spin", windup: 0.2, recovery: 0.8, push: 0, again: (2, 0.22), what: Strike(Ring(radius: 3)))"#,
+        Vec2::new(0.0, 5.0),
+    );
+    arena.run(1.5);
+    assert_eq!(arena.struck(targets[0]), 3);
+}
