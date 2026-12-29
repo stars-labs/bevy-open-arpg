@@ -646,6 +646,29 @@ fn every_skill_talent_and_thing_has_its_picture() {
     assert!(missing.is_empty(), "{missing:?}");
 }
 
+/// Empty places and lists are drawn by other lines than full ones.
+#[test]
+fn a_hero_who_owns_nothing_can_open_every_page() {
+    let mut room = Room::new(ClassId::Warden);
+    let mut faults = Vec::new();
+    for class in ClassId::ALL {
+        room.title();
+        room.app.insert_resource(Record::new(class, 1));
+        room.go(GameState::Playing);
+        for size in [WINDOWS[0], (390.0, 844.0)] {
+            room.window(size, Lang::Chinese);
+            for page in PAGES {
+                room.open(page, Desk::default());
+                let what = format!("{class:?} {}x{} {page:?}", size.0, size.1);
+                assert!(!room.words().is_empty(), "{what}: nothing is written");
+                faults.extend(room.faults(&what));
+            }
+        }
+        room.window(WINDOWS[0], Lang::Chinese);
+    }
+    assert!(faults.is_empty(), "{}\n{}", faults.len(), faults.join("\n"));
+}
+
 /// The characters a font file has a sign for.
 fn letters_of(file: &str) -> HashSet<char> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
