@@ -163,10 +163,7 @@ pub fn dawn(parent: &mut ChildSpawnerCommands, paintings: &Paintings) {
     parent.spawn(wall(&paintings.dawn, Some(0.40)));
 }
 
-fn clear_away<T: Component>(
-    mut commands: Commands,
-    old: Query<Entity, (With<T>, Without<Goes>)>,
-) {
+fn clear_away<T: Component>(mut commands: Commands, old: Query<Entity, (With<T>, Without<Goes>)>) {
     for old in &old {
         commands
             .entity(old)
@@ -344,7 +341,9 @@ fn tell(
     let mut percent = 0.0;
     for (mut bar, mut feed) in &mut bars {
         // It never goes back, and never jumps.
-        bar.0 = bar.0.max(bar.0 + (arrived.share - bar.0) * (1.0 - (-dt * 9.0).exp()));
+        bar.0 = bar
+            .0
+            .max(bar.0 + (arrived.share - bar.0) * (1.0 - (-dt * 9.0).exp()));
         [feed.0[1], feed.0[2]] = [bar.0; 2];
         percent = (bar.0 * 100.0).round();
     }

@@ -613,7 +613,9 @@ impl Look {
     pub fn for_title(&self) -> impl Iterator<Item = UntypedHandle> + '_ {
         let fonts = self.fonts().map(|font| font.clone().untyped());
         let pictures = self.raw[..2].iter().chain(&self.heroes);
-        fonts.into_iter().chain(pictures.cloned().map(Handle::untyped))
+        fonts
+            .into_iter()
+            .chain(pictures.cloned().map(Handle::untyped))
     }
 
     /// What only the play and its pages show.
