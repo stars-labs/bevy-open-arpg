@@ -8,7 +8,7 @@ use super::wave::{Warded, Wave};
 use super::zone::Zone;
 use crate::actor::{Act, Body, Deed, Struck};
 use crate::dice::Dice;
-use crate::world::Ground;
+use crate::world::{Ground, TALL, Trail};
 use bevy::prelude::*;
 use serde::{Deserialize, Deserializer};
 
@@ -305,8 +305,9 @@ pub struct Active {
     pub way: Vec2,
     /// Whom the attacker keeps turning to until the blow is on its way.
     pub prey: Option<Entity>,
-    /// Metres it is carried.
+    /// Metres it is carried, and how far it would leap if everything were open.
     carry: f32,
+    reach: f32,
     /// Who has been cut on the way, and where the ground was last set alight.
     cut: Vec<Entity>,
     trail: Option<Vec2>,
@@ -378,14 +379,33 @@ pub fn start(
         way,
         prey,
         carry,
+        reach: carry,
         cut: Vec::new(),
         trail: None,
         arrive: None,
     });
 }
 
+/// A goal, or the spot before the wall that hides it.
+fn in_sight(ground: &Ground, from: Vec2, goal: Vec2) -> Vec2 {
+    let wall = ground.first_hit(from, goal, TALL);
+    wall.map_or(goal, |wall| from.lerp(wall, 0.94))
+}
+
+/// Where somebody comes down who leaps towards a goal: as far as feet can stand and walk on
+/// from there. Between stones that stand in a ring they would be shut in.
+pub fn landing(ground: &Ground, trail: &Trail, from: Vec2, goal: Vec2, radius: f32) -> Vec2 {
+    let goal = in_sight(ground, from, goal);
+    let count = (from.distance(goal) / 0.2).ceil().max(1.0) as usize;
+    let mut spots = (0..count).map(|i| goal.lerp(from, i as f32 / count as f32));
+    let good = spots.find(|spot| ground.fits(*spot, radius) && trail.leads_to(*spot));
+    good.unwrap_or(from)
+}
+
 /// Turns and carries the attackers along while the weapon is raised.
 pub fn carry(
+    ground: Res<Ground>,
+    trail: Res<Trail>,
     mut attackers: Query<(&Act, &mut Body, &mut Swing, &Transform)>,
     places: Query<&Transform>,
 ) {
@@ -420,6 +440,10 @@ pub fn carry(
             active.attack.lunge.1.min(deed.windup)
         };
         let begin = deed.windup - window;
+        if leaping && deed.time < begin {
+            let goal = at + active.way * active.reach;
+            active.carry = landing(&ground, &trail, at, goal, body.radius).distance(at);
+        }
         if active.carry != 0.0 && deed.time >= begin && deed.time < deed.windup {
             body.wish = active.way * active.carry / window.max(1e-3);
             if leaping {
@@ -474,6 +498,7 @@ pub fn perform(
     mut warded: MessageWriter<Warded>,
     mut dice: ResMut<Dice>,
     ground: Res<Ground>,
+    trail: Res<Trail>,
     mut attackers: Query<(&mut Swing, &Act, &Power, &Vitals, &Body, &Transform)>,
     targets: Targets,
 ) {
@@ -485,14 +510,8 @@ pub fn perform(
         let attack = &active.attack;
         let (at, way) = (place.translation.xz(), active.way);
         let load = Payload::new(*entity, attack, power, vitals, at);
-        // Where a cast lands: no farther than it reaches, and not behind a wall.
-        let within = |range: f32| {
-            let goal = at + (active.aim - at).clamp_length_max(range);
-            match ground.first_hit(at, goal, crate::world::TALL) {
-                Some(wall) => at + (wall - at) * 0.94,
-                None => goal,
-            }
-        };
+        // Where a cast lands: no farther than it reaches.
+        let within = |range: f32| at + (active.aim - at).clamp_length_max(range);
         let mut aim = active.aim;
         match attack.what {
             What::Strike(shape) => {
@@ -522,7 +541,7 @@ pub fn perform(
                 for (to, there) in touched(&targets, &ground, vitals.side, ring, at, way) {
                     blows.write(load.blow(to, there, (there - at).normalize_or(way), &mut dice));
                 }
-                aim = ground.free_near(within(range), body.radius);
+                aim = landing(&ground, &trail, at, within(range), body.radius);
                 active.arrive = Some(aim);
             }
             What::Shots(volley) => {
@@ -545,7 +564,7 @@ pub fn perform(
             }
             What::Blast(mut blast) => {
                 blast.stay = blast.stay.max(attack.stay);
-                aim = within(blast.range);
+                aim = in_sight(&ground, at, within(blast.range));
                 for i in 0..blast.count {
                     let spot = if i == 0 && blast.count < 3 {
                         aim

@@ -4,7 +4,7 @@ use super::{Attack, Blow, Power, Swing, Vitals, start};
 use crate::actor::{Act, Body};
 use crate::arena::{Arena, STEP};
 use crate::hero::ClassId;
-use crate::world::{Ground, TALL};
+use crate::world::{Ground, LOW, TALL};
 use bevy::prelude::*;
 
 /// A hero in the middle and targets that only stand there.
@@ -198,6 +198,30 @@ fn nobody_leaps_or_blinks_through_a_wall() {
         let end = arena.at(arena.hero);
         assert!(end.y < 3.0, "{what} ended at {end}");
         assert!(end.y > 1.5, "{what} ended at {end}");
+    }
+}
+
+#[test]
+fn nobody_leaps_or_blinks_to_where_no_feet_lead_out() {
+    for what in ["Leap(range: 9, radius: 2)", "Blink(range: 9, radius: 2)"] {
+        let mut ground = Ground::flat(1);
+        // Low stones in a ring around (0, 5), and two metres of room between them.
+        ground.block(Vec2::new(-2.0, 3.0), Vec2::new(2.0, 7.0), LOW);
+        ground.block(Vec2::new(-1.0, 4.0), Vec2::new(1.0, 6.0), 0);
+        let (mut arena, _) = field(ground, &[]);
+        let attack = format!(r#"(clip: "leap_slam", windup: 0.4, recovery: 0.2, what: {what})"#);
+        strike(&mut arena, &attack, Vec2::new(0.0, 5.0));
+        arena.run(1.2);
+        let end = arena.at(arena.hero);
+        assert!((1.5..3.0).contains(&end.y), "{what} ended at {end}");
+        // Whoever is in there for another reason gets out that way.
+        let hero = arena.hero;
+        arena.change::<Transform>(hero, |place| place.translation = Vec3::new(0.0, 0.0, 5.0));
+        arena.run(0.4);
+        strike(&mut arena, &attack, Vec2::new(0.0, 9.0));
+        arena.run(1.2);
+        let end = arena.at(hero);
+        assert!(end.y > 7.0, "{what} ended at {end}");
     }
 }
 

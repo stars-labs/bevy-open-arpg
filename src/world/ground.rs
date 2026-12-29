@@ -413,6 +413,8 @@ fn nearest_in_cell(cell: IVec2, at: Vec2) -> Vec2 {
 pub struct Trail {
     corner: IVec2,
     steps: Box<[u16]>,
+    /// The hero stands where no feet lead out.
+    shut_in: bool,
 }
 
 impl Trail {
@@ -420,6 +422,8 @@ impl Trail {
     const SIDE: i32 = 120;
     const FAR: u16 = u16::MAX;
     const BODY: f32 = 0.42;
+    /// So many spots around the hero are no room but a gap between stones.
+    const GAP: usize = 100;
 
     pub fn refresh(&mut self, ground: &Ground, target: Vec2) {
         let middle = (target / Self::GRAIN).round().as_ivec2();
@@ -463,6 +467,13 @@ impl Trail {
                 front.push(Reverse((total, next.x, next.y)));
             }
         }
+        let reached = self.steps.iter().filter(|steps| **steps != Self::FAR);
+        self.shut_in = reached.take(Self::GAP).count() < Self::GAP;
+    }
+
+    /// Where the hero stood when it was last renewed.
+    pub fn target(&self) -> Vec2 {
+        (self.corner + Self::SIDE / 2).as_vec2() * Self::GRAIN
     }
 
     fn cost(&self, node: IVec2) -> u16 {
@@ -477,6 +488,14 @@ impl Trail {
     pub fn distance(&self, at: Vec2) -> Option<f32> {
         let cost = self.cost((at / Self::GRAIN).round().as_ivec2());
         (cost != Self::FAR).then_some(cost as f32 / 10.0 * Self::GRAIN)
+    }
+
+    /// Whether feet find a way between the hero and a place. To somebody who is shut in
+    /// every place is as good.
+    pub fn leads_to(&self, at: Vec2) -> bool {
+        let corner = (at / Self::GRAIN).floor().as_ivec2();
+        let mut nodes = [IVec2::ZERO, IVec2::X, IVec2::Y, IVec2::ONE].into_iter();
+        self.shut_in || nodes.any(|side| self.cost(corner + side) != Self::FAR)
     }
 
     /// Direction of the next step towards the hero.
@@ -504,6 +523,7 @@ impl Default for Trail {
         Self {
             corner: IVec2::MAX / 2,
             steps: vec![Self::FAR; (Self::SIDE * Self::SIDE) as usize].into(),
+            shut_in: false,
         }
     }
 }

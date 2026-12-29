@@ -10,7 +10,8 @@ mod wave;
 mod zone;
 
 pub use attack::{
-    Attack, Blast, Payload, Performed, Power, Source, Swing, Volley, What, Word, held, name, start,
+    Attack, Blast, Payload, Performed, Power, Source, Swing, Volley, What, Word, held, landing,
+    name, start,
 };
 pub use blow::{Blow, Gift, Hurt, Kind, Side, Vitals};
 pub use shape::Shape;

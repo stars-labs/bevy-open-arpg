@@ -19,6 +19,8 @@ mod wild;
 #[cfg(test)]
 pub use chunk::on_foot;
 pub use fire::Burning;
+#[cfg(test)]
+pub use ground::LOW;
 pub use ground::{Ground, STEP, TALL, Trail, way_to};
 pub use map::{Map, Pack};
 pub use material::{KitMaterial, WorldMaterials};
@@ -496,11 +498,12 @@ fn refresh_trail(
     hero: Query<&Transform, With<Hero>>,
 ) {
     *wait -= time.delta_secs();
-    if let Ok(hero) = hero.single()
-        && *wait <= 0.0
-    {
+    let Ok(hero) = hero.single() else { return };
+    let at = hero.translation.xz();
+    // Whoever is suddenly somewhere else does not wait for it.
+    if *wait <= 0.0 || trail.target().distance(at) > 5.0 {
         *wait = 0.2;
-        trail.refresh(&ground, hero.translation.xz());
+        trail.refresh(&ground, at);
     }
 }
 
