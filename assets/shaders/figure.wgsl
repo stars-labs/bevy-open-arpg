@@ -3,12 +3,12 @@
 // of its mesh: flash, ash, frost and fire, eight bits each.
 
 #import bevy_pbr::mesh_functions::get_tag
-#import "shaders/world.wgsl"::{Mood, cloud, noise}
+#import "shaders/world.wgsl"::{Mood, cloud, left, noise}
 
 #ifdef PREPASS_PIPELINE
 #import bevy_pbr::prepass_io::{FragmentOutput, VertexOutput}
 #else
-#import "shaders/world.wgsl"::{Surface, lit}
+#import "shaders/world.wgsl"::{Surface, calm, lit, over, staged}
 #import bevy_pbr::{
     forward_io::{FragmentOutput, VertexOutput},
     mesh_bindings::mesh,
@@ -35,12 +35,6 @@ struct Paint {
 
 fn marks(instance: u32) -> vec4<f32> {
     return unpack4x8unorm(get_tag(instance));
-}
-
-// Below zero where the body has fallen to ashes already.
-fn left(p: vec3<f32>, ash: f32) -> f32 {
-    let grain = cloud(p.xz * 6.0 + p.y * 2.3) * 0.6 + cloud(p.xy * 9.0 + p.z * 4.0) * 0.4;
-    return grain - (ash * 1.2 - 0.1);
 }
 
 #ifdef PREPASS_PIPELINE
@@ -96,24 +90,29 @@ fn fragment(in: VertexOutput, @builtin(front_facing) outside: bool) -> FragmentO
     let normal = normalize((t * bump.x - u * bump.y) * fit + form * up);
 
     var s: Surface;
-    s.albedo = colour * look.tint.rgb;
+    // White hair in the light of a fire is not a lamp.
+    s.albedo = min(colour * look.tint.rgb, vec3(0.60));
     s.metal = stuff.z;
-    s.rough = clamp(stuff.y, 0.22, 1.0);
+    s.rough = calm(normal, clamp(stuff.y, 0.22, 1.0));
     s.open = stuff.x;
     s.normal = normal;
     s.form = form;
     s.glow = look.glow.rgb * shape.z * (0.75 + 0.25 * sin(globals.time * 3.1 + p.x * 4.0));
 
     let v = normalize(view.world_position.xyz - p);
-    let turned = 1.0 - max(dot(normal, v), 0.0);
+    // Edges follow the form, not its scratches.
+    let soft = normalize(form * 1.6 + normal);
+    let turned = 1.0 - max(dot(soft, v), 0.0);
 
-    // Frost creeps up from the feet and out of the hollows.
+    // Frost settles on what faces the sky and grows out of the edges; under it the body stays itself.
     if mark.z > 0.0 {
-        let cover = smoothstep(0.35, 0.65, cloud(p.xz * 5.0 + p.y * 3.0) + mark.z - 0.5);
-        s.albedo = mix(s.albedo, vec3(0.55, 0.72, 0.86), cover * 0.75);
-        s.metal *= 1.0 - cover;
-        s.rough = mix(s.rough, 0.28, cover);
-        s.glow += vec3(0.04, 0.12, 0.22) * cover * (0.4 + turned);
+        let grain = cloud(p.xz * 6.0 + p.y * 3.0) * 0.6 + noise(p.xy * 31.0 + p.z * 17.0) * 0.4;
+        let cover = smoothstep(0.42, 0.72, grain * 0.7 + soft.y * 0.28 + turned * 0.30 + mark.z * 0.55 - 0.45);
+        let own = dot(s.albedo, vec3(0.3, 0.5, 0.2));
+        s.albedo = mix(s.albedo * mix(vec3(1.0), vec3(0.62, 0.86, 1.06), mark.z), vec3(0.34, 0.45, 0.54) + own * 0.5, cover * 0.72);
+        s.metal *= 1.0 - 0.8 * cover;
+        s.rough = mix(s.rough, 0.34, cover);
+        s.glow += vec3(0.05, 0.17, 0.30) * mark.z * turned * turned;
     }
     if mark.w > 0.0 {
         let lick = cloud(vec2(p.x + p.z, p.y * 0.7) * 5.0 - vec2(0.0, globals.time * 2.6));
@@ -127,17 +126,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) outside: bool) -> FragmentO
         s.glow += look.ember.rgb * (smoothstep(0.10, 0.0, burnt) * 4.0 + smoothstep(0.30, 0.0, burnt) * 0.5);
     }
 
-    // Figures stand in a light of their own that falls over the viewer's left shoulder:
-    // it lifts them off the ground wherever they are.
-    let over = normalize(view.world_from_view[1].xyz * 0.80 + view.world_from_view[2].xyz * 0.52
-        - view.world_from_view[0].xyz * 0.42);
-    let stage = mood.moonlight.rgb * 0.40 + vec3(0.150, 0.132, 0.112);
-    s.glow += s.albedo * (1.0 - 0.5 * s.metal) * mix(0.35, 1.0, stuff.x) * max(dot(normal, over), 0.0) * stage;
-
-    // The night outlines every figure on the side of the moon.
-    let edge = 1.6 * pow(turned, 2.6) * smoothstep(-0.35, 0.75, dot(normal, mood.moon.xyz)) * stuff.x;
-    s.glow += mood.sky.rgb * edge * look.tint.w;
-    s.glow = mix(s.glow, vec3(1.7, 1.35, 1.05) * (0.35 + 0.65 * turned), mark.x);
+    s.glow += staged(mood, s, v, look.tint.w);
+    // A blow flashes over the body; its form stays visible.
+    s.glow += vec3(1.7, 1.30, 0.95) * mark.x * (0.10 + 0.25 * max(dot(normal, over()), 0.0) + 0.85 * turned * turned);
 
     var out: FragmentOutput;
     out.color = lit(mood, s, in.position, in.world_position, mesh[in.instance_index].flags);

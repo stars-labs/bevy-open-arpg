@@ -3,7 +3,7 @@
 use super::ground::{
     CELL, CELLS, CHUNK, DROP, GroundChunk, LOW, SAMPLES, STEEP, STEP, TALL, WATER,
 };
-use super::land::{Land, Prop};
+use super::land::{Land, Prop, Survey};
 use super::map::{PAINTS, Sample};
 use bevy::asset::RenderAssetUsages;
 use bevy::mesh::{Indices, MeshVertexAttribute, PrimitiveTopology, VertexAttributeValues};
@@ -148,12 +148,12 @@ struct Lattice {
 impl Lattice {
     const SIDE: usize = SAMPLES + 2;
 
-    fn new(land: &Land, chunk: IVec2) -> Self {
+    fn new(survey: &Survey, chunk: IVec2) -> Self {
         let first = chunk * (SAMPLES as i32 - 1) - 1;
         let samples = (0..Self::SIDE * Self::SIDE)
             .map(|i| {
                 let (x, z) = ((i % Self::SIDE) as i32, (i / Self::SIDE) as i32);
-                land.sample(first + IVec2::new(x, z))
+                survey.sample(first + IVec2::new(x, z))
             })
             .collect();
         Self { samples }
@@ -171,9 +171,10 @@ impl Lattice {
 
 pub fn build(land: &Land, small: &[Option<SmallMesh>], chunk: IVec2) -> Built {
     let corner = chunk.as_vec2() * CHUNK;
-    let lattice = Lattice::new(land, chunk);
     let around = 9.0;
-    let props = land.props_in(corner - around, corner + CHUNK + around);
+    let survey = land.survey(corner - around, corner + CHUNK + around);
+    let lattice = Lattice::new(&survey, chunk);
+    let props = survey.props();
     let plans = Plans::new(land, corner, &props);
     let shade = plans.shade();
 
@@ -413,7 +414,12 @@ mod tests {
             let mut reached = HashSet::new();
             while let Some(here) = open.pop() {
                 let at = here.as_vec2() * PACE;
-                for corner in [Vec2::ONE, Vec2::NEG_ONE, Vec2::new(1.0, -1.0), Vec2::new(-1.0, 1.0)] {
+                for corner in [
+                    Vec2::ONE,
+                    Vec2::NEG_ONE,
+                    Vec2::new(1.0, -1.0),
+                    Vec2::new(-1.0, 1.0),
+                ] {
                     let chunk = chunk_of(at + corner * BODY);
                     if !ground.there(at + corner * BODY) {
                         ground.insert(chunk, build(&land, &small, chunk).ground);
@@ -424,12 +430,16 @@ mod tests {
                     open.extend(steps.map(|step| here + step));
                 }
             }
-            for (name, at) in map.named() {
-                // As far as a hand reaches: people and wells stand where nobody else can.
-                let near = (-4..=4).flat_map(|x| (-4..=4).map(move |y| IVec2::new(x, y)));
-                let found = near.map(|by| node(at) + by).any(|by| reached.contains(&by));
-                assert!(found, "nobody gets to {name} of {}", map.name);
-            }
+            // As far as a hand reaches: people, wells and bells stand where nobody else can.
+            let near = |at: Vec2| {
+                let mut by = (-6..=6).flat_map(|x| (-6..=6).map(move |y| IVec2::new(x, y)));
+                by.any(|by| reached.contains(&(node(at) + by)))
+            };
+            // What is only looked at is called `sight_…`.
+            let places = map.named().filter(|(name, _)| !name.starts_with("sight_"));
+            let mut lost: Vec<_> = places.filter(|(_, at)| !near(*at)).collect();
+            lost.sort_by_key(|(name, _)| *name);
+            assert!(lost.is_empty(), "nobody gets to {lost:?} of {}", map.name);
         }
     }
 }

@@ -1,0 +1,24 @@
+name	options of rig.py
+warden	--faces 16000 --size 1024 --hands closed
+stalker	--faces 16000 --size 1024 --hands closed
+embercaller	--faces 16000 --size 1024 --hands closed --glow --dye 235-325:0.45:1.35
+soulbinder	--faces 16000 --size 1024 --hands closed --glow
+spirit	--faces 10000 --size 768 --hands loose --glow --height 1.80
+skeleton	--faces 10000 --size 768 --hands closed
+bonestalker	--faces 10000 --size 768 --hands loose --height 1.80
+acolyte	--faces 10000 --size 768 --hands loose --glow
+marksman	--faces 10000 --size 768 --hands closed --glow
+brute	--faces 10000 --size 768 --hands closed --glow
+imp	--faces 10000 --size 768 --hands loose --glow
+vhal	--faces 14000 --size 1024 --hands closed
+malrec	--faces 14000 --size 1024 --hands closed --glow
+thrall	--faces 10000 --size 768 --hands closed --glow
+hollowstalker	--faces 10000 --size 768 --hands loose --height 1.80
+choiracolyte	--faces 10000 --size 768 --hands open
+cantor	--faces 10000 --size 768 --hands closed --glow
+reaver	--faces 10000 --size 768 --hands closed --glow
+vesper	--faces 14000 --size 1024 --hands closed --glow
+nyxara	--faces 14000 --size 1024 --hands closed --glow
+edda	--faces 10000 --size 768 --hands loose --glow
+quartermaster	--faces 10000 --size 768 --hands loose
+guard	--faces 10000 --size 768 --hands closed

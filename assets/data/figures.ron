@@ -5,8 +5,8 @@
 // `cloak` hangs from the shoulders: assets/figures/<cloak>.cloak says how it is cut.
 {
     // ---- heroes
-    "warden": (size: 1.06, idle: "idle_sword", walk: "jog", run: "sprint", tint: (1.72, 1.72, 1.72), rim: 3.9, cloak: "cloak_oath"),
-    "stalker": (size: 1.0, idle: "idle", walk: "jog", run: "sprint", tint: (1.72, 1.72, 1.72), rim: 3.9, cloak: "cloak_hunter"),
+    "warden": (size: 1.06, idle: "idle_guard", walk: "jog", run: "sprint", tint: (1.95, 1.90, 1.85), rim: 3.9, cloak: "cloak_oath"),
+    "stalker": (size: 1.0, idle: "idle", walk: "jog", run: "sprint", tint: (1.12, 1.10, 1.06), rim: 3.9, cloak: "cloak_hunter"),
     "embercaller": (size: 1.0, idle: "idle_polearm", walk: "jog", run: "sprint", tint: (1.61, 1.61, 1.61), rim: 3.4, glow: (5.0, 1.4, 0.2)),
     "soulbinder": (size: 1.0, idle: "idle_polearm", walk: "jog", run: "sprint", tint: (1.72, 1.72, 1.72), rim: 3.6, glow: (0.5, 3.6, 3.2)),
 
@@ -14,7 +14,7 @@
     "spirit": (size: 1.0, idle: "idle_dead_2", walk: "walk_stealth", run: "run_stealth", tint: (1.30, 1.72, 1.72), rim: 4.2, glow: (0.5, 3.6, 3.2), ember: (0.2, 2.4, 2.2)),
 
     // ---- those who live
-    "edda": (size: 0.97, idle: "idle", walk: "walk", run: "jog", tint: (1.60, 1.60, 1.60), rim: 3.2),
+    "edda": (size: 0.97, idle: "idle", walk: "walk", run: "jog", tint: (1.28, 1.28, 1.30), rim: 3.2),
     "quartermaster": (size: 1.04, idle: "idle", walk: "walk", run: "jog", tint: (1.60, 1.60, 1.60), rim: 3.2),
     "guard": (size: 1.02, idle: "idle", walk: "walk", run: "jog", tint: (1.60, 1.60, 1.60), rim: 3.2),
 
@@ -26,10 +26,10 @@
     "brute": (size: 1.42, idle: "idle_heavy", walk: "walk_large", run: "jog", tint: (1.38, 1.38, 1.38)),
     "imp": (size: 0.72, idle: "idle_arms", walk: "jog", run: "sprint", tint: (1.72, 1.72, 1.72), glow: (4.0, 2.4, 0.4)),
     "vhal": (size: 1.38, idle: "idle_shield", walk: "walk_large", run: "jog", tint: (1.61, 1.61, 1.61), glow: (5.0, 1.4, 0.2), cloak: "cloak_seal"),
-    "malrec": (size: 1.95, idle: "idle_polearm", walk: "walk_large", run: "jog", tint: (1.49, 1.49, 1.49), glow: (6.0, 1.6, 0.2), cloak: "cloak_ash"),
+    "malrec": (size: 1.95, idle: "idle_polearm", walk: "walk_large", run: "jog", tint: (1.06, 1.02, 1.0), glow: (6.0, 1.6, 0.2), cloak: "cloak_ash"),
 
     // ---- the Hollow Bastion
-    "thrall": (size: 1.03, idle: "idle_shield", walk: "walk_dead", run: "jog", tint: (1.49, 1.49, 1.49), glow: (0.4, 3.0, 2.7), ember: (0.2, 2.4, 2.2)),
+    "thrall": (size: 1.03, idle: "idle_shield", walk: "walk_dead", run: "run_dead", tint: (1.49, 1.49, 1.49), glow: (0.4, 3.0, 2.7), ember: (0.2, 2.4, 2.2)),
     "hollowstalker": (size: 1.0, idle: "idle_dead_2", walk: "walk_stealth", run: "run_stealth", tint: (1.49, 1.49, 1.49), glow: (0.4, 3.0, 2.7), ember: (0.2, 2.4, 2.2)),
     "choiracolyte": (size: 1.0, idle: "idle", walk: "walk", run: "jog", tint: (1.61, 1.61, 1.61), glow: (0.4, 3.0, 2.7), ember: (0.2, 2.4, 2.2)),
     "cantor": (size: 1.10, idle: "idle_polearm", walk: "walk", run: "jog", tint: (1.61, 1.61, 1.61), glow: (0.4, 3.0, 2.7), ember: (0.2, 2.4, 2.2)),

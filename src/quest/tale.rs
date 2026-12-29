@@ -250,9 +250,9 @@ mod tests {
             let has = |test: &dyn Fn(&Placing) -> bool| tale.things.iter().any(test);
             for step in &tale.steps {
                 let can = match &step.want {
-                    Want::Talk(all) => all.iter().all(|who| {
-                        has(&|p| matches!(&p.what, Thing::Folk(name) if name == who))
-                    }),
+                    Want::Talk(all) => all
+                        .iter()
+                        .all(|who| has(&|p| matches!(&p.what, Thing::Folk(name) if name == who))),
                     Want::Clear(all) => all.iter().all(|pack| packs.contains(&pack)),
                     Want::Seals(count) => {
                         let seals = |p: &&Placing| matches!(p.what, Thing::Seal { .. });

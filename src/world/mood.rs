@@ -25,13 +25,14 @@ pub struct Mood {
     air: Vec4,
     focus: Vec4,
     ledge: Vec4,
+    depths: Vec4,
 }
 
 /// Where the moon stands: behind the scene, so that figures get a bright rim and wet
 /// stone a sheen, and far enough to the left that no puddle mirrors it into the picture.
 pub const MOON: Vec3 = Vec3::new(-0.02, 0.72, -0.69);
 /// Radius of the opening in walls that hide the hero, in metres.
-const OPENING: f32 = 3.4;
+const OPENING: f32 = 2.6;
 /// Share of the way to the next mood that is walked in a second.
 const GLIDE: f32 = 1.1;
 
@@ -44,6 +45,8 @@ struct Place {
     sky: Rgb,
     horizon: Rgb,
     bounce: Rgb,
+    /// Share of the moonlight that lies on what faces the viewer.
+    front: f32,
     /// How clearly smooth things mirror the sky.
     mirror: f32,
     /// What a white wall looks like that faces the moon; how much of it passing clouds
@@ -93,7 +96,7 @@ impl Light {
             mood: Mood {
                 sky: with(place.sky, place.mirror),
                 horizon: with(place.horizon, place.halo),
-                bounce: with(place.bounce, place.sea),
+                bounce: with(place.bounce, place.front),
                 moon: MOON.normalize().extend(place.glint),
                 moonlight: with(place.moonlight, place.clouds),
                 mist: with(place.mist, place.mist_thick),
@@ -101,6 +104,7 @@ impl Light {
                 air: Vec4::new(place.mist_floor, place.mist_fall, 0.10, -0.06),
                 focus: Vec4::new(0.0, OPENING, place.wet, 0.0),
                 ledge: with(place.ledge, place.ledges),
+                depths: Vec4::new(place.sea, 0.0, 0.0, 0.0),
             },
             lantern: with(place.lantern, place.lumens),
         }
@@ -120,6 +124,7 @@ impl Light {
                 air: a.air.lerp(b.air, share),
                 focus: a.focus.lerp(b.focus, share),
                 ledge: a.ledge.lerp(b.ledge, share),
+                depths: a.depths.lerp(b.depths, share),
             },
             lantern: self.lantern.lerp(to.lantern, share),
         }
@@ -199,7 +204,7 @@ pub fn set_mood(
     let mut mood = light.mood;
     mood.focus.x = rig.distance();
     // Nobody has to be seen while it shows a place: the walls there stay whole.
-    mood.focus.y = OPENING.lerp(0.01, rig.away());
+    mood.focus.y = OPENING.lerp(-40.0, rig.away());
     mood.focus.w = stand.y;
     mood.air.x += stand.y;
     *current = mood;

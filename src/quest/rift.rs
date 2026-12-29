@@ -2,13 +2,13 @@
 //! but it waits until all have fallen.
 
 use super::things::{Hoard, Usable};
+use super::{BOSS_PACK, Journey, Thing, note};
 use crate::combat::Vitals;
 use crate::dice::Dice;
 use crate::foe::{self, Foe, Rank};
 use crate::hero::{Arsenal, Hero};
 use crate::loot::{Luck, Rarity};
 use crate::world::Ground;
-use super::{BOSS_PACK, Journey, Thing, note};
 use bevy::prelude::*;
 
 /// Those who come out of a rift fight together.

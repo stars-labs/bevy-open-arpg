@@ -1537,6 +1537,83 @@ def drowned_spire(m):
     m.move(0, turn((0, 0, 1), 0.05) @ turn((1, 0, 0), -0.03))
 
 
+def bolt(m, a, b):
+    """A bolt as long as a man, from its feathers to its head."""
+    a, b = np.asarray(a, float), np.asarray(b, float)
+    along = unit(b - a)
+    side = unit(np.cross(along, UP + (0.01, 0, 0)))
+    m.rod([a, b], 0.030, BARK, 6, 1.2)
+    m.rod([b - along * 0.04, b + along * 0.05, b + along * 0.30], [0.05, 0.065, 0.004], IRON, 4, 1.1)
+    for k in range(3):
+        t = k / 3 * 2 * math.pi
+        out = side * math.cos(t) + np.cross(along, side) * math.sin(t)
+        for s in (1, -1):
+            q = np.array([a + along * 0.08, a + along * 0.42, a + along * 0.34 + out * 0.10, a + along * 0.02 + out * 0.10])
+            panel(m, q[::s], CLOTH, np.array([0.70, 0.22, 0.16]))
+
+
+@piece("ballista", variants=2)
+def ballista(m):
+    """The bow of the rampart, as wide as two men are tall; it shoots to the front. The second has
+    been overrun: one arm is off, the string hangs."""
+    whole = m.name[-1] == "1"
+    rope = np.array([0.72, 0.60, 0.40])
+    # A cross of sleepers, a post, four struts.
+    for a, b in (((-0.95, 0.10, 0.1), (0.95, 0.10, 0.1)), ((0, 0.11, -1.15), (0, 0.11, 1.15))):
+        m.beam(a, b, 0.24, 0.20)
+    m.beam((0, 0.2, 0), (0, 1.08, 0), 0.26, 0.26)
+    for x, z in ((0.78, 0.1), (-0.78, 0.1), (0, 0.95), (0, -0.95)):
+        m.beam((x, 0.18, z), (x * 0.16, 0.86, z * 0.16), 0.11, 0.12)
+    for y in (0.34, 0.98):
+        m.beam((-0.15, y, 0), (0.15, y, 0), 0.31, 0.05, IRON, 0.008)
+    start = m.mark()
+    # The stock with its groove, a claw, a winch with spokes.
+    m.beam((0, 0, -1.75), (0, 0, 1.35), 0.24, 0.20)
+    for s in (-1, 1):
+        m.beam((s * 0.075, 0.13, -1.2), (s * 0.075, 0.13, 1.30), 0.06, 0.07)
+        m.beam((s * 0.17, 0.02, -1.62), (s * 0.17, 0.30, -1.62), 0.05, 0.16)
+    m.rod([(-0.44, 0.22, -1.62), (0.44, 0.22, -1.62)], 0.060, BARK, 8, 1.1)
+    for s in (-1, 1):
+        for k in range(4):
+            a = k * math.pi / 2 + 0.5
+            m.rod([(s * 0.40, 0.22, -1.62), (s * 0.40, 0.22 + math.sin(a) * 0.40, -1.62 + math.cos(a) * 0.40)], 0.020, BARK, 5, 1.1)
+    m.beam((-0.12, 0.16, -0.62), (0.12, 0.16, -0.62), 0.16, 0.12, IRON, 0.02)
+    m.rod([(0, 0.20, -1.58), (0, 0.18, -0.66)], 0.016, CLOTH, 5, rope)
+    # The frame in which two twisted ropes hold the arms.
+    for y in (-0.30, 0.50):
+        m.beam((-0.92, y, 1.02), (0.92, y, 1.02), 0.30, 0.12)
+        for s in (-1, 1):
+            m.beam((s * 0.34, y + 0.075, 1.02), (s * 0.90, y + 0.075, 1.02), 0.32, 0.03, IRON, 0.006)
+            m.rod([(s * 0.62, y - 0.10, 1.02), (s * 0.62, y + 0.12, 1.02)], 0.13, BRONZE, 10, GREEN)
+    for x in (-0.86, -0.36, 0.36, 0.86):
+        m.beam((x, -0.26, 1.02), (x, 0.46, 1.02), 0.09, 0.22)
+    for s in (-1, 1):
+        for k in range(5):
+            a = k / 5 * 2 * math.pi
+            line = [(s * 0.62 + math.cos(a + t * 2.4) * 0.065, -0.24 + 0.68 * t, 1.02 + math.sin(a + t * 2.4) * 0.065) for t in np.linspace(0, 1, 6)]
+            m.rod(line, 0.034, CLOTH, 5, rope, cap=False)
+    tips = {}
+    for s in (-1, 1):
+        if s > 0 and not whole:
+            m.rod([(0.56, 0.10, 1.02), (0.80, 0.10, 0.94), (0.98, 0.12, 0.90)], [0.060, 0.065, 0.040], BARK, 7, 1.15)
+            continue
+        tip = np.array([s * (1.78 if whole else 1.86), 0.12, 0.22 if whole else 0.72])
+        m.rod([(s * 0.52, 0.10, 1.06), (s * 1.10, 0.11, 0.86 if whole else 0.98), tip], [0.066, 0.058, 0.034], BARK, 7, 1.15)
+        m.rod([tip - (s * 0.10, 0, -0.03), tip + (s * 0.02, 0, 0)], 0.045, IRON, 6)
+        tips[s] = tip
+    if whole:
+        claw = np.array([0, 0.19, -0.55])
+        m.rod([tips[-1], claw + (-0.05, 0, 0), claw + (0.05, 0, 0), tips[1]], 0.014, CLOTH, 5, rope, cap=False)
+        bolt(m, (0, 0.20, -0.52), (0, 0.20, 1.42))
+    m.move(start, turn((1, 0, 0), math.radians(-7 if whole else 9)) @ turn((0, 0, 1), 0 if whole else -0.10), (0, 1.26, 0))
+    if not whole:
+        m.rod([(-1.86, 1.02, 0.62), (-1.80, 0.40, 0.50), (-1.45, 0.05, 0.40), (-0.8, 0.03, 0.75), (-0.35, 0.03, 0.62)], 0.014, CLOTH, 5, rope, cap=False)
+        m.rod([(0.95, 0.06, 1.35), (1.60, 0.05, 1.05), (2.05, 0.05, 0.70)], [0.062, 0.055, 0.034], BARK, 7, 1.15)
+        bolt(m, (0.9, 0.04, -0.9), (1.5, 0.04, 0.9))
+    for x in (-1.28, -1.12) if whole else (-1.3,):
+        bolt(m, (x, 0.04, -1.0), (x + 0.1, 0.05, 0.75))
+
+
 def hull_of(m, long, beam_, deep, keep=1.0):
     """A clinker boat, its bow to +x."""
     r = m.rng

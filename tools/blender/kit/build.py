@@ -31,7 +31,9 @@ import bastion  # noqa: E402, F401
 import camp  # noqa: E402, F401
 import nature  # noqa: E402, F401
 import pieces  # noqa: E402
+import ravens  # noqa: E402, F401
 import relics  # noqa: E402, F401
+import sculptures  # noqa: E402, F401
 import worn  # noqa: E402, F401
 from shapes import GLOW, SHADE, unit  # noqa: E402
 
@@ -156,6 +158,8 @@ def write_glb(path, built):
     for n, p, nrm, uv, tint, mat, f, ao, *_ in built:
         count = len(p)
         colour = np.column_stack([np.clip(tint / 1.6, 0, 1), ao])
+        # Kind of surface and seed. A quarter more: low enough to stay whole between the hero and the camera.
+        mat = mat + [0.25 if p[:, 1].max() < 1.52 else 0.0, 0.0]
         attributes = {
             "POSITION": put(p.astype("<f4").tobytes(), "VEC3", 5126, 34962, count, min=p.min(0).tolist(), max=p.max(0).tolist()),
             "NORMAL": put((np.round(nrm * 127) / 127).astype("<f4").tobytes(), "VEC3", 5126, 34962, count),

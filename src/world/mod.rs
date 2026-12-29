@@ -11,6 +11,7 @@ mod land;
 mod map;
 mod material;
 mod mood;
+mod road;
 mod sites;
 mod view;
 mod wild;
@@ -20,7 +21,7 @@ pub use ground::{Ground, STEP, TALL, Trail, way_to};
 pub use map::{Map, Pack};
 pub use material::{KitMaterial, WorldMaterials};
 pub use mood::Mood;
-pub use sites::Site;
+pub use sites::{Site, plans};
 pub use view::{LENS, ViewRig, follow_hero, from_screen};
 
 use crate::GameState;
@@ -157,14 +158,12 @@ impl KitMeshes {
 }
 
 fn load_kit(mut commands: Commands, server: Res<AssetServer>, rules: Res<KitRules>) {
+    let form = |mesh| {
+        let label = GltfAssetLabel::Primitive { mesh, primitive: 0 };
+        server.load(label.from_asset("models/kit.glb"))
+    };
     commands.insert_resource(KitMeshes {
-        meshes: (0..rules.0.len())
-            .map(|mesh| {
-                server.load(
-                    GltfAssetLabel::Primitive { mesh, primitive: 0 }.from_asset("models/kit.glb"),
-                )
-            })
-            .collect(),
+        meshes: (0..rules.0.len()).map(form).collect(),
         small: None,
     });
 }
@@ -277,7 +276,7 @@ fn enter(
         .as_ref()
         .and_then(|drawn| drawn.small.clone())
         .unwrap_or_else(|| Arc::new((0..drawing.kit.0.len()).map(|_| None).collect()));
-    let middle = chunk_of(journey.rest(land.map));
+    let middle = chunk_of(journey.rest(land.map).0);
     let wanted: Vec<IVec2> = around(middle).collect();
     let built = AsyncComputeTaskPool::get().scope(|scope| {
         for chunk in &wanted {

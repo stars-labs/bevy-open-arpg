@@ -42,3 +42,17 @@ pub fn speaker(id: &str) -> &'static str {
         None => foe_kind(id).1.name.get(),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::actor::Moves;
+
+    #[test]
+    fn everybody_stands_in_a_way_that_exists() {
+        let moves = Moves::library();
+        let stances = all().values().flat_map(|p| [Some(p.idle), p.bound]);
+        let unknown: Vec<_> = stances.flatten().filter(|name| !moves.has(name)).collect();
+        assert!(unknown.is_empty(), "{unknown:?}");
+    }
+}

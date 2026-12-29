@@ -1,6 +1,7 @@
 //! What blows, spells and deaths look like. The rules send messages; everything here
 //! only shows them and changes nothing.
 
+mod air;
 mod blows;
 mod canvas;
 mod casts;
@@ -10,6 +11,7 @@ mod marks;
 mod motes;
 mod oaths;
 mod props;
+mod ravens;
 mod ribbon;
 mod waves;
 
@@ -43,7 +45,15 @@ impl Plugin for FxPlugin {
             .init_resource::<Traces>()
             .init_resource::<Flashes>()
             .add_systems(Startup, (canvas::set_up, flash::hang_lamps))
+            .add_systems(OnEnter(GameState::Playing), ravens::expect)
             .add_systems(OnExit(GameState::Playing), sweep_out)
+            .add_systems(
+                Update,
+                (ravens::gather, ravens::settle, ravens::live)
+                    .chain()
+                    .in_set(FxSet)
+                    .run_if(running),
+            )
             .add_systems(
                 Update,
                 (
@@ -71,6 +81,7 @@ impl Plugin for FxPlugin {
                         blows::ashes,
                         blows::afflicted,
                         props::move_props,
+                        air::drift,
                     ),
                     pass.after(FxSet),
                 )

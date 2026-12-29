@@ -1,8 +1,10 @@
 //! Solid things that fly, fall and stay for a moment: rubble, arrows, a blade from the
 //! sky, a burning rock. They are pieces of the kit.
 
-use crate::world::{Ground, KitMeshes, KitRules, WorldMaterials};
+use crate::actor::CARRIED;
+use crate::world::{Ground, KitMaterial, KitMeshes, KitRules, WorldMaterials};
 use bevy::light::NotShadowCaster;
+use bevy::mesh::MeshTag;
 use bevy::prelude::*;
 
 #[derive(Component, Clone, Debug)]
@@ -61,10 +63,12 @@ pub struct Workshop<'w> {
 }
 
 impl Workshop<'_> {
-    pub fn piece(&self, name: &str) -> (Mesh3d, MeshMaterial3d<crate::world::KitMaterial>) {
+    /// The looks of a piece; it is no part of the world that opens before the hero.
+    pub fn piece(&self, name: &str) -> (Mesh3d, MeshMaterial3d<KitMaterial>, MeshTag) {
         (
             Mesh3d(self.forms.form(&self.rules, name)),
             MeshMaterial3d(self.materials.kit.clone()),
+            MeshTag(CARRIED),
         )
     }
 

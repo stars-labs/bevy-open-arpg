@@ -77,17 +77,17 @@ struct Burn {
 fn burn(piece: &str) -> Burn {
     let name = piece.trim_end_matches(|c: char| c == '_' || c.is_numeric());
     let (flame, lumens, range, size) = match name {
-        "brazier" => (Some(Vec2::new(1.05, 0.72)), 320_000.0, 7.5, 0.25),
-        "firebowl" => (Some(Vec2::new(2.3, 1.75)), 850_000.0, 11.0, 0.55),
-        "campfire" => (Some(Vec2::new(1.35, 1.05)), 560_000.0, 10.0, 0.35),
-        "altar" => (Some(Vec2::new(1.6, 1.15)), 700_000.0, 10.5, 0.40),
-        "candles" => (Some(Vec2::new(0.13, 0.05)), 32_000.0, 4.5, 0.06),
-        "candle_floor" | "candle_drift" => (None, 60_000.0, 5.0, 0.20),
-        "candle_bank" => (None, 150_000.0, 7.5, 0.30),
-        "candle_tree" => (None, 110_000.0, 7.0, 0.20),
-        "crown_fallen" => (None, 80_000.0, 5.5, 0.30),
-        "font_basin" => (None, 1_500_000.0, 17.0, 0.80),
-        _ => (None, 145_000.0, 6.5, 0.08),
+        "brazier" => (Some(Vec2::new(1.05, 0.72)), 430_000.0, 9.0, 0.25),
+        "firebowl" => (Some(Vec2::new(2.3, 1.75)), 1_050_000.0, 12.5, 0.55),
+        "campfire" => (Some(Vec2::new(1.35, 1.05)), 950_000.0, 13.0, 0.35),
+        "altar" => (Some(Vec2::new(1.6, 1.15)), 850_000.0, 12.0, 0.40),
+        "candles" => (Some(Vec2::new(0.13, 0.05)), 42_000.0, 5.0, 0.06),
+        "candle_floor" | "candle_drift" => (None, 75_000.0, 5.5, 0.20),
+        "candle_bank" => (None, 190_000.0, 8.0, 0.30),
+        "candle_tree" => (None, 140_000.0, 7.5, 0.20),
+        "crown_fallen" => (None, 100_000.0, 6.0, 0.30),
+        "font_basin" => (None, 1_900_000.0, 18.0, 0.80),
+        _ => (None, 220_000.0, 8.0, 0.08),
     };
     let font = name == "font_basin";
     Burn {

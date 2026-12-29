@@ -48,6 +48,7 @@ struct Glance {
 const SWING: f32 = 1.1;
 
 impl Glance {
+    /// How far the eye has come, 0 to 1.
     fn share(&self) -> f32 {
         let back = 2.0 * SWING + self.hold - self.time;
         let t = (self.time.min(back) / SWING).clamp(0.0, 1.0);
@@ -73,13 +74,18 @@ impl Default for ViewRig {
 impl ViewRig {
     /// Metres from the eye to what it looks at.
     pub fn distance(&self) -> f32 {
-        let there = self.glance.as_ref().map_or(0.0, |glance| glance.distance);
-        self.reach().0.lerp(there, self.away())
+        let usual = self.reach().0;
+        let glance = self.glance.as_ref();
+        glance.map_or(usual, |glance| usual.lerp(glance.distance, glance.share()))
     }
 
-    /// How far it has turned away from the hero to show a place, 0 to 1.
+    /// How far it has turned away from the hero to show another place, 0 to 1.
     pub fn away(&self) -> f32 {
-        self.glance.as_ref().map_or(0.0, Glance::share)
+        let elsewhere = |glance: &&Glance| glance.at.distance(self.focus) > 3.0;
+        self.glance
+            .as_ref()
+            .filter(elsewhere)
+            .map_or(0.0, Glance::share)
     }
 
     /// Metres to the hero and degrees it looks down.
@@ -105,6 +111,15 @@ impl ViewRig {
             hold,
             time: 0.0,
         });
+    }
+
+    /// Begins close to something; then the eye rises to its place.
+    pub fn open(&mut self, at: Vec3, distance: f32, pitch: f32, hold: f32) {
+        self.jump();
+        self.glance(at, distance, pitch, hold);
+        if let Some(glance) = &mut self.glance {
+            glance.time = SWING;
+        }
     }
 
     /// Stands somewhere else than the player may go.
@@ -134,11 +149,11 @@ impl ViewRig {
 
     fn stand(&self) -> Transform {
         let mut focus = self.focus;
-        let (mut distance, mut pitch) = self.reach();
+        let distance = self.distance();
+        let mut pitch = self.reach().1;
         if let Some(glance) = &self.glance {
             let share = glance.share();
             focus = focus.lerp(glance.at, share);
-            distance = distance.lerp(glance.distance, share);
             pitch = pitch.lerp(glance.pitch, share);
         }
         let (sin, cos) = pitch.to_radians().sin_cos();

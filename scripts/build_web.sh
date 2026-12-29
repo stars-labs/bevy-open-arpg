@@ -143,14 +143,7 @@ for feature in \
   fi
 done
 
-# WEB_REVIEW=1 adds the scripted combat fixture and console telemetry used by the
-# browser acceptance harness. Never deploy that bundle.
-web_features="webgpu"
-if [ "${WEB_REVIEW:-0}" = "1" ]; then
-  web_features="webgpu,combat_review"
-  echo ">> VALIDATION bundle (combat_review): do not deploy" >&2
-fi
-cargo build --release --locked --target wasm32-unknown-unknown --no-default-features --features "$web_features"
+cargo build --profile web --locked --target wasm32-unknown-unknown --no-default-features --features webgpu
 
 rm -rf web/pkg web/assets
 mkdir -p web/pkg
@@ -159,7 +152,7 @@ wasm_bindgen_version_ok "$WASM_BINDGEN_BIN" || { echo "Pinned wasm-bindgen versi
   --target web \
   --out-dir web/pkg \
   --out-name bevy_open_arpg \
-  target/wasm32-unknown-unknown/release/bevy-open-arpg.wasm
+  target/wasm32-unknown-unknown/web/bevy-open-arpg.wasm
 
 if [ -n "$WASM_OPT_BIN" ]; then
   BG="web/pkg/bevy_open_arpg_bg.wasm"
@@ -198,7 +191,7 @@ fi
 gzip -n -9 -kf web/pkg/bevy_open_arpg_bg.wasm
 
 }
-if [ "${WEB_REVIEW:-0}" = "0" ] && [ -z "${RUSTFLAGS:-}" ] &&
+if [ -z "${RUSTFLAGS:-}" ] &&
   python3 tools/reuse_web_engine.py --base-url "${WASM_REUSE_BASE_URL:-https://stars-labs.github.io/bevy-open-arpg/}" --output web --fingerprint "$engine_fingerprint"; then
   echo 'Compiled inputs unchanged; verified published engine reused.'
 else
@@ -212,6 +205,8 @@ BUILD_ID="$(scripts/stamp_web_build_id.py \
 echo "Stamped web build id: ${BUILD_ID}"
 
 cp -R assets web/assets
+# The rules and the maps are built into the program.
+rm -r web/assets/data web/assets/maps
 python3 - "$engine_fingerprint" <<'RECEIPT'
 import hashlib,json,pathlib,subprocess,sys
 sys.path.insert(0,'tools')
@@ -224,7 +219,6 @@ pathlib.Path('web/build.json').write_text(json.dumps({
     'engine_inputs_sha256':sys.argv[1],
     'wasm_sha256':hashlib.sha256(wasm.read_bytes()).hexdigest(),
     'wasm_bytes':wasm.stat().st_size,
-    'validation':bool(int(__import__('os').environ.get('WEB_REVIEW','0'))),
 },indent=2)+'\n')
 RECEIPT
 python3 tools/generate_web_manifest.py web --revision "$(git rev-parse HEAD)" --template tools/sw-template.js

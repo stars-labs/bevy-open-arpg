@@ -18,10 +18,11 @@
 
 struct Mood {
     // Light from above, from the side and from below; sky.w = strength of the reflection,
-    // horizon.w = how much of a lamp's light the air throws back, bounce.w = how much fog
-    // lies in the depths.
+    // horizon.w = how much of a lamp's light the air throws back, bounce.w = share of the
+    // moonlight on what faces the viewer.
     sky: vec4<f32>,
     horizon: vec4<f32>,
+    // w = share of the moonlight that lies on what faces the viewer.
     bounce: vec4<f32>,
     // Direction to the moon; w = brightness of its reflection.
     moon: vec4<f32>,
@@ -37,6 +38,8 @@ struct Mood {
     focus: vec4<f32>,
     // Colour of dust or moss on ledges; w = how much of it.
     ledge: vec4<f32>,
+    // How much of the depths below the way the sea of fog hides.
+    depths: vec4<f32>,
 }
 
 struct Scan {
@@ -145,31 +148,71 @@ fn air(mood: Mood, colour: vec3<f32>, p: vec3<f32>) -> vec3<f32> {
             let bulk = cloud(q.xz * 0.085 + slow + f32(i) * 13.0) * 0.7 + cloud(q.xz * 0.27 - slow * 1.7) * 0.3;
             let under = smoothstep(level + 1.2, level - 1.8, p.y);
             let light = mix(mood.mist.rgb * 0.55, mood.sky.rgb * 1.5, smoothstep(0.30, 0.72, bulk));
-            c = mix(c, light, under * smoothstep(0.18, 0.62, bulk + 0.12 * f32(1 - i)) * mix(0.95, 0.6, f32(i)) * mood.bounce.w);
+            c = mix(c, light, under * smoothstep(0.18, 0.62, bulk + 0.12 * f32(1 - i)) * mix(0.95, 0.6, f32(i)) * mood.depths.x);
         }
     }
     return c;
 }
 
-// A wall between the camera and the hero opens around them, down to knee height. What
-// stands right before the eye is not drawn at all.
-fn opened(mood: Mood, p: vec3<f32>, frag: vec2<f32>) -> bool {
+// What stands between the camera and the hero is breached, block by block: down to the
+// height of a man's chest before them, less and less towards the camera and to the sides,
+// so that nothing is left hanging in the air.
+const BLOCK: vec3<f32> = vec3(0.62, 0.36, 0.62);
+
+// How far a block has gone: up to 0 it stands, from 1 on nothing is left of it.
+fn breach(mood: Mood, cell: vec3<f32>) -> f32 {
     let forward = -view.world_from_view[2].xyz;
-    let ray = p - view.world_position.xyz;
-    let along = dot(ray, forward);
-    if along > mood.focus.x - 1.6 {
-        return false;
+    let hero = view.world_position + forward * mood.focus.x;
+    let level = length(forward.xz);
+    let ahead = forward.xz / level;
+    let middle = (cell + 0.5) * BLOCK;
+    let way = hero.xz - middle.xz;
+    let near = dot(way, ahead);
+    let side = abs(dot(way, vec2(-ahead.y, ahead.x)));
+    let sight = (near - 1.6) * -forward.y / level;
+    let stays = max(1.25, sight) + max(side - mood.focus.y, 0.0) * 1.5;
+    let height = middle.y - (hero.y - 1.0) + hash21(cell.xz + cell.y * 17.0) * 0.5;
+    // A block shrinks as the hero comes near, it does not blink. What stands right before
+    // the eye is not drawn at all.
+    let close = 5.5 - distance(middle, view.world_position.xyz);
+    return max(min((height - stays) * 3.0, (near - 0.1) * 2.0), close);
+}
+
+fn opened(mood: Mood, p: vec3<f32>) -> bool {
+    let cell = floor(p / BLOCK);
+    let q = abs(p / BLOCK - cell - 0.5) * 2.0;
+    return max(q.x, max(q.y, q.z)) > 1.0 - breach(mood, cell);
+}
+
+struct Break {
+    at: vec3<f32>,
+    normal: vec3<f32>,
+}
+
+// A ray that meets the inside of a wall has passed through the break before: where, and
+// which way the break faces.
+fn broken(mood: Mood, p: vec3<f32>) -> Break {
+    let way = normalize(view.world_position.xyz - p + vec3(1e-4));
+    let side = sign(way);
+    var cell = floor(p / BLOCK);
+    var out = Break(p, vec3(0.0, 1.0, 0.0));
+    for (var i = 0; i < 8; i += 1) {
+        let reach = ((cell + max(side, vec3(0.0))) * BLOCK - p) / way;
+        let first = min(reach.x, min(reach.y, reach.z));
+        let axis = step(reach, vec3(first));
+        cell += axis * side;
+        if breach(mood, cell) > 0.5 {
+            out = Break(p + way * first, normalize(axis * side));
+            break;
+        }
     }
-    let chest = view.world_position.xyz + forward * mood.focus.x;
-    let height = p.y - (chest.y - 1.0);
-    if height < 0.45 {
-        return false;
-    }
-    let reach = mood.focus.y * along / mood.focus.x;
-    let side = length(ray - forward * along);
-    let keep = max(smoothstep(reach * 0.72, reach, side), smoothstep(0.75, 0.45, height)) * smoothstep(4.0, 6.5, along);
-    let grain = fract(52.9829189 * fract(dot(floor(frag), vec2(0.06711056, 0.00583715))));
-    return keep < 0.02 || keep < grain;
+    return out;
+}
+
+// Below zero where a body and what it carries have fallen to ashes already.
+fn left(p: vec3<f32>, ash: f32) -> f32 {
+    let grain = cloud(p.xz * 6.0 + p.y * 2.3) * 0.6 + cloud(p.xy * 9.0 + p.z * 4.0) * 0.4;
+    return grain - (ash * 1.2 - 0.1);
 }
 
 struct Surface {
@@ -186,6 +229,15 @@ struct Surface {
 
 #ifndef PREPASS_PIPELINE
 const PI: f32 = 3.14159265;
+
+// Shapes finer than a pixel do not glitter: they make the surface rougher (after
+// Tokuyoshi and Kaplanyan, 2019).
+fn calm(normal: vec3<f32>, rough: f32) -> f32 {
+    let dx = dpdx(normal);
+    let dy = dpdy(normal);
+    let spread = min(0.318 * (dot(dx, dx) + dot(dy, dy)), 0.18);
+    return sqrt(sqrt(min(pow(rough, 4.0) + spread, 1.0)));
+}
 
 // How much light comes back towards the eye, dull and glossy together.
 fn thrown_back(s: Surface, f0: vec3<f32>, v: vec3<f32>, l: vec3<f32>, rough: f32) -> vec3<f32> {
@@ -207,6 +259,24 @@ fn cloud_gap(mood: Mood, p: vec3<f32>) -> f32 {
     return mix(1.0, smoothstep(0.36, 0.62, bulk), mood.moonlight.w);
 }
 
+// Where the light of the figures comes from: over the viewer's left shoulder.
+fn over() -> vec3<f32> {
+    return normalize(view.world_from_view[1].xyz * 0.80 + view.world_from_view[2].xyz * 0.52
+        - view.world_from_view[0].xyz * 0.42);
+}
+
+// Figures and what they carry stand in a light of their own, and the night outlines them on
+// the side of the moon: that lifts them off the ground wherever they are.
+fn staged(mood: Mood, s: Surface, v: vec3<f32>, rim: f32) -> vec3<f32> {
+    let stage = mood.moonlight.rgb * 0.62 + vec3(0.36, 0.32, 0.27);
+    let soft = normalize(s.form * 1.6 + s.normal);
+    let turned = 1.0 - max(dot(soft, v), 0.0);
+    let edge = 1.6 * pow(turned, 2.4) * smoothstep(-0.35, 0.75, dot(soft, mood.moon.xyz)) * s.open;
+    // Black steel and dark cloth still show their form.
+    let front = (s.albedo * (1.0 - 0.5 * s.metal) + 0.022) * mix(0.35, 1.0, s.open) * max(dot(s.normal, over()), 0.0);
+    return front * stage + (mood.sky.rgb + mood.moonlight.rgb * 0.05) * edge * rim;
+}
+
 fn lit(mood: Mood, s: Surface, frag: vec4<f32>, world: vec4<f32>, flags: u32) -> vec4<f32> {
     let p = world.xyz;
     let eye = view.world_position.xyz;
@@ -221,6 +291,10 @@ fn lit(mood: Mood, s: Surface, frag: vec4<f32>, world: vec4<f32>, flags: u32) ->
     let shaded = (flags & MESH_FLAGS_SHADOW_RECEIVER_BIT) != 0u;
 
     var c = sky_light(mood, s.normal, v, s.albedo, s.metal, rough, open) + s.glow;
+    // The moon stands behind the scene; what faces the viewer is never black for all that.
+    let back = view.world_from_view[2].xyz;
+    let towards = saturate(dot(s.normal, normalize(vec3(back.x, 0.0, back.z))) - 0.10);
+    c += dull * mood.moonlight.rgb * mood.bounce.w * towards * open;
 
     let moon = mood.moon.xyz;
     let facing = dot(s.normal, moon);
@@ -283,13 +357,16 @@ fn lit(mood: Mood, s: Surface, frag: vec4<f32>, world: vec4<f32>, flags: u32) ->
         var gloss = vec3(0.0);
         if size > 0.0 {
             // A flame is no point: its highlight is as large as itself, and it flickers.
-            let aside = dot(to, mirror) * mirror - to;
-            let bright = normalize(to + aside * saturate(size / max(length(aside), 1e-4)));
+            // The light hangs a little above it, so that it reaches far.
+            let flame = to - vec3(0.0, 0.42, 0.0);
+            let aside = dot(flame, mirror) * mirror - flame;
+            let bright = normalize(flame + aside * saturate(size / max(length(aside), 1e-4)));
             let blur = max(rough, 0.30);
             let sharp = blur * blur / saturate(blur * blur + size / (3.0 * sqrt(d2)));
-            gloss = thrown_back(s, f0, v, bright, blur) * sharp * sharp;
+            gloss = thrown_back(s, f0, v, bright, blur) * sharp * sharp * 0.4;
         }
-        let come = light / (d2 + 0.25) * front * through;
+        // Close to a large fire it is not brighter than one step away.
+        let come = light / (d2 + 0.25 + size * 2.5) * front * through;
         // A puddle shows a flame, but never as bright as the flame.
         let shine = come * gloss;
         c += come * dull / PI + shine / (1.0 + max(shine.r, max(shine.g, shine.b)) * 1.6);

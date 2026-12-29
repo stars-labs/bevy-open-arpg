@@ -655,7 +655,7 @@ def rampart(m):
 # ---- floors and steps
 
 
-@piece("steps", variants=1)
+@piece("steps", variants=1, soft=True)
 def steps(m):
     """Stairs 4 m wide that climb 1.7 m over 3.4 m towards -z; their foot is at z = 1.7."""
     n = 10

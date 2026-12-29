@@ -41,7 +41,7 @@
         greets: [("手还麻着。等它听使唤了，我就回去守桥。", "My hands are still numb. When they obey me, I will hold the bridge.")],
     ),
     "bound_2": (
-        name: ("被缚的守夜人", "Bound Watchman"), figure: "guard", idle: "idle", bound: "sit",
+        name: ("被缚的守夜人", "Bound Watchman"), figure: "guard", idle: "idle", bound: "pray",
         greets: [("我跟着唱了三天，歌词却一个字也不懂。", "I sang with them for three days. I did not know a word of it.")],
     ),
     "bound_3": (

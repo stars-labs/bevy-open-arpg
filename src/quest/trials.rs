@@ -141,8 +141,16 @@ fn the_second_chapter_can_be_walked_to_its_end() {
     let page = |arena: &Arena| *arena.app.world().resource::<State<Page>>().get();
     assert_eq!((step(&arena), page(&arena)), (8, Page::None), "last words");
     arena.run(80.0);
-    assert_eq!((step(&arena), page(&arena)), (9, Page::End), "the story is told");
-    arena.app.world_mut().resource_mut::<NextState<Page>>().set(Page::None);
+    assert_eq!(
+        (step(&arena), page(&arena)),
+        (9, Page::End),
+        "the story is told"
+    );
+    arena
+        .app
+        .world_mut()
+        .resource_mut::<NextState<Page>>()
+        .set(Page::None);
     arena.run(2.0);
     assert_eq!(page(&arena), Page::None, "and is told once");
 }

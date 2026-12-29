@@ -114,7 +114,7 @@ fn always() -> (f32, f32) {
     (0.0, 1.0)
 }
 
-fn kinds() -> &'static HashMap<String, FoeKind> {
+pub fn kinds() -> &'static HashMap<String, FoeKind> {
     static KINDS: OnceLock<HashMap<String, FoeKind>> = OnceLock::new();
     KINDS.get_or_init(|| load_ron("foes.ron"))
 }

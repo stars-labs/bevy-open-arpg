@@ -18,8 +18,8 @@ FILES = ('Cargo.toml', 'Cargo.lock', 'build.rs', 'rust-toolchain', 'rust-toolcha
 RAW_STRING = re.compile(r'(?:b|c)?r(\#*)"')
 CHAR_LITERAL = re.compile(r"'(?:\\(?:u\{[0-9a-fA-F_]+\}|x..|.)|[^'\\])'")
 INCLUDE_CALL = re.compile(r'\binclude_(?:bytes|str)!\s*\(')
-# Nonliteral include paths require an audited source -> root-relative files entry.
-EXTRA_INPUTS = {}
+# Nonliteral include paths require an audited source -> root-relative patterns entry.
+EXTRA_INPUTS = {'src/data.rs': ('assets/data/*.ron', 'assets/maps/*.map', 'assets/models/kit.ron')}
 INCLUDE = re.compile(
     r'\binclude_(?:bytes|str)!\s*\(\s*(?:"(?P<quoted>(?:[^"\\]|\\.)*)"|'
     r'r(?P<hashes>\#*)"(?P<raw>.*?)"(?P=hashes))\s*[,)]', re.DOTALL)
@@ -113,13 +113,12 @@ def input_files(root: Path):
         source_name = source.relative_to(root).as_posix()
         if any(call.start() not in starts for call in INCLUDE_CALL.finditer(text)) and source_name not in EXTRA_INPUTS:
             raise ValueError(f'Nonliteral include in {source_name}; list its runtime files in EXTRA_INPUTS before reusing engines')
-        for name in EXTRA_INPUTS.get(source_name, []):
-            included = (root / name).resolve()
-            if not included.is_file():
-                raise ValueError('Missing explicit engine input: ' + name)
-            if included not in paths:
-                paths.add(included)
-                pending.append(included)
+        for pattern in EXTRA_INPUTS.get(source_name, ()):
+            extra = {file.resolve() for file in root.glob(pattern)}
+            if not extra:
+                raise ValueError('Missing explicit engine input: ' + pattern)
+            pending.extend(extra - paths)
+            paths |= extra
         for match in matches:
             if match['quoted'] is not None:
                 # Literal paths in Rust use the same usual quote/slash escapes.

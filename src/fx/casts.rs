@@ -898,10 +898,9 @@ pub fn in_the_air(
                     1.3
                 };
                 if !dressed {
-                    let (mesh, material) = fx.workshop.piece("arrow");
+                    let arrow = fx.workshop.piece("arrow");
                     fx.commands.entity(entity).with_child((
-                        mesh,
-                        material,
+                        arrow,
                         Transform::from_rotation(Quat::from_rotation_x(
                             std::f32::consts::FRAC_PI_2,
                         ))

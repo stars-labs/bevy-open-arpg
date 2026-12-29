@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Seal the deployed runtime files into a reproducible service-worker manifest."""
 import argparse
+import gzip
 import hashlib
 import json
 from pathlib import Path
@@ -9,12 +10,20 @@ TOKEN = '/* BUILD_MANIFEST */ null'
 EXCLUDED = {'sw.js', 'asset-manifest.json', 'build.json', 'release-index.json', 'update-size-report.json', '.nojekyll'}
 
 
+# These shrink to less than half. The page's worker unpacks them before it keeps them, so
+# what is counted and checked on the way is the packed file.
+PACKED = {'.bin', '.cloak', '.fig', '.glb', '.ttf', '.wgsl'}
+
+# How the paths of the files begin that the title needs, below assets/. `TITLE` in
+# src/web.rs draws the same line, and a test there compares them.
+TITLE = ('fonts/', 'images/ui/', 'shaders/', 'audio/ui_', 'audio/music_menu_')
+
+
 def resource_group(path: str):
-    if path.startswith(('THIRD_PARTY_NOTICES/', 'assets/licenses/')) or (path.startswith('assets/') and path.endswith(('.txt', '.md', '.json')) and not path.startswith('assets/data/')):
+    asset = path.removeprefix('assets/')
+    if path.startswith('THIRD_PARTY_NOTICES/') or (asset != path and path.endswith(('.txt', '.md', '.json'))):
         return 'optional'
-    if not path.startswith('assets/') or path.startswith(('assets/fonts/', 'assets/ui/icons/', 'assets/ui/controls/', 'assets/data/', 'assets/images/generated/ui/')):
-        return 'core'
-    return 'combat'
+    return 'core' if asset == path or asset.startswith(TITLE) else 'combat'
 
 
 def generate(root: Path, revision: str, template: Path):
@@ -26,6 +35,9 @@ def generate(root: Path, revision: str, template: Path):
         if relative in EXCLUDED or relative.startswith(('_resources/', '_releases/')):
             continue
         data = path.read_bytes()
+        packed = gzip.compress(data, 9, mtime=0) if path.suffix in PACKED else data
+        smaller = len(packed) < len(data) * 0.9
+        data = packed if smaller else data
         digest = hashlib.sha256(data).hexdigest()
         url = f'_resources/{digest}/{path.name}'
         entry = {'path': relative, 'sha256': digest, 'bytes': len(data),
@@ -33,6 +45,8 @@ def generate(root: Path, revision: str, template: Path):
         immutable = root / url
         immutable.parent.mkdir(parents=True, exist_ok=True)
         immutable.write_bytes(data)
+        if smaller:
+            entry['packed'] = 'gzip'
         if relative.endswith('.wasm'):
             entry['encoding'] = 'raw'
         elif relative.endswith('.wasm.gz'):

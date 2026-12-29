@@ -34,8 +34,6 @@ def reuse(base_url: str, output: Path, expected_fingerprint: str):
     if urlsplit(base).scheme not in ('https', 'http'):
         raise ValueError('Engine source must be an HTTP(S) release')
     receipt = read_json(urljoin(base, 'build.json'))
-    if receipt.get('validation'):
-        raise ValueError('Validation engine cannot be reused for publication')
     if receipt.get('engine_inputs_sha256') != expected_fingerprint:
         raise ValueError('Published compiled inputs differ or have no fingerprint')
     manifest = read_json(urljoin(base, 'asset-manifest.json'))

@@ -222,11 +222,35 @@ class Land:
         return out
 
     def feet(self):
-        """Metres from every sample of the ground to what stands on it."""
-        far = ndimage.distance_transform_edt(self.cells() == 0) * 0.25
+        """Metres from every sample of the ground to what stands on it. Stairs count: they carry feet, but nothing lies on them."""
+        free = self.cells() == 0
+        gx, gz = np.meshgrid(self.x0 + (np.arange(free.shape[1]) + 0.5) * 0.25, self.z0 + (np.arange(free.shape[0]) + 0.5) * 0.25)
+        for name, x, z, turn, size, _ in self.props:
+            if name == "steps":
+                c, s = math.cos(math.radians(turn)), math.sin(math.radians(turn))
+                u, v = c * (gx - x) - s * (gz - z), s * (gx - x) + c * (gz - z)
+                free &= (np.abs(u) > 2.0 * size) | (np.abs(v + 0.2) > 1.7 * size)
+        far = ndimage.distance_transform_edt(free) * 0.25
         j = np.clip(((self.Z - self.z0) / 0.25).astype(int), 0, far.shape[0] - 1)
         i = np.clip(((self.X - self.x0) / 0.25).astype(int), 0, far.shape[1] - 1)
         return far[j, i]
+
+    def cut_off(self, hand=3.6):
+        """Names on the plan that nobody gets to on foot from `spawn`, by the rules of the game. What is only looked at is called `sight_…`."""
+        cells = self.cells()
+        shape = tuple(2 * (n // 2) for n in cells.shape)
+        h = self.h
+        corners = h[:-1, :-1], h[:-1, 1:], h[1:, :-1], h[1:, 1:]
+        a, b, c, d = corners
+        slope = np.hypot((b - a + d - c) / 2, (c - a + d - b) / 2) / STEP
+        shut = (slope > 1.15) | (sum(corners) / 4 < self.drop)
+        shut = np.kron(shut, np.ones((2, 2), bool))[: shape[0], : shape[1]] | (cells[: shape[0], : shape[1]] > 0)
+        parts, _ = ndimage.label(ndimage.distance_transform_edt(~shut) * 0.25 > 0.45)
+        spot = lambda x, z: (int((z - self.z0) / 0.25), int((x - self.x0) / 0.25))
+        home = parts[spot(*self.anchors["spawn"][:2])]
+        far = ndimage.distance_transform_edt(parts != home) * 0.25
+        named = {**self.anchors, **{pack[0]: pack[1:3] for pack in self.packs}}
+        return [name for name, (x, z, *_) in named.items() if far[spot(x, z)] > hand and not name.startswith("sight_")]
 
     def anchor(self, name, x, z, turn=0.0):
         self.anchors[name] = (x, z, turn)
@@ -286,6 +310,8 @@ class Land:
         path = folder / f"{self.name}.map"
         path.write_bytes(b"LAND" + struct.pack("<I", len(head)) + head + heights.tobytes() + paint.tobytes())
         print(f"{path}: {self.w} x {self.d} samples, {len(self.props)} pieces, height {low:.1f} to {high:.1f} m, {path.stat().st_size // 1024} KB")
+        for name in self.cut_off():
+            print(f"{self.name}: nobody gets to {name}")
         if plan:
             self.draw(plan)
 

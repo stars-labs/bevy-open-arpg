@@ -4,7 +4,7 @@ import math
 
 import numpy as np
 
-from pieces import crate_at, piece, sheet
+from pieces import crate_at, lantern, piece, sheet
 from shapes import BONE, CLOTH, IRON, PLANKS, STEEL, STRAW, UP, WAX, turn, unit
 
 LINEN = np.array([0.78, 0.72, 0.62])
@@ -198,3 +198,43 @@ def signpost(m):
         m.hexa([tip + d * (0.17 * a_) + UP * 0.105 * b * (1 - 0.92 * a_) + side * 0.0175 * c for a_ in (0, 1) for b in (-1, 1) for c in (-1, 1)], mat=PLANKS, bevel=0.004, chip=0, tint=1.05)
         for q in (-0.05, 0.07):
             m.stone(at + d * q + side * 0.02 + UP * q, (0.03, 0.03, 0.03), IRON, facets=9)
+
+
+@piece("awning", variants=1, fire=(0.0, 1.62, 0.35))
+def awning(m):
+    """A striped cloth on four poles, higher in front, with a lantern below: a trader's roof."""
+    r = m.rng
+    wide, deep = 1.75, 1.25
+    tops = {(x, z): 2.42 if z > 0 else 1.92 for x in (-wide, wide) for z in (-deep, deep)}
+    for (x, z), y in tops.items():
+        m.beam((x, -0.05, z), (x * 0.99, y + 0.12, z * 0.98), 0.062, 0.062)
+        peg = np.array([x * 1.28, 0.03, z * 1.62])
+        m.rod([(x, y, z), peg], 0.007, STRAW, 4, 0.8, cap=False)
+        m.rod([peg - UP * 0.06, peg + UP * 0.10], [0.022, 0.016], PLANKS, 5, 0.8)
+    for z, y in ((deep, 2.40), (-deep, 1.90)):
+        m.beam((-wide, y, z), (wide, y, z), 0.05, 0.05)
+    bands, across, along = 7, 5, 15
+    hues = (np.array([0.50, 0.17, 0.12]), np.array([0.74, 0.66, 0.52]))
+    drop = [r.uniform(0.20, 0.30) for _ in range(bands + 1)]
+    for b in range(bands):
+        p, uv = [], []
+        for j in range(along):
+            v = j / (along - 1)
+            for i in range(across):
+                u = (b + i / (across - 1)) / bands
+                x = (u * 2 - 1) * (wide + 0.08)
+                if v <= 0.86:
+                    w = v / 0.86
+                    y = 1.94 + 0.50 * w - 0.17 * math.sin(math.pi * w) * (0.55 + 0.45 * math.sin(math.pi * u)) - 0.02 * math.cos(u * 6 * math.pi)
+                    z = -deep - 0.06 + (2 * deep + 0.12) * w
+                else:
+                    # The strip that hangs down in front, cut to a tongue at every band.
+                    w = (v - 0.86) / 0.14
+                    tongue = drop[b] * (0.62 + 0.38 * math.sin(math.pi * i / (across - 1)))
+                    y = 2.44 - 0.02 * math.cos(u * 6 * math.pi) - tongue * w
+                    z = deep + 0.06 + 0.035 * math.sin(math.pi * w)
+                p.append((x, y, z))
+                uv.append((x, v * 3.2))
+        sheet(m, np.array(p), np.array(uv), across, along, CLOTH, hues[b % 2] * r.uniform(0.86, 1.08))
+    m.rod([(0.0, 2.40, deep), (0.0, 2.21, 0.35), (0.0, 1.92, -deep)], 0.012, STRAW, 4, 0.8, cap=False)
+    lantern(m, (0.0, 1.45, 0.35))
