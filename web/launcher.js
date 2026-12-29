@@ -1,8 +1,8 @@
 import {setInstallLanguage} from './pwa.js';
 import {setCacheLanguage, prepareGameCache, markGameStarted, consumeCacheResume} from './game-cache.js';
 const copy = {
-  en: {intro:'Descend into the Ashen Reliquary. Shape your build. Defy the Hollow.', start:'Begin journey', loading:'Preparing…', ready:'Choose your descent.', resources:'Preparing saved resources…', engine:'Starting the engine…', world:'Preparing the menu…', error:'Unable to start. Check your connection and try again.', retry:'Retry', gpu:'WebGPU is unavailable. Try a browser with WebGPU support.', download:(a,b)=>`Engine · ${a}${b ? ' / '+b : ''} MB`},
-  'zh-CN': {intro:'踏入灰烬圣所，构筑流派，挑战空洞之主。', start:'开始旅程', loading:'准备中…', ready:'选择你的远征。', resources:'正在准备已保存的资源…', engine:'正在启动引擎…', world:'正在准备主菜单…', error:'启动失败，请检查网络后重试。', retry:'重试', gpu:'当前浏览器无法使用 WebGPU，请换用支持 WebGPU 的浏览器。', download:(a,b)=>`引擎 · ${a}${b ? ' / '+b : ''} MB`},
+  en: {name:'The Ashen Reliquary', intro:'Three seals, a keeper of ash, a drowned bastion. Choose who walks into the dark.', start:'Begin journey', loading:'Preparing…', ready:'Choose your descent.', resources:'Preparing saved resources…', engine:'Starting the engine…', world:'Preparing the menu…', error:'Unable to start. Check your connection and try again.', retry:'Retry', gpu:'WebGPU is unavailable. Try a browser with WebGPU support.', download:(a,b)=>`Engine · ${a}${b ? ' / '+b : ''} MB`},
+  'zh-CN': {name:'灰烬圣匣', intro:'三道封印，一位灰烬守护者，一座沉没的堡垒。选好英雄，走进黑暗。', start:'开始旅程', loading:'准备中…', ready:'选择你的远征。', resources:'正在准备已保存的资源…', engine:'正在启动引擎…', world:'正在准备主菜单…', error:'启动失败，请检查网络后重试。', retry:'重试', gpu:'当前浏览器无法使用 WebGPU，请换用支持 WebGPU 的浏览器。', download:(a,b)=>`引擎 · ${a}${b ? ' / '+b : ''} MB`},
 };
 const spoken=/^zh/i.test(navigator.language||'')?'zh-CN':'en';
 let language=spoken, phase='ready', busy=false, engineStarted=false, received=0, total=0;
@@ -11,6 +11,8 @@ if (!copy[language]) language=spoken;
 function render() {
   const t=copy[language];
   document.documentElement.lang=language;
+  document.title=`${t.name} · Open ARPG`;
+  document.querySelector('h1').textContent=t.name;
   document.querySelector('#intro').textContent=t.intro;
   document.querySelector('#status').textContent=phase==='download' ? t.download((received/1048576).toFixed(1),total ? (total/1048576).toFixed(1):'') : t[phase];
   document.querySelector('#start').textContent=busy?t.loading:phase==='error'?t.retry:t.start;

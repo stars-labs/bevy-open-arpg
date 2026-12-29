@@ -3,7 +3,8 @@
 //   CHROMIUM_EXECUTABLE_PATH=/path/to/chrome node tools/test_game_delivery.cjs [out dir]
 //
 // Needs `playwright` and a graphics card that Chrome can draw WebGPU with; a picture that is
-// one flat colour fails the test. Pictures and a list of requests are written to the out dir.
+// one flat colour fails the test. Pictures, a list of requests and all that the console said are
+// written to the out dir.
 // WEB=<dir> plays a build that lies somewhere else.
 const {chromium} = require('playwright');
 const assert = require('node:assert/strict'), fs = require('node:fs/promises'), http = require('node:http');
@@ -20,7 +21,7 @@ const FLAGS = [
   '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling',
 ];
 
-const asked = [], faults = [];
+const asked = [], faults = [], told = [];
 
 async function serve() {
   const server = http.createServer(async (request, response) => {
@@ -92,7 +93,7 @@ async function firstVisit(page, url) {
   passed(`the title is there after ${(loaded / 1e6).toFixed(1)} MB`);
 
   const click = async (x, y) => { const spot = at(page, x, y); await page.mouse.move(spot.x, spot.y); await page.waitForTimeout(250); await page.mouse.click(spot.x, spot.y, {delay: 80}); };
-  await click(0.107, 0.648);
+  await click(0.111, 0.692);
   await page.waitForTimeout(1200);
   await click(0.582, 0.38);
   await page.waitForTimeout(800);
@@ -132,7 +133,7 @@ async function nextVisit(page, url) {
   await shows(page, 'menu');
   await page.waitForTimeout(2500);
   await picture(page, 'phone-2-title');
-  await finger(page, at(page, 0.12, 0.44));
+  await finger(page, at(page, 0.11, 0.52));
   await shows(page, 'game');
   await page.waitForTimeout(5000);
   await picture(page, 'phone-3-camp');
@@ -162,7 +163,10 @@ async function nextVisit(page, url) {
     });
     const page = await context.newPage();
     page.on('pageerror', error => { if (!/Using exceptions for control flow/.test(error.message)) faults.push(error.message); });
-    page.on('console', message => { if (/panicked|ERROR/.test(message.text())) faults.push(message.text().slice(0, 600)); });
+    page.on('console', message => {
+      told.push(`${message.type()}: ${message.text()}`);
+      if (/panicked|ERROR|error: |WGSL/.test(message.text())) faults.push(message.text().slice(0, 1500));
+    });
     try {
       await context.setOffline(phone);
       await play(page, site.url);
@@ -178,6 +182,7 @@ async function nextVisit(page, url) {
   } finally {
     site.close();
     await fs.writeFile(path.join(OUT, 'requests.json'), JSON.stringify({faults, asked}, null, 1));
+    await fs.writeFile(path.join(OUT, 'console.log'), told.join('\n'));
     await fs.rm(profile, {recursive: true, force: true});
   }
   assert.deepEqual(faults, []);
