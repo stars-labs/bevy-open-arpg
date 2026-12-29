@@ -48,6 +48,38 @@ def fine_normals(p, fine, faces):
     return out / np.maximum(np.linalg.norm(out, axis=1, keepdims=True), 1e-12)
 
 
+def outward(p, n, f, rays=24):
+    """The triangles wound so that they look out of the stone, and normals that agree.
+
+    Sculpted meshes carry patches that are turned inside out. The outside is the side from
+    which more of the sky can be seen."""
+    tree = BVHTree.FromPolygons(p.tolist(), f.tolist())
+    i = np.arange(rays) + 0.5
+    r, t = np.sqrt(i / rays), i * 2.399963
+    lobe = np.stack([r * np.cos(t), r * np.sin(t), np.sqrt(1 - i / rays)], 1)
+    a, b, c = (p[f[:, k]] for k in range(3))
+    area = np.cross(b - a, c - a)
+    face, middle = area / np.maximum(np.linalg.norm(area, axis=1, keepdims=True), 1e-12), (a + b + c) / 3
+    turned = np.zeros(len(f), bool)
+    for k in range(len(f)):
+        sky = []
+        for out in (face[k], -face[k]):
+            side = np.cross(out, [0, 1.0, 0] if abs(out[1]) < 0.9 else [1.0, 0, 0])
+            side /= np.linalg.norm(side)
+            ways = lobe @ np.stack([side, np.cross(out, side), out])
+            start = (middle[k] + out * 0.004).tolist()
+            sky.append(sum(tree.ray_cast(start, way, 5.0)[0] is None for way in ways.tolist()))
+        turned[k] = sky[1] > sky[0]
+    f = f.copy()
+    f[turned] = f[turned][:, ::-1]
+    area[turned] *= -1
+    around = np.zeros_like(p)
+    for k in range(3):
+        np.add.at(around, f[:, k], area)
+    wrong = (n * around).sum(1) < 0
+    return np.where(wrong[:, None], -n, n), f, turned.mean()
+
+
 def main():
     source = Path(sys.argv[sys.argv.index("--") + 1])
     out = {}
@@ -57,9 +89,9 @@ def main():
         middle = (fine.min(0) + fine.max(0)) / 2
         fine -= [middle[0], fine[:, 1].min(), middle[2]]
         p, f = reduce(fine, faces, target)
-        n = fine_normals(p, fine, faces)
+        n, f, turned = outward(p, fine_normals(p, fine, faces), f)
         out |= {name + "_p": p.astype(np.float32), name + "_n": n.astype(np.float32), name + "_f": f.astype(np.uint16)}
-        print(f"{name:12} {len(faces):7} -> {len(f):5} triangles, size {np.round(np.ptp(p, axis=0), 2)}", flush=True)
+        print(f"{name:12} {len(faces):7} -> {len(f):5} triangles, {turned:.0%} turned, size {np.round(np.ptp(p, axis=0), 2)}", flush=True)
     np.savez_compressed(HERE / "statues.npz", **out)
     print("statues.npz", (HERE / "statues.npz").stat().st_size // 1024, "KB")
 

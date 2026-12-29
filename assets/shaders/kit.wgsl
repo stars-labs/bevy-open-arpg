@@ -36,7 +36,8 @@ fn is_back(outside: bool, kind: i32) -> bool {
 
 // What somebody carries has their marks in its tag and falls to ashes with them; walls and
 // roofs have none and open when they hide the hero. Trees, posts and lamps are slim enough,
-// and what reaches a man's chest is low enough: the kit adds a quarter to its kind.
+// and what reaches a man's chest is low enough: the kit adds a quarter to its kind. It takes
+// a quarter away where something wide opens whatever it is made of.
 fn is_gone(tag: u32, look: f32, p: vec3<f32>) -> bool {
     let kind = i32(look + 0.5);
     if kind == SHADE {
@@ -45,8 +46,9 @@ fn is_gone(tag: u32, look: f32, p: vec3<f32>) -> bool {
     if tag != 0u {
         return left(p, unpack4x8unorm(tag).y) < 0.0;
     }
-    let slim = kind != MARBLE && kind != CLOTH && (kind == BARK || kind > SLATES);
-    let low = fract(look + 0.5) > 0.6 && p.y < mood.focus.w + 1.6;
+    let mark = fract(look + 0.5);
+    let slim = mark > 0.4 && kind != MARBLE && kind != CLOTH && (kind == BARK || kind > SLATES);
+    let low = mark > 0.6 && p.y < mood.focus.w + 1.6;
     return !slim && !low && opened(mood, p);
 }
 

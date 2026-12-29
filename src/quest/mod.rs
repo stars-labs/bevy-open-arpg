@@ -125,7 +125,7 @@ impl Journey {
         })
     }
 
-    /// As if everything before a step had been done.
+    /// As if everything before a step had been done, and nothing barred the step itself.
     #[cfg(feature = "harness")]
     pub fn at_step(tale: &Tale, step: usize) -> Self {
         let mut journey = Self { step, ..default() };
@@ -144,6 +144,14 @@ impl Journey {
                 Want::Seals(_) => journey.take_seals(tale, |_| true),
                 Want::Slay(boss) => note(&mut journey.slain, boss),
                 Want::Leave | Want::End => {}
+            }
+        }
+        if let Some(Want::Use(name)) = tale.steps.get(step).map(|step| &step.want) {
+            for placing in tale.things.iter().filter(|placing| placing.at == name) {
+                if let Thing::Altar { guard, seals, .. } = &placing.what {
+                    note(&mut journey.cleared, guard);
+                    journey.seals = journey.seals.max(*seals);
+                }
             }
         }
         journey
@@ -314,8 +322,9 @@ fn count_the_fallen(
 /// Metres around the hero in which no enemy may stand while they look somewhere else.
 const QUIET: f32 = 18.0;
 
-/// Shows the hero what is worth seeing where they come for the first time.
+/// Shows the hero what is worth seeing where they come for the first time. A fight ends it.
 fn behold(
+    mut shown: Local<Vec3>,
     chapter: Res<ActiveChapter>,
     ground: Res<Ground>,
     mut journey: ResMut<Journey>,
@@ -325,6 +334,11 @@ fn behold(
 ) {
     let sights = &tale(chapter.0).sights;
     let Ok(hero) = hero.single() else { return };
+    let near = |foe: &Transform| foe.translation.distance(hero.translation) < QUIET;
+    if foes.iter().any(|(foe, vitals)| !vitals.dead && near(foe)) {
+        rig.look_back(*shown);
+        return;
+    }
     let map = place(chapter.0);
     let zone = map.zone(hero.translation.xz());
     let Some(sight) = sights
@@ -333,14 +347,10 @@ fn behold(
     else {
         return;
     };
-    let near = |foe: &Transform| foe.translation.distance(hero.translation) < QUIET;
-    if foes.iter().any(|(foe, vitals)| !vitals.dead && near(foe)) {
-        return;
-    }
     note(&mut journey.seen, &sight.zone);
     let at = map.anchor(sight.at).at();
-    let at = Vec3::new(at.x, ground.height(at) + sight.high, at.y);
-    rig.glance(at, sight.far, sight.pitch, sight.hold);
+    *shown = Vec3::new(at.x, ground.height(at) + sight.high, at.y);
+    rig.glance(*shown, sight.far, sight.pitch, sight.hold);
 }
 
 /// Seconds between the fall of the hero and the page that says so.

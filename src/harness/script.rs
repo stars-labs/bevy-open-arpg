@@ -111,8 +111,13 @@ impl WorldChange {
             }
             Self::Hero(class, level) => world.insert_resource(Record::new(class, level)),
             Self::Story(step) => {
+                let chapter = world.resource::<ActiveChapter>().0;
+                let journey = Journey::at_step(tale(chapter), step);
                 let mut record = world.resource_mut::<Record>();
-                record.journey = Journey::at_step(tale(record.chapter), step);
+                record.chapter = chapter;
+                record.journey = journey.clone();
+                // The running journey is written into the record whenever it changes.
+                world.insert_resource(journey);
             }
             Self::Foe(id, offset, level, rank) => {
                 let mut hero = world.query_filtered::<&Transform, With<Hero>>();

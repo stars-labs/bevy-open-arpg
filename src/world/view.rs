@@ -113,6 +113,14 @@ impl ViewRig {
         });
     }
 
+    /// Comes back to the hero before the time is up, if it is still away at that place.
+    pub fn look_back(&mut self, from: Vec3) {
+        if let Some(glance) = self.glance.as_mut().filter(|glance| glance.at == from) {
+            let back = SWING * 2.0 + glance.hold - glance.time.min(SWING);
+            glance.time = glance.time.max(back);
+        }
+    }
+
     /// Begins close to something; then the eye rises to its place.
     pub fn open(&mut self, at: Vec3, distance: f32, pitch: f32, hold: f32) {
         self.jump();

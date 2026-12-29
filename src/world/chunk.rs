@@ -392,52 +392,69 @@ impl SmallMesh {
     }
 }
 
+/// The spot closest to a point of a chapter's map that feet get to from where the hero
+/// arrives, tried in steps of half a metre.
 #[cfg(test)]
-mod tests {
-    use super::*;
+pub fn on_foot(chapter: crate::chapter::ChapterId, to: Vec2) -> Vec2 {
     use crate::chapter::ChapterId;
     use crate::world::ground::{Ground, chunk_of};
     use crate::world::{kit, place};
     use bevy::platform::collections::HashSet;
+    use std::sync::OnceLock;
+
+    const PACE: f32 = 0.5;
+    const BODY: f32 = 0.4;
+    fn walk(chapter: ChapterId) -> HashSet<IVec2> {
+        let small: Vec<Option<SmallMesh>> = (0..kit().len()).map(|_| None).collect();
+        let map = place(chapter);
+        let land = Land::new(kit().clone(), map, 1);
+        let mut ground = Ground::default();
+        let mut open = vec![(map.anchor("spawn").at() / PACE).round().as_ivec2()];
+        let mut reached = HashSet::new();
+        while let Some(here) = open.pop() {
+            let at = here.as_vec2() * PACE;
+            for corner in [
+                Vec2::ONE,
+                Vec2::NEG_ONE,
+                Vec2::new(1.0, -1.0),
+                Vec2::new(-1.0, 1.0),
+            ] {
+                let chunk = chunk_of(at + corner * BODY);
+                if !ground.there(at + corner * BODY) {
+                    ground.insert(chunk, build(&land, &small, chunk).ground);
+                }
+            }
+            if map.covers(at) && ground.fits(at, BODY) && reached.insert(here) {
+                let steps = [IVec2::X, IVec2::Y, IVec2::NEG_X, IVec2::NEG_Y];
+                open.extend(steps.map(|step| here + step));
+            }
+        }
+        reached
+    }
+    static WALKED: OnceLock<[HashSet<IVec2>; ChapterId::ALL.len()]> = OnceLock::new();
+    let reached = &WALKED.get_or_init(|| ChapterId::ALL.map(walk))[chapter as usize];
+    reached
+        .iter()
+        .map(|spot| spot.as_vec2() * PACE)
+        .min_by(|a, b| a.distance(to).total_cmp(&b.distance(to)))
+        .expect("the hero stands somewhere")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::chapter::ChapterId;
+    use crate::world::place;
 
     #[test]
     fn feet_reach_every_place_of_a_chapter() {
-        const PACE: f32 = 0.5;
-        const BODY: f32 = 0.4;
-        let small: Vec<Option<SmallMesh>> = (0..kit().len()).map(|_| None).collect();
         for chapter in ChapterId::ALL {
             let map = place(chapter);
-            let land = Land::new(kit().clone(), map, 1);
-            let mut ground = Ground::default();
-            let node = |at: Vec2| (at / PACE).round().as_ivec2();
-            let mut open = vec![node(map.anchor("spawn").at())];
-            let mut reached = HashSet::new();
-            while let Some(here) = open.pop() {
-                let at = here.as_vec2() * PACE;
-                for corner in [
-                    Vec2::ONE,
-                    Vec2::NEG_ONE,
-                    Vec2::new(1.0, -1.0),
-                    Vec2::new(-1.0, 1.0),
-                ] {
-                    let chunk = chunk_of(at + corner * BODY);
-                    if !ground.there(at + corner * BODY) {
-                        ground.insert(chunk, build(&land, &small, chunk).ground);
-                    }
-                }
-                if map.covers(at) && ground.fits(at, BODY) && reached.insert(here) {
-                    let steps = [IVec2::X, IVec2::Y, IVec2::NEG_X, IVec2::NEG_Y];
-                    open.extend(steps.map(|step| here + step));
-                }
-            }
-            // As far as a hand reaches: people, wells and bells stand where nobody else can.
-            let near = |at: Vec2| {
-                let mut by = (-6..=6).flat_map(|x| (-6..=6).map(move |y| IVec2::new(x, y)));
-                by.any(|by| reached.contains(&(node(at) + by)))
-            };
-            // What is only looked at is called `sight_…`.
+            // What is only looked at is called `sight_…`. The font is wide.
             let places = map.named().filter(|(name, _)| !name.starts_with("sight_"));
-            let mut lost: Vec<_> = places.filter(|(_, at)| !near(*at)).collect();
+            let mut lost: Vec<_> = places
+                .filter(|(_, at)| on_foot(chapter, *at).distance(*at) > 4.0)
+                .collect();
             lost.sort_by_key(|(name, _)| *name);
             assert!(lost.is_empty(), "nobody gets to {lost:?} of {}", map.name);
         }

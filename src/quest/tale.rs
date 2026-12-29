@@ -46,6 +46,9 @@ pub struct Placing {
     /// Its name in this chapter, and what one does with it, if not the usual ones.
     #[serde(default)]
     pub called: Option<(Both, Both)>,
+    /// Metres a hand reaches for it, if it stands in the middle of something wide.
+    #[serde(default)]
+    pub reach: Option<f32>,
     pub what: Thing,
 }
 
@@ -192,6 +195,15 @@ impl Placing {
             anchor.at() + right * self.side.0 + ahead * self.side.1,
             turn,
         )
+    }
+
+    /// Metres from which one can use it.
+    pub fn reach(&self) -> f32 {
+        self.reach.unwrap_or(match self.what {
+            Thing::Gate { .. } => 5.0,
+            Thing::Altar { .. } => 3.6,
+            _ => 2.7,
+        })
     }
 }
 

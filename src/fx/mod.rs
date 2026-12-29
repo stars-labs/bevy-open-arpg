@@ -65,6 +65,7 @@ impl Plugin for FxPlugin {
                         oaths::arcs,
                         oaths::bell,
                         oaths::curses,
+                        oaths::stands,
                     ),
                     (
                         blows::show_blows,
@@ -242,7 +243,7 @@ impl Fx<'_, '_> {
                 .size(size * dice.between(0.6, 1.0), size * dice.between(0.5, 0.9))
                 .tall(dice.between(1.3, 2.1))
                 .light(hue.body, hue.body * 0.6)
-                .cover(0.03, 0.0)
+                .cover(0.40, 0.12)
         });
     }
 

@@ -1,11 +1,27 @@
 //! The story played without a picture, on the real map.
 
+use super::tale::Placing;
 use super::*;
 use crate::arena::Arena;
 use crate::chapter::ChapterId;
 use crate::hero::ClassId;
+use crate::world::on_foot;
 
-/// Puts the hero beside something and uses it.
+#[test]
+fn a_hand_reaches_everything_there_is_to_use() {
+    let far = |chapter: ChapterId, placing: &Placing| {
+        let (at, _) = placing.spot(place(chapter));
+        on_foot(chapter, at).distance(at) > placing.reach() - 0.3
+    };
+    let all = ChapterId::ALL.into_iter().flat_map(|chapter| {
+        let things = tale(chapter).things.iter();
+        things.map(move |own| (chapter, own))
+    });
+    let lost: Vec<_> = all.filter(|(chapter, own)| far(*chapter, own)).collect();
+    assert!(lost.is_empty(), "{lost:?}");
+}
+
+/// Puts the hero beside something, where a player can walk to, and uses it.
 fn go_and_use(arena: &mut Arena, thing: &str) {
     let world = arena.app.world_mut();
     let mut things = world.query::<(&Usable, &Transform)>();
@@ -14,7 +30,8 @@ fn go_and_use(arena: &mut Arena, thing: &str) {
         .find(|(own, _)| own.placing.at == thing)
         .map(|(_, place)| place.translation)
         .expect("the thing");
-    arena.put(there.xz() + Vec2::new(0.0, 1.6));
+    let chapter = arena.app.world().resource::<ActiveChapter>().0;
+    arena.put(on_foot(chapter, there.xz() + Vec2::new(0.0, 1.6)));
     arena.run(0.2);
     arena.intent().interact = true;
     arena.step();

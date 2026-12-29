@@ -12,7 +12,8 @@ Writes into <out dir>:
 The ground plan is taken from the finished mesh: `low` cells are filled between
 0.30 m and 1.10 m (they stop feet), `tall` cells between 1.35 m and 1.75 m (they
 stop sight and shots too). Pieces marked `soft` stop nothing; pieces marked `held`
-are held, worn or move: no ground lies under them.
+are held, worn or move: no ground lies under them. Pieces marked `opens` are taken
+away in part where they would hide the hero, as walls are.
 """
 
 import json
@@ -155,11 +156,12 @@ def write_glb(path, built):
         accessors.append({"bufferView": len(views) - 1, "componentType": component, "count": count, "type": kind, **extra})
         return len(accessors) - 1
 
-    for n, p, nrm, uv, tint, mat, f, ao, *_ in built:
+    for n, p, nrm, uv, tint, mat, f, ao, _, meta in built:
         count = len(p)
         colour = np.column_stack([np.clip(tint / 1.6, 0, 1), ao])
-        # Kind of surface and seed. A quarter more: low enough to stay whole between the hero and the camera.
-        mat = mat + [0.25 if p[:, 1].max() < 1.52 else 0.0, 0.0]
+        # Kind of surface and seed. What is low stays whole between the hero and the camera: a quarter more.
+        # What is marked `opens` opens whatever it is made of: a quarter less.
+        mat = mat + [-0.25 if meta.get("opens") else 0.25 if p[:, 1].max() < 1.52 else 0.0, 0.0]
         attributes = {
             "POSITION": put(p.astype("<f4").tobytes(), "VEC3", 5126, 34962, count, min=p.min(0).tolist(), max=p.max(0).tolist()),
             "NORMAL": put((np.round(nrm * 127) / 127).astype("<f4").tobytes(), "VEC3", 5126, 34962, count),

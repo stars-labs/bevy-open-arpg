@@ -192,9 +192,12 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
             let fine = cloud(q * 2.9 - seed * 17.0 + vec2(age * 0.4, -age * 0.8));
             let body = (1.0 - r * r) - (1.0 - bulk) * (0.75 + 0.75 * age) - (1.0 - fine) * 0.30 + 0.30;
             let a = smoothstep(0.0, 0.55, body) * cover;
-            // Lit from above, dark below; heat glows in the hollows of young smoke.
+            // Lit from above, dark below. Fire tears through the hollows of young smoke and is
+            // gone long before it.
             let light = mix(0.55, 1.35, smoothstep(-0.7, 0.8, q.y + bulk * 0.9 - 0.45));
-            return vec4(c * light * a + heat(warm * smoothstep(0.35, 0.95, body) * (1.0 - age), vec3(2.6, 0.7, 0.12)), a);
+            let young = max(1.0 - age * 2.6, 0.0);
+            let torn = smoothstep(0.52, 0.86, body * 0.42 + fine * 0.95 - 0.18 - 0.5 * age);
+            return vec4(c * light * a + heat(0.72 * warm * torn * young * a, vec3(2.6, 0.7, 0.12)), a);
         }
         // A tongue of flame: fuel that burns away from the rim and from below, in licks.
         case 3: {
@@ -206,9 +209,14 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
             let bent = q.x + (noise(vec2(seed * 17.0, y * 1.5 - age * 2.2)) - 0.5) * 1.0 * y;
             let wide = 0.80 * pow(max(1.0 - y, 0.0), 0.62) * smoothstep(-0.04, 0.26, y) + 0.02;
             let fuel = 1.0 - abs(bent) / wide + (bulk - 0.5) * 1.5 + (lick - 0.5) * 0.8 - age * 1.15 - y * 0.30;
-            let body = smoothstep(0.02, 0.24, fuel) * smoothstep(0.0, 0.05, y);
-            let hot = clamp(fuel * 0.85, 0.0, 1.0) * (1.0 - age * 0.55);
-            return vec4(heat(body * (0.18 + 1.05 * hot), c), body * cover);
+            let body = smoothstep(0.0, 0.52, fuel) * smoothstep(0.0, 0.07, y);
+            // The rim is thin and deep, the heart bright: a flame is never one colour.
+            let hot = smoothstep(0.22, 1.15, fuel) * (1.0 - age * 0.50) * (1.0 - y * 0.40);
+            let peak = max(max(c.r, c.g), max(c.b, 1e-3));
+            let pure = c / peak;
+            let mid = mix(pure * pure * pure * 0.45, pure * 1.15, smoothstep(0.0, 0.42, hot));
+            let fire = mix(mid, mix(pure, vec3(1.0, 0.92, 0.75), 0.5) * 2.3, smoothstep(0.42, 0.95, hot));
+            return vec4(fire * body * min(peak, 2.4) * 0.62, body * cover);
         }
         // A splinter: a hard little facet.
         case 4: {
@@ -245,12 +253,12 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
         }
         // The path of a blade. uv.x = age, uv.y from the hilt to the point.
         case 8: {
-            let fade = pow(max(1.0 - in.uv.x, 0.0), 1.7);
-            let streak = noise(vec2(in.uv.x * 3.0 + seed * 20.0, in.uv.y * 17.0 + seed * 40.0));
+            let fade = pow(max(1.0 - in.uv.x, 0.0), 2.4);
+            let streak = smoothstep(0.38, 0.90, noise(vec2(in.uv.x * 3.0 + seed * 20.0, in.uv.y * 17.0 + seed * 40.0)));
             let rim = smoothstep(0.70, 0.985, in.uv.y) * smoothstep(1.0, 0.985, in.uv.y);
-            let body = smoothstep(0.0, 0.75, in.uv.y) * smoothstep(1.0, 0.96, in.uv.y) * (0.25 + 0.75 * streak);
+            let body = smoothstep(0.10, 0.95, in.uv.y) * smoothstep(1.0, 0.96, in.uv.y) * (0.06 + 0.94 * streak);
             let front = exp(-in.uv.x * 9.0);
-            let a = fade * (body * 0.55 + rim * (0.7 + 1.6 * front));
+            let a = fade * (body * 0.42 + rim * (0.7 + 1.6 * front));
             return vec4(heat(a * (0.8 + warm), c), fade * body * cover);
         }
         // A shell of light around a body.
@@ -390,8 +398,12 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
             let crack = smoothstep(0.07, 0.0, plates.x) * side * (1.0 - reached);
             let old = smoothstep(1.0, 0.8, age);
             let depth = smoothstep(wide * 0.45, 0.0, abs(x));
+            // The melt skins over at once: plates float on it, and it glows between them.
+            let floes = cells(bent * vec2(4.6, 3.1) + seed * 12.0);
+            let seams = smoothstep(0.13, 0.02, floes.x);
+            let skin = mix(1.0, 0.10 + 0.90 * seams, smoothstep(0.02, 0.09, age + 0.05 * floes.y));
             let crust = 0.30 + 1.15 * cloud(in.uv * 3.6 + seed * 9.0);
-            let hot = (gap * (0.30 + 1.0 * depth) * crust * exp(-age * 5.5) + crack * crust * 0.8 * exp(-age * 11.0)) * warm;
+            let hot = (gap * (0.25 + 0.9 * depth) * crust * skin * exp(-age * 8.5) + crack * crust * 0.8 * exp(-age * 13.0)) * warm;
             return vec4(heat(hot, c), max(gap * 0.95, crack * 0.8) * old * cover);
         }
         // Hoarfrost: feathers of ice that grow outwards and melt.
@@ -473,6 +485,16 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
             let pool = smoothstep(1.0, 0.55, d) * 0.10 + band(d, 0.88, 0.12) * 0.12;
             let life = 0.85 + 0.15 * sin(t * 3.0 + seed * 20.0);
             return vec4(c * (ink * 1.5 + pool) * life, min(ink, 1.0) * 0.35);
+        }
+        // Where the hero stands: a hair of light, drawn stronger where the crowd is thick.
+        case 29: {
+            let d = length(in.uv) / in.more.x;
+            if d > 1.0 {
+                return vec4(0.0);
+            }
+            let ring = band(d, 0.90, 0.016 / in.more.x) + band(d, 0.90, 0.07 / in.more.x) * 0.22;
+            let inside = smoothstep(0.90, 0.30, d) * 0.07;
+            return vec4(c * (ring + inside), min(ring, 1.0) * 0.30 * cover);
         }
         // A ring that runs outwards: a bright crest, and the ground still ringing behind it.
         case 28: {

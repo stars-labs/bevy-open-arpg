@@ -20,8 +20,6 @@ use crate::world::{Ground, Reached, place};
 use crate::{GameState, Page};
 use bevy::prelude::*;
 
-/// Metres from which things can be used.
-const REACH: f32 = 2.7;
 /// Seconds until the sealed door has rolled far enough to let somebody through, and
 /// where it stands then: its middle beside the gate, and half its size.
 const OPENS: f32 = 3.3;
@@ -199,6 +197,7 @@ static STRAY: Placing = Placing {
     at: "wild",
     side: (0.0, 0.0),
     called: None,
+    reach: None,
     what: Thing::Chest {
         guard: None,
         best: Rarity::Magic,
@@ -252,8 +251,12 @@ pub fn look_around(
             !vitals.dead && thing.bar(&journey) != Some(Bar::Spent)
         })
         .map(|(entity, thing, there)| (there.translation.xz().distance(at), entity, thing))
-        .filter(|(gap, _, thing)| *gap < reach(&thing.placing.what))
-        .min_by(|a, b| a.0.total_cmp(&b.0));
+        .filter(|(gap, _, thing)| *gap < thing.placing.reach())
+        // What can be used goes before what is still barred: a font before the seal in it.
+        .min_by(|a, b| {
+            let barred = |thing: &Usable| thing.bar(&journey).is_some();
+            barred(a.2).cmp(&barred(b.2)).then(a.0.total_cmp(&b.0))
+        });
     let now = best.map(|(_, entity, _)| entity);
     let bar = best.and_then(|(_, _, thing)| thing.bar(&journey));
     if near.thing == now && near.bar == bar {
@@ -271,14 +274,6 @@ pub fn look_around(
             }
         }
     };
-}
-
-fn reach(thing: &Thing) -> f32 {
-    match thing {
-        Thing::Gate { .. } => 5.0,
-        Thing::Altar { .. } | Thing::Font { .. } => 3.6,
-        _ => REACH,
-    }
 }
 
 type Pilgrim<'a> = (

@@ -248,6 +248,7 @@ class Land:
         parts, _ = ndimage.label(ndimage.distance_transform_edt(~shut) * 0.25 > 0.45)
         spot = lambda x, z: (int((z - self.z0) / 0.25), int((x - self.x0) / 0.25))
         home = parts[spot(*self.anchors["spawn"][:2])]
+        assert home, f"{self.name}: nobody can stand at spawn"
         far = ndimage.distance_transform_edt(parts != home) * 0.25
         named = {**self.anchors, **{pack[0]: pack[1:3] for pack in self.packs}}
         return [name for name, (x, z, *_) in named.items() if far[spot(x, z)] > hand and not name.startswith("sight_")]

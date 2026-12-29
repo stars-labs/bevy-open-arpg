@@ -16,6 +16,8 @@ mod sites;
 mod view;
 mod wild;
 
+#[cfg(test)]
+pub use chunk::on_foot;
 pub use fire::Burning;
 pub use ground::{Ground, STEP, TALL, Trail, way_to};
 pub use map::{Map, Pack};

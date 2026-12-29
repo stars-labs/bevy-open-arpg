@@ -474,7 +474,7 @@ def chip(m):
 @piece("ice", variants=2, held=True)
 def ice(m):
     """A crown of ice that grows out of the ground."""
-    crystal(m, (0, 0.18, 0), 0.95, np.array([0.13, 0.26, 0.42]), 4, 0.42)
+    crystal(m, (0, 0.18, 0), 0.95, np.array([0.035, 0.125, 0.27]), 4, 0.42)
 
 
 @piece("meteor", held=True)
