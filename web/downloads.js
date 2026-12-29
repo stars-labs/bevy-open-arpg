@@ -14,7 +14,7 @@ export function createDownloadUI({worker, request, language}) {
   const text = {
     en: {chapter: 'Prepare expedition', manage: 'Downloads & offline play', checking: 'Checking saved resources…',
       size: n => `${n} to download`, ready: 'These resources are saved and ready to play offline.',
-      shared: 'The campaign shares this battle pack. Characters, enemies and effects are prepared before entering the world.',
+      shared: 'Both chapters share this pack: places, people, enemies and sounds.',
       optional: 'Download everything for offline play. Saved files are reused; only missing content is fetched.',
       progress: (a,b) => `Saving resources · ${a} / ${b}`, error: 'Download incomplete. Check your connection and free storage, then retry. Saved files will be reused.',
       unavailable: 'Offline storage is unavailable. This expedition will load online.',
@@ -22,18 +22,18 @@ export function createDownloadUI({worker, request, language}) {
       close: 'Back', cancel: 'Cancel download', clear: 'Remove downloaded extras',
       protected: 'Resources in an open expedition cannot be removed. Close other game windows and return to the chapter menu first.',
       removed: 'Extra downloads removed. Your progress and launcher are safe.',
-      core: 'Launcher & shared interface', combat: 'Shared expedition pack', optionalGroup: 'Credits & supporting files',
+      core: 'Launcher & shared interface', combat: 'Pack of both chapters', optionalGroup: 'Credits & supporting files',
       saved: 'Saved', missing: 'Not downloaded', used: n => `Saved content: ${n}`},
     'zh-CN': {chapter: '准备远征', manage: '下载与离线游玩', checking: '正在检查已保存的资源…',
       size: n => `需要下载 ${n}`, ready: '资源已保存，可以离线游玩。',
-      shared: '六个章节共用战斗资源包。进入战斗前会准备好英雄、敌人和技能。',
+      shared: '两个章节共用这个资源包：场景、人物、敌人和声音。',
       optional: '可下载全部内容供离线游玩。已有文件会复用，只下载缺少的内容。',
       progress: (a,b) => `正在保存资源 · ${a} / ${b}`, error: '下载未完成。请检查网络和可用空间后重试，已保存文件会继续复用。',
       unavailable: '当前无法保存离线资源，本次远征将联网加载。',
       online: '联网继续', download: '下载并开始', all: '下载全部离线内容', retry: '重试下载', close: '返回', cancel: '取消下载',
       clear: '移除已下载的额外内容', protected: '正在使用的远征资源无法移除。请关闭其他游戏窗口，并先返回章节菜单。',
       removed: '额外下载已移除，游戏进度和启动资源已保留。',
-      core: '启动与公共界面', combat: '共用远征资源包', optionalGroup: '制作名单与附属文件', saved: '已保存', missing: '未下载', used: n => `已保存内容：${n}`},
+      core: '启动与公共界面', combat: '两个章节的资源包', optionalGroup: '制作名单与附属文件', saved: '已保存', missing: '未下载', used: n => `已保存内容：${n}`},
   };
   const bytes = n => n < 1048576 ? `${Math.ceil(n / 1024)} KB` : `${(n / 1048576).toFixed(1)} MB`;
   let mode = 'manage', stage = 0, status = null, phase = 'checking', busy = false;

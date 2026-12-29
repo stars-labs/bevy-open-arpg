@@ -131,13 +131,9 @@ native = [
     "bevy/pbr_specular_textures",
     "bevy/pbr_transmission_textures",
 ]
-# Scripted combat fixture plus per-frame telemetry in the log (the browser
-# console on web). Validation builds only: `WEB_REVIEW=1 bash scripts/build_web.sh`.
-combat_review = []
 # Scripted offscreen play for captures and balance runs. Never shipped.
 harness = []
 dev_tools = [
-    "combat_review",
     "bevy/debug",
     "bevy/bevy_dev_tools",
     "bevy/bevy_camera_controller",
@@ -158,14 +154,18 @@ dev_tools = [
 ci = ["bevy/bevy_ci_testing"]
 webgpu = ["bevy/web", "bevy/webgpu", "bevy/web_asset_cache"]
 
-# Sized for the wasm/Pages bundle (mirrors bevy-open-rts). No `strip = true`:
-# it removes the wasm `target_features` section and wasm-opt then rejects the
-# bulk-memory ops; wasm-opt -Oz already strips the output.
 [profile.release]
 codegen-units = 1
+lto = "thin"
+panic = "abort"
+
+# Small enough to be downloaded. No `strip = true`: it removes the wasm
+# `target_features` section and wasm-opt then rejects the bulk-memory ops;
+# wasm-opt -Oz already strips the output.
+[profile.web]
+inherits = "release"
 lto = "fat"
 opt-level = "z"
-panic = "abort"
 
 [profile.dev]
 opt-level = 1

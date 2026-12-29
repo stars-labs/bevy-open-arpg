@@ -620,7 +620,7 @@ jobs:
             "index.html"
             "pkg/bevy_open_arpg.js"
             "pkg/bevy_open_arpg_bg.wasm.gz"
-            "assets/models/hollow_matron.glb"
+            "assets/figures/nyxara.fig"
           )
 
           for attempt in $(seq 1 20); do

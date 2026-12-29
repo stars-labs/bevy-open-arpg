@@ -7,9 +7,7 @@ const META = PREFIX + '-manifests';
 const CLIENTS = PREFIX + '-clients';
 const key = (type, id) => new URL('__pwa/' + type + '/' + encodeURIComponent(id), SCOPE).href;
 const blobKey = file => key('sha256', file.sha256);
-const groupOf = file => file.group || (
-  file.path.startsWith('THIRD_PARTY_NOTICES/') || file.path.startsWith('assets/licenses/') ? 'optional' :
-  !file.path.startsWith('assets/') || /^(assets\/(fonts|ui\/icons|ui\/controls|data)\/)/.test(file.path) ? 'core' : 'combat');
+const groupOf = file => file.group;
 const allGroups = manifest => [...new Set(manifest.files.map(groupOf))];
 const selected = (manifest, encoding, groups) => manifest.files.filter(f =>
   (!f.encoding || f.encoding === encoding) && (!groups || groups.includes(groupOf(f))));
@@ -112,9 +110,10 @@ async function verifiedFetch(file, progress, signal) {
   const digest = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))]
     .map(n => n.toString(16).padStart(2, '0')).join('');
   if (size !== file.bytes || digest !== file.sha256) throw new Error('Version changed: ' + file.path);
+  const whole = file.packed ? await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream(file.packed))).arrayBuffer() : bytes;
   const headers = new Headers(response.headers);
-  headers.delete('content-encoding'); headers.set('content-length', String(file.bytes));
-  return new Response(bytes, {status: 200, headers});
+  headers.delete('content-encoding'); headers.set('content-length', String(whole.byteLength));
+  return new Response(whole, {status: 200, headers});
 }
 async function prepare(encoding, manifest, requested, signal) {
   const groups = await requestedGroups(manifest, encoding, requested);
