@@ -5,11 +5,25 @@ edition = "2024"
 description = "A dark-fantasy open action RPG prototype built with Bevy."
 readme = "README.md"
 license = "MIT"
+default-run = "bevy-open-arpg"
 homepage = "https://github.com/stars-labs/bevy-open-arpg"
 repository = "https://github.com/stars-labs/bevy-open-arpg"
 documentation = "https://github.com/stars-labs/bevy-open-arpg/blob/main/README.md"
 keywords = ["bevy", "arpg", "rpg", "roguelite", "game", "gamedev"]
 categories = ["game-engines", "games", "graphics"]
+
+[lib]
+name = "bevy_open_arpg"
+
+[[bin]]
+name = "bevy-open-arpg"
+path = "src/main.rs"
+
+# Offscreen captures of scripted play (`tools/README.md`).
+[[bin]]
+name = "capture"
+path = "src/bin/capture.rs"
+required-features = ["harness"]
 
 [dependencies]
 bevy = { version = "0.19", default-features = false, features = [
@@ -124,6 +138,8 @@ native = [
 # Scripted combat fixture plus per-frame telemetry in the log (the browser
 # console on web). Validation builds only: `WEB_REVIEW=1 bash scripts/build_web.sh`.
 combat_review = []
+# Scripted offscreen play for captures and balance runs. Never shipped.
+harness = []
 dev_tools = [
     "combat_review",
     "bevy/debug",
