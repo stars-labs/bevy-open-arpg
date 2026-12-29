@@ -53,13 +53,7 @@ fn watch(
 /// A great word in the middle of the night.
 fn great(parent: &mut ChildSpawnerCommands, kit: &Kit, words: &str, gilt: Gilt) {
     let look: &Look = kit.look;
-    // Narrow windows make it smaller: this wide is a letter for its height.
-    let letter = match Lang::current() {
-        Lang::Chinese => 1.05,
-        Lang::English => 0.64,
-    };
-    let fits = (kit.form.size.x - 40.0) / (words.chars().count() as f32 * letter);
-    let ink = Ink::title(kit.small(68.0).min(fits));
+    let ink = Ink::title(kit.fitting(kit.small(68.0), words));
     parent.spawn((
         look.write(ink.lit().centred().one_line(), words),
         gilt,
@@ -144,9 +138,9 @@ pub fn told(root: &mut ChildSpawnerCommands, open: &Open) {
         return;
     };
     let tale = tale(open.chapter.0);
-    crate::ui::title::dawn(root, &open.paintings);
-    // Beside the open door, as on the title.
     let upright = kit.form.tall();
+    crate::ui::title::dawn(root, &open.paintings, upright);
+    // Beside the open door, as on the title.
     let page = if upright {
         whole(7.0)
     } else {

@@ -151,21 +151,32 @@ pub fn build(root: &mut ChildSpawnerCommands, look: &Look, form: &Form) {
         .collect();
     let (side, gap) = if form.touch { (44.0, 3.0) } else { (54.0, 4.0) };
     let wide = all.len() as f32 * (side + gap) - gap;
-    let (left, top) = if form.touch {
+    // In an upright window they stand below each other, between the bars and the map.
+    let upright = form.touch && form.tall();
+    let room = if upright {
+        Vec2::new(side, wide)
+    } else {
+        Vec2::new(wide, side)
+    };
+    let (left, top) = if upright {
+        (form.size.x - 186.0, 7.0)
+    } else if form.touch {
         (form.size.x - 140.0 - wide, 7.0)
     } else {
         (form.size.x - 20.0 - wide, form.size.y - side - 16.0)
     };
     root.spawn((
         Name::new("Pages"),
-        spot(left, top, wide, side),
+        spot(left, top, room.x, room.y),
         Comes::from(0.0, if form.touch { -30.0 } else { 40.0 }).within(0.22),
     ))
     .with_children(|b| {
         for (i, (page, sign, words, key)) in all.into_iter().enumerate() {
             let key = (!form.touch).then_some(key_name(key));
+            let along = i as f32 * (side + gap);
+            let (x, y) = if upright { (0.0, along) } else { (along, 0.0) };
             b.spawn((
-                spot(i as f32 * (side + gap), 0.0, side, side),
+                spot(x, y, side, side),
                 Act::Page(page),
                 Tip::Words(words, key),
             ))

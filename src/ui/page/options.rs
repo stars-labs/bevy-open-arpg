@@ -69,7 +69,34 @@ pub fn settings(root: &mut ChildSpawnerCommands, open: &Open) {
 }
 
 fn choices(parent: &mut ChildSpawnerCommands, kit: &Kit, settings: &Settings, wide: f32) {
-    let long = if kit.form.tall() { 190.0 } else { 300.0 };
+    let form = &kit.form;
+    if !form.touch || form.tall() {
+        let long = if form.tall() { 190.0 } else { 300.0 };
+        slides(parent, kit, settings, long);
+        picks(parent, kit, settings, wide);
+        return;
+    }
+    // On a phone that lies on its side they stand beside each other, or some would be hidden.
+    let half = (wide - 28.0) / 2.0;
+    let side = || Node {
+        width: Val::Px(half),
+        ..column(4.0)
+    };
+    parent
+        .spawn(Node {
+            align_items: AlignItems::FlexStart,
+            ..row(28.0)
+        })
+        .with_children(|r| {
+            r.spawn(side())
+                .with_children(|c| slides(c, kit, settings, 200.0));
+            r.spawn(side())
+                .with_children(|c| picks(c, kit, settings, half));
+        });
+}
+
+/// What can be more or less.
+fn slides(parent: &mut ChildSpawnerCommands, kit: &Kit, settings: &Settings, long: f32) {
     let slide = |parent: &mut ChildSpawnerCommands, name: L, choice: Choice| {
         line(parent, kit, name, |r| {
             kit.slider(r, choice, share_of(choice, settings), long);
@@ -79,6 +106,10 @@ fn choices(parent: &mut ChildSpawnerCommands, kit: &Kit, settings: &Settings, wi
     slide(parent, L("音效", "Effects"), Choice::Effects);
     slide(parent, L("音乐", "Music"), Choice::Music);
     slide(parent, L("画面震动", "Camera shake"), Choice::Shaking);
+}
+
+/// What is one or the other.
+fn picks(parent: &mut ChildSpawnerCommands, kit: &Kit, settings: &Settings, wide: f32) {
     line(parent, kit, L("伤害数字", "Damage numbers"), |r| {
         let act = Act::Set(Choice::Numbers(!settings.numbers));
         kit.check(r, settings.numbers, act);

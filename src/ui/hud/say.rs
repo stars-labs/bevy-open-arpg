@@ -79,7 +79,8 @@ fn whisper(
         commands.entity(entity).try_despawn();
     }
     let (wide, up, size) = if form.touch {
-        (260.0, 96.0, 14.0)
+        // Over the arc of the buttons, or beside it.
+        (260.0, if form.tall() { 312.0 } else { 96.0 }, 14.0)
     } else {
         (420.0, 206.0, 18.0)
     };
@@ -137,16 +138,20 @@ fn speak(
 }
 
 fn subtitles(commands: &mut Commands, look: &Look, form: &Form, who: &str, words: &str) -> Entity {
-    let (wide, up, face, size) = if form.touch {
-        ((form.size.x - 420.0).max(340.0), 12.0, 58.0, 14.0)
+    let (left, wide, up, face, size) = if form.touch && form.tall() {
+        // Over the arc of the buttons.
+        (25.0, form.size.x - 50.0, 318.0, 58.0, 14.0)
+    } else if form.touch {
+        // Between the stick and the buttons.
+        (164.0, (form.size.x - 434.0).max(240.0), 12.0, 58.0, 14.0)
     } else {
-        (820.0, 262.0, 116.0, 21.0)
+        ((form.size.x - 820.0) / 2.0, 820.0, 262.0, 116.0, 21.0)
     };
     let mut place = commands.spawn((
         Name::new("Speech"),
         Node {
             position_type: PositionType::Absolute,
-            left: Val::Px((form.size.x - wide) / 2.0),
+            left: Val::Px(left),
             bottom: Val::Px(up),
             width: Val::Px(wide),
             padding: UiRect::axes(Val::Px(face * 0.3), Val::Px(face * 0.09)),
@@ -211,17 +216,20 @@ fn portrait(parent: &mut ChildSpawnerCommands, look: &Look, who: &str, high: f32
 
 fn parchment(commands: &mut Commands, look: &Look, form: &Form, name: &str, words: &str) -> Entity {
     const INK: Color = Color::srgb(0.13, 0.085, 0.050);
-    let (wide, left, size) = if form.touch {
-        (300.0, 170.0, 13.0)
+    let (wide, left, top, size) = if form.touch && form.tall() {
+        let left = (form.size.x - 300.0) / 2.0;
+        (300.0, left, Val::Px(form.sky() + 10.0), 13.0)
+    } else if form.touch {
+        (300.0, 170.0, Val::Percent(16.0), 13.0)
     } else {
-        (430.0, 86.0, 19.0)
+        (430.0, 86.0, Val::Percent(26.0), 19.0)
     };
     let mut place = commands.spawn((
         Name::new("Page"),
         Node {
             position_type: PositionType::Absolute,
             left: Val::Px(left),
-            top: Val::Percent(if form.touch { 16.0 } else { 26.0 }),
+            top,
             width: Val::Px(wide),
             padding: UiRect::axes(Val::Px(wide * 0.115), Val::Px(wide * 0.12)),
             ..column(10.0)

@@ -6,7 +6,7 @@ use super::look::{
 use super::paint::{Feed, Gilt};
 use super::press::{Act, Choice, Faces, Glows, Off, Stops};
 use super::tip::{Shows, Tip, picture};
-use crate::lang::L;
+use crate::lang::{L, Lang};
 use bevy::prelude::*;
 
 /// Look and size together: everything on a page is made with it.
@@ -55,6 +55,16 @@ impl Kit<'_> {
 
     pub fn title(&self, size: f32) -> Ink {
         Ink::title(self.small(size))
+    }
+
+    /// The size at which great words stay within a narrow window.
+    pub fn fitting(&self, size: f32, words: &str) -> f32 {
+        // This wide is a letter for its height.
+        let letter = match Lang::current() {
+            Lang::Chinese => 1.05,
+            Lang::English => 0.64,
+        };
+        size.min((self.form.size.x - 40.0) / (words.chars().count() as f32 * letter))
     }
 
     /// A button of bronze with words on it; one that may not be pressed is dull.

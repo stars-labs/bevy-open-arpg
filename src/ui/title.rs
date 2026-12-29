@@ -169,8 +169,10 @@ fn hang(
 }
 
 /// Behind the last words of the story.
-pub fn dawn(parent: &mut ChildSpawnerCommands, paintings: &Paintings) {
-    parent.spawn(wall(&paintings.dawn, Some(0.16)));
+pub fn dawn(parent: &mut ChildSpawnerCommands, paintings: &Paintings, upright: bool) {
+    // In an upright window the words stand before the bright door.
+    let dusk = if upright { 0.5 } else { 0.16 };
+    parent.spawn(wall(&paintings.dawn, Some(dusk)));
 }
 
 fn clear_away<T: Component>(mut commands: Commands, old: Query<Entity, (With<T>, Without<Goes>)>) {
@@ -297,10 +299,8 @@ fn wait_page(
             if let Some(number) = number {
                 p.spawn(kit.write(kit.text(21.0).of(DIM).lit().one_line(), number));
             }
-            p.spawn((
-                kit.write(kit.title(58.0).lit().centred().one_line(), name),
-                gilded(),
-            ));
+            let ink = Ink::title(kit.fitting(kit.small(58.0), name));
+            p.spawn((kit.write(ink.lit().centred().one_line(), name), gilded()));
             p.spawn(Node {
                 max_width: Val::Px(kit.of(720.0, 340.0)),
                 ..default()
@@ -412,12 +412,13 @@ fn title(root: &mut ChildSpawnerCommands, open: &Open) {
         Comes::from(0.0, -10.0).within(0.6),
     ))
     .with_children(|n| {
-        let mut ink = Ink::title(name).lit().one_line();
-        if Lang::current() == Lang::English {
-            // Its letters are wider.
-            ink.size *= 0.62;
-        }
-        n.spawn((kit.write(ink, name_of_game()), gilded()));
+        // In English there are more of them.
+        let size = match Lang::current() {
+            Lang::Chinese => name,
+            Lang::English => name * 0.62,
+        };
+        let ink = Ink::title(kit.fitting(size, name_of_game()));
+        n.spawn((kit.write(ink.lit().one_line(), name_of_game()), gilded()));
         let k = kit.of(0.86, 0.46);
         let piece = kit.known("flourish").size * k;
         n.spawn(Node {
@@ -647,6 +648,9 @@ fn classes(root: &mut ChildSpawnerCommands, open: &Open) {
                 });
             });
         };
+        if touch {
+            c.spawn(kit.write(kit.strong(17.0).of(GOLD).lit(), class.role.get()));
+        }
         c.spawn(kit.write(
             kit.text(kit.of(20.0, 18.0)).of(BONE).lit(),
             class.story.get(),
@@ -789,15 +793,11 @@ fn portrait(
                     name.one_line()
                 };
                 words.spawn(kit.write(name, class.name.get()));
-                words.spawn(
-                    kit.write(
-                        kit.text(15.0)
-                            .of(if lit { GOLD } else { FAINT })
-                            .lit()
-                            .centred(),
-                        class.role.get(),
-                    ),
-                );
+                // The cards of a phone are too narrow for it.
+                if !kit.form.touch {
+                    let ink = kit.text(15.0).of(if lit { GOLD } else { FAINT });
+                    words.spawn(kit.write(ink.lit().centred(), class.role.get()));
+                }
                 if let Some(book) = book {
                     words.spawn(kit.write(
                         kit.strong(15.0).of(EMBER).lit().one_line(),

@@ -292,7 +292,10 @@ fn detail(
                 let mut place = r.spawn((
                     Node {
                         width: Val::Px((wide - kit.of(12.0, 8.0)) / 2.0),
-                        padding: UiRect::all(Val::Px(kit.of(12.0, 9.0))),
+                        padding: UiRect {
+                            bottom: Val::Px(kit.of(12.0, 14.0)),
+                            ..UiRect::all(Val::Px(kit.of(12.0, 9.0)))
+                        },
                         align_items: AlignItems::FlexStart,
                         ..row(kit.of(10.0, 7.0))
                     },

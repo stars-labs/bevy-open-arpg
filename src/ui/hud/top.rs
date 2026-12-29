@@ -14,7 +14,7 @@ use crate::ui::look::{
 };
 use crate::ui::motion::{Comes, Goes, settle};
 use crate::ui::paint::{Fade, Feed};
-use crate::ui::parts::gilded;
+use crate::ui::parts::{Kit, gilded};
 use crate::ui::tip::{Tip, slot_key, slot_name};
 use bevy::prelude::*;
 use std::collections::VecDeque;
@@ -124,7 +124,7 @@ fn bosses(
                 align_items: AlignItems::Center,
                 ..spot(
                     (form.size.x - size.x) / 2.0,
-                    if form.touch { 2.0 } else { 14.0 },
+                    if form.touch { 2.0 + form.sky() } else { 14.0 },
                     size.x,
                     size.y,
                 )
@@ -136,6 +136,8 @@ fn bosses(
             Comes::from(0.0, -30.0).within(0.4),
         ))
         .with_children(|b| {
+            // Its channel is closed at the back: what fills it lies on it.
+            b.spawn(look.scaled("boss", size / 2.0, k));
             b.spawn((
                 spot(
                     (fill.x - fill.z) * k,
@@ -148,7 +150,6 @@ fn bosses(
                 Tide::default(),
                 BossFill,
             ));
-            b.spawn(look.scaled("boss", size / 2.0, k));
             for turn in &foe.kind.turns {
                 let at = Vec2::new(fill.x - fill.z + fill.z * 2.0 * turn.below, fill.y) * k;
                 b.spawn((
@@ -242,7 +243,7 @@ fn aimed(
         return;
     };
     let (wide, high, size, top) = if form.touch {
-        (190.0, 9.0, 13.0, 6.0)
+        (190.0, 9.0, 13.0, 6.0 + form.sky())
     } else {
         (300.0, 12.0, 20.0, 24.0)
     };
@@ -353,7 +354,7 @@ fn rift(
         return;
     }
     let (wide, size, top) = if form.touch {
-        (150.0, 13.0, 54.0)
+        (150.0, 13.0, 54.0 + form.sky())
     } else {
         (260.0, 18.0, 112.0)
     };
@@ -513,7 +514,7 @@ fn herald(
     let Some(news) = heralds.0.pop_front() else {
         return;
     };
-    let k = if form.touch { 0.56 } else { 1.0 };
+    let k: f32 = if form.touch { 0.56 } else { 1.0 };
     let stays = match news {
         News::Chapter => 5.0,
         News::Place(_) | News::Wave(_) => 2.4,
@@ -521,18 +522,23 @@ fn herald(
     };
     // The name of a chapter stands over the hero who kneels in the middle.
     let top = match news {
-        _ if form.touch => 72.0,
+        _ if form.touch => 72.0 + form.sky(),
         News::Chapter => 64.0,
         _ => 148.0,
+    };
+    let wide = (980.0 * k).min(form.size.x - 12.0);
+    let kit = Kit {
+        look: &look,
+        form: *form,
     };
     let place = commands
         .spawn((
             Name::new("Banner"),
             Node {
                 position_type: PositionType::Absolute,
-                left: Val::Px((form.size.x - 980.0 * k) / 2.0),
+                left: Val::Px((form.size.x - wide) / 2.0),
                 top: Val::Px(top),
-                width: Val::Px(980.0 * k),
+                width: Val::Px(wide),
                 padding: UiRect::axes(Val::Px(60.0 * k), Val::Px(30.0 * k)),
                 align_items: AlignItems::Center,
                 border_radius: BorderRadius::MAX,
@@ -551,10 +557,8 @@ fn herald(
                 )
             };
             let large = |words: &str, size: f32| {
-                (
-                    look.write(Ink::title(size * k).of(GOLD).lit().one_line(), words),
-                    gilded(),
-                )
+                let ink = Ink::title(kit.fitting(size * k, words)).of(GOLD);
+                (look.write(ink.lit().one_line(), words), gilded())
             };
             match &news {
                 News::Chapter => {
@@ -617,7 +621,8 @@ fn herald(
                     } else {
                         (L("裂隙吞没了一切", "The rift has swallowed it all"), BLOOD)
                     };
-                    let ink = Ink::title(44.0 * k).of(colour).lit().one_line();
+                    let size = kit.fitting(44.0 * k, words.get());
+                    let ink = Ink::title(size).of(colour).lit().one_line();
                     b.spawn(look.write(ink, words.get()));
                     flourish(b, &look, k);
                 }

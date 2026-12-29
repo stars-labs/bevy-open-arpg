@@ -70,6 +70,16 @@ impl Form {
     pub fn tall(&self) -> bool {
         self.size.y > self.size.x
     }
+
+    /// Where the free part of the picture begins: in the upright window of a phone the bars,
+    /// the signs of the pages and the map fill the upper edge.
+    pub fn sky(&self) -> f32 {
+        if self.touch && self.tall() {
+            150.0
+        } else {
+            0.0
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

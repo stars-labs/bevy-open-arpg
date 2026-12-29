@@ -3,6 +3,7 @@
 //! every letter is in the fonts.
 
 use super::InterfacePlugin;
+use super::hud::Hud;
 use super::hud::map::name_of_part;
 use super::look::Look;
 use super::page::Desk;
@@ -12,10 +13,10 @@ use super::title::Books;
 use crate::chapter::ChapterId;
 use crate::data::load_ron;
 use crate::hero::{ClassId, branches};
-use crate::lang::Lang;
+use crate::lang::{Both, Lang};
 use crate::loot::{Gear, Place};
 use crate::options::Options;
-use crate::quest::Journey;
+use crate::quest::{Journey, Speech};
 use crate::record::Record;
 use crate::settings::Settings;
 use crate::wish::Wish;
@@ -250,6 +251,42 @@ impl Room {
         faults
     }
 
+    /// What stands still on the screen while playing, each part with the room it is drawn on.
+    fn parts(&mut self) -> Vec<(String, Rect)> {
+        let world = self.app.world_mut();
+        let mut huds = world.query_filtered::<&Children, With<Hud>>();
+        let all = huds.single(world).expect("a hud").to_vec();
+        let mut parts = Vec::new();
+        for part in all {
+            // What moves with the world may lie where it wants.
+            let name = world.get::<Name>(part).map(|name| name.to_string());
+            let Some(name) = name.filter(|name| name != "World") else {
+                continue;
+            };
+            let mut room: Option<Rect> = None;
+            let mut open = vec![part];
+            while let Some(entity) = open.pop() {
+                if let Some(children) = world.get::<Children>(entity) {
+                    open.extend(children.iter());
+                    continue;
+                }
+                let (Some(node), Some(place), Some(visible)) = (
+                    world.get::<ComputedNode>(entity),
+                    world.get::<UiGlobalTransform>(entity),
+                    world.get::<InheritedVisibility>(entity),
+                ) else {
+                    continue;
+                };
+                if visible.get() && node.size.min_element() > 1.0 {
+                    let rect = Rect::from_center_size(place.translation, node.size);
+                    room = Some(room.map_or(rect, |room| room.union(rect)));
+                }
+            }
+            parts.extend(room.map(|room| (name, room)));
+        }
+        parts
+    }
+
     /// Everything that is written now.
     fn words(&mut self) -> Vec<String> {
         let world = self.app.world_mut();
@@ -339,6 +376,79 @@ fn everything_has_its_place_on_every_window_in_both_languages() {
     }
     Lang::Chinese.make_current();
     assert!(faults.is_empty(), "{}\n{}", faults.len(), faults.join("\n"));
+}
+
+/// Whether two parts lie on each other. What is round is measured as a disc.
+fn covers((one, a): &(String, Rect), (other, b): &(String, Rect)) -> bool {
+    let round = |name: &str| ["Map", "Stick", "Grip"].contains(&name);
+    let from = |disc: &Rect, to: Vec2| disc.center().distance(to) - disc.half_size().x;
+    match (round(one), round(other)) {
+        (true, true) => from(a, b.center()) < b.half_size().x,
+        (true, false) => from(a, a.center().clamp(b.min, b.max)) < 0.0,
+        (false, true) => from(b, b.center().clamp(a.min, a.max)) < 0.0,
+        (false, false) => !a.intersect(*b).is_empty(),
+    }
+}
+
+#[test]
+fn nothing_covers_anything_while_playing() {
+    let mut room = Room::new(ClassId::Embercaller);
+    let mut faults = Vec::new();
+    for size in WINDOWS {
+        for lang in [Lang::Chinese, Lang::English] {
+            room.window(size, lang);
+            room.open(Page::None, Desk::default());
+            // Somebody says a long sentence.
+            let words = Both(
+                "灰烬记得每一个名字，".repeat(5),
+                "The ash remembers. ".repeat(6),
+            );
+            let mut speech = room.app.world_mut().resource_mut::<Speech>();
+            speech.say("edda", &words);
+            room.rest();
+            // Bronze has a soft edge.
+            let edge = if size.0.min(size.1) < 500.0 {
+                7.0
+            } else {
+                10.0 * size.1 / 1080.0
+            };
+            let parts: Vec<_> = room
+                .parts()
+                .into_iter()
+                .map(|(name, room)| (name, room.inflate(-edge)))
+                .collect();
+            assert!(
+                parts.iter().any(|(name, _)| name == "Speech"),
+                "nobody speaks"
+            );
+            for (i, one) in parts.iter().enumerate() {
+                for other in &parts[i + 1..] {
+                    if one.0 != other.0 && covers(one, other) {
+                        let what = format!("{}x{} {lang:?}", size.0, size.1);
+                        faults.push(format!("{what}: {one:?} lies on {other:?}"));
+                    }
+                }
+            }
+            room.app.world_mut().resource_mut::<Speech>().skip();
+            room.rest();
+        }
+    }
+    Lang::Chinese.make_current();
+    assert!(faults.is_empty(), "{}\n{}", faults.len(), faults.join("\n"));
+}
+
+/// On a phone the way back closes what lies open first, but leaves the choice of a hero at once.
+#[test]
+fn the_way_back_leaves_the_choice_of_a_hero() {
+    let front = Front::Classes;
+    let pick = Pick::Class(ClassId::Soulbinder);
+    let mut desk = Desk {
+        front,
+        pick,
+        ..default()
+    };
+    assert!(desk.back(true));
+    assert_eq!(desk.front, Front::Title);
 }
 
 fn name_of(wish: &Wish) -> &'static str {

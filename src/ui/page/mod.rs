@@ -80,7 +80,8 @@ impl Desk {
         if self.ask.take().is_some() {
             return true;
         }
-        if touch && self.pick != Pick::Nothing {
+        // On a phone what is picked lies open; a hero who is chosen does not.
+        if touch && !matches!(self.pick, Pick::Nothing | Pick::Class(_)) {
             self.pick = Pick::Nothing;
             return true;
         }

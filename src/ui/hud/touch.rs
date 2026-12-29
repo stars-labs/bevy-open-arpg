@@ -71,12 +71,16 @@ struct FlaskCount;
 
 /// Where the stick rests before it is used.
 fn rest(form: &Form) -> Vec2 {
-    Vec2::new(98.0, form.size.y - if form.tall() { 126.0 } else { 98.0 })
+    if form.tall() {
+        Vec2::new(70.0, form.size.y - 148.0)
+    } else {
+        Vec2::new(98.0, form.size.y - 98.0)
+    }
 }
 
 pub fn build(root: &mut ChildSpawnerCommands, look: &Look, form: &Form, class: &'static Class) {
     let size = form.size;
-    status(root, look, class);
+    status(root, look, form, class);
     // The stick lies under the buttons.
     let base = look.known("stick");
     let k = 0.72;
@@ -134,6 +138,7 @@ pub fn build(root: &mut ChildSpawnerCommands, look: &Look, form: &Form, class: &
         let whole = piece.size.x * k;
         let glass = piece.spot("glass").z * k + 1.0;
         root.spawn((
+            Name::new("Grip"),
             around(at, whole / 2.0),
             grip,
             Sinks,
@@ -153,6 +158,7 @@ pub fn build(root: &mut ChildSpawnerCommands, look: &Look, form: &Form, class: &
         let k = 0.70;
         let whole = look.known("round_m").size.x * k;
         root.spawn((
+            Name::new("Grip"),
             around(at, whole / 2.0),
             grip,
             Sinks,
@@ -198,7 +204,12 @@ pub fn build(root: &mut ChildSpawnerCommands, look: &Look, form: &Form, class: &
 }
 
 /// Life, power, level and what was learned.
-fn status(root: &mut ChildSpawnerCommands, look: &Look, class: &'static Class) {
+fn status(root: &mut ChildSpawnerCommands, look: &Look, form: &Form, class: &'static Class) {
+    let (life, power) = if form.tall() {
+        (140.0, 112.0)
+    } else {
+        (156.0, 126.0)
+    };
     root.spawn((
         Name::new("Status"),
         spot(8.0, 8.0, 230.0, 60.0),
@@ -210,13 +221,13 @@ fn status(root: &mut ChildSpawnerCommands, look: &Look, class: &'static Class) {
                 Tells::Life,
                 Fill::Life,
                 Vec2::new(46.0, 5.0),
-                Vec2::new(156.0, 12.0),
+                Vec2::new(life, 12.0),
             ),
             (
                 Tells::Power,
                 bar::fill_of(class.id),
                 Vec2::new(46.0, 23.0),
-                Vec2::new(126.0, 9.0),
+                Vec2::new(power, 9.0),
             ),
         ];
         for (tells, fill, at, size) in gauges {
