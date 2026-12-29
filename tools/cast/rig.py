@@ -1,7 +1,8 @@
 """Turn a generated figure (A-pose, textured) into a game model on the shared skeleton.
 
     blender -b --factory-startup -P tools/cast/rig.py -- in.glb out_folder name [--sheet front.png]
-        [--height 1.85] [--faces 12000] [--size 1024] [--glow] [--python python3] [--work dir]
+        [--height 1.85] [--faces 12000] [--size 1024] [--glow] [--hands closed|loose|open]
+        [--dye 240-320:0.5:1.3] [--python python3] [--work dir]
 
 Writes into out_folder:
     name.glb      skinned mesh in the skeleton's rest pose, no materials
@@ -45,6 +46,8 @@ ap.add_argument("--height", type=float, default=1.85)
 ap.add_argument("--faces", type=int, default=12000)
 ap.add_argument("--size", type=int, default=1024)
 ap.add_argument("--glow", action="store_true", help="bright orange, green or blue spots of the picture shine")
+ap.add_argument("--dye", help="LOW-HIGH:VALUE:SATURATION, see finish.py")
+ap.add_argument("--hands", choices=("closed", "loose", "open"), default="closed", help="closed: around the handle of a weapon")
 ap.add_argument("--python", default="python3", help="an interpreter with numpy, scipy, opencv and rtmlib")
 ap.add_argument("--skeleton", required=True, help="skeleton.glb of Mesh2Motion")
 ap.add_argument("--work", type=Path, default=Path("/tmp/rig"))
@@ -360,7 +363,7 @@ stuff_px = bake("EMIT", stuff, 6, "stuff")
 with_bumps(fine.data)
 normal_px = bake("NORMAL", None, 4, "normal")
 np.savez(a.work / "baked.npz", colour=(colour_px * 255 + 0.5).astype(np.uint8), stuff=(stuff_px * 255 + 0.5).astype(np.uint8), normal=(normal_px * 255 + 0.5).astype(np.uint8))
-helper("finish.py", a.work / "baked.npz", a.out / a.name, a.size, int(a.glow))
+helper("finish.py", a.work / "baked.npz", a.out / a.name, a.size, int(a.glow), *([a.dye] if a.dye else []))
 mesh.materials.clear()
 
 
@@ -461,8 +464,38 @@ for i, n in enumerate(BONES):
     posed += W[:, i : i + 1] * ((co - J[n]) @ turn[n].T + place[n])
 drop = posed[:, 2].min()
 scale = REST["pelvis"][2] / (place["pelvis"][2] - drop)  # one hip height for all: strides fit
-move(mesh, (posed - [0, 0, drop]) * scale)
+posed = (posed - [0, 0, drop]) * scale
 place = {n: (p - [0, 0, drop]) * scale for n, p in place.items()}
+
+# The generated hands are stretched out. As the skeleton rests, the arms point sideways, the
+# thumbs forward and the palms down: roll the fingers up around the grip (src/actor/rig.rs).
+GRIP = 0.082
+ROLL = {"closed": 0.031, "loose": 0.085, "open": None}[a.hands]
+for s, q in (("l", 1), ("r", -1)):
+    own = W[:, BONES.index("hand_" + s)]
+    near = posed - place["hand_" + s]
+    far = (near[:, 0] * q > GRIP * 0.75) & (own > 0.5)
+    if far.sum() < 12:
+        continue
+    # Lay the flat of the hand level first.
+    flat = near[far][:, 1:] - near[far][:, 1:].mean(0)
+    _, axes = np.linalg.eigh(flat.T @ flat)
+    wide = axes[:, 1] * np.sign(axes[0, 1])
+    lean = np.clip(math.atan2(wide[1], wide[0]), -0.9, 0.9)
+    c, n = np.cos(-lean * own), np.sin(-lean * own)
+    near[:, 1], near[:, 2] = near[:, 1] * c - near[:, 2] * n, near[:, 1] * n + near[:, 2] * c
+    out, down = near[:, 0] * q - GRIP, -near[:, 2]
+    fingers = (out > 0) & (own > 0.4)
+    long = np.percentile(out[fingers], 98)
+    middle = np.median(down[fingers & (out < long * 0.4)])
+    if ROLL:
+        turn_by = np.clip(out / ROLL, 0, min(long / ROLL, 3.4))
+        arm = ROLL - np.clip(down - middle, -0.03, ROLL * 0.8)
+        near[fingers, 0] = ((GRIP + arm * np.sin(turn_by)) * q)[fingers]
+        near[fingers, 2] = -(middle + ROLL - arm * np.cos(turn_by))[fingers]
+    print("HAND", s, "leans", round(math.degrees(lean)), "fingers", round(float(long), 3), "middle", round(float(middle), 3))
+    posed += (near + place["hand_" + s] - posed) * np.clip(own * 2, 0, 1)[:, None]
+move(mesh, posed)
 
 bpy.data.objects.remove(camera)
 bpy.data.objects.remove(fine)
