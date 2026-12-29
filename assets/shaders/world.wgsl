@@ -1,22 +1,31 @@
-// What every surface of the world shares: the mood of a place, the light of the
-// night sky, mist, the scanned surfaces, and the opening in front of the hero.
+// What every surface of the world shares: the mood of a place, the light of moon,
+// sky and fires, mist, the scanned surfaces, and the opening in front of the hero.
 
+#import bevy_pbr::mesh_view_bindings::{view, globals}
+#ifndef PREPASS_PIPELINE
 #import bevy_pbr::{
-    mesh_view_bindings::{view, globals},
+    clustered_forward as clusters,
+    mesh_types::MESH_FLAGS_SHADOW_RECEIVER_BIT,
+    mesh_view_bindings::clustered_lights,
+    mesh_view_types::{POINT_LIGHT_FLAGS_CONTACT_SHADOWS_ENABLED_BIT, POINT_LIGHT_FLAGS_SHADOWS_ENABLED_BIT},
     pbr_functions,
-    pbr_types,
+    shadows,
 }
+#endif
 #ifdef SCREEN_SPACE_AMBIENT_OCCLUSION
 #import bevy_pbr::mesh_view_bindings::screen_space_ambient_occlusion_texture
 #endif
 
 struct Mood {
-    // Light from above, from the side and from below; sky.w = strength of the reflection.
+    // Light from above, from the side and from below; sky.w = strength of the reflection,
+    // horizon.w = how much of a lamp's light the air throws back.
     sky: vec4<f32>,
     horizon: vec4<f32>,
     bounce: vec4<f32>,
     // Direction to the moon; w = brightness of its reflection.
     moon: vec4<f32>,
+    // What a white wall facing the moon looks like; w = how much passing clouds take away.
+    moonlight: vec4<f32>,
     // Ground mist: colour and thickness.
     mist: vec4<f32>,
     // Distance: colour and thickness.
@@ -73,6 +82,12 @@ fn scan(
     return out;
 }
 
+// All stone and soil of this country is of one cold grey; the scans bring warmer ones.
+fn slate(colour: vec3<f32>, share: f32) -> vec3<f32> {
+    let grey = dot(colour, vec3(0.30, 0.55, 0.15));
+    return mix(colour, grey * vec3(0.90, 1.0, 1.12), share);
+}
+
 // What a ray into the night meets, softened by roughness.
 fn night(mood: Mood, d: vec3<f32>, rough: f32) -> vec3<f32> {
     let up = d.y * 0.5 + 0.5;
@@ -114,7 +129,7 @@ fn air(mood: Mood, colour: vec3<f32>, p: vec3<f32>) -> vec3<f32> {
     let hero = eye - view.world_from_view[2].xyz * mood.focus.x;
     let clear = smoothstep(2.5, 15.0, distance(p.xz, hero.xz));
     let veil = 1.0 - exp(-depth * smoothstep(0.22, 0.86, wisps) * mix(0.12, 1.0, clear));
-    let behind = max(far - mood.focus.x - 2.0, 0.0);
+    let behind = max(far - mood.focus.x - 4.0, 0.0);
     let haze = 1.0 - exp(-behind * behind * mood.haze.w);
     var c = mix(mix(colour, mood.mist.rgb, veil), mood.haze.rgb, haze);
     // A sea of fog fills the gorges; its billows lie in two layers.
@@ -166,25 +181,115 @@ struct Surface {
 }
 
 #ifndef PREPASS_PIPELINE
+const PI: f32 = 3.14159265;
+
+// How much light comes back towards the eye, dull and glossy together.
+fn thrown_back(s: Surface, f0: vec3<f32>, v: vec3<f32>, l: vec3<f32>, rough: f32) -> vec3<f32> {
+    let h = normalize(v + l);
+    let ndl = max(dot(s.normal, l), 0.0);
+    let ndv = max(dot(s.normal, v), 1e-3);
+    let ndh = max(dot(s.normal, h), 0.0);
+    let a = rough * rough;
+    let q = ndh * ndh * (a * a - 1.0) + 1.0;
+    let k = a * 0.5;
+    let seen = 0.25 / ((ndl * (1.0 - k) + k) * (ndv * (1.0 - k) + k));
+    return (f0 + (1.0 - f0) * pow(1.0 - saturate(dot(v, h)), 5.0)) * a * a / (PI * q * q) * seen;
+}
+
+// Clouds drift past the moon: pools of light between large soft shadows.
+fn cloud_gap(mood: Mood, p: vec3<f32>) -> f32 {
+    let foot = p.xz - mood.moon.xz / mood.moon.y * p.y;
+    let bulk = cloud(foot * 0.052 + globals.time * vec2(0.010, 0.006));
+    return mix(1.0, smoothstep(0.36, 0.62, bulk), mood.moonlight.w);
+}
+
 fn lit(mood: Mood, s: Surface, frag: vec4<f32>, world: vec4<f32>, flags: u32) -> vec4<f32> {
-    var input = pbr_types::pbr_input_new();
-    input.flags = flags;
-    input.is_orthographic = view.clip_from_view[3].w == 1.0;
-    input.V = pbr_functions::calculate_view(world, input.is_orthographic);
-    input.frag_coord = frag;
-    input.world_position = world;
-    input.world_normal = s.form;
-    input.N = s.normal;
+    let p = world.xyz;
+    let eye = view.world_position.xyz;
+    let far = distance(eye, p);
+    let v = (eye - p) / far;
+    let rough = clamp(s.rough, 0.06, 1.0);
+    let f0 = mix(vec3(0.03), s.albedo, s.metal);
     let open = s.open * screen_occlusion(frag.xy);
     // Crevices stay darker in direct light too.
-    let albedo = s.albedo * mix(1.0, open, 0.45);
-    input.material.base_color = vec4(albedo, 1.0);
-    input.material.metallic = s.metal;
-    input.material.perceptual_roughness = clamp(s.rough, 0.05, 1.0);
-    input.material.reflectance = vec3(0.36);
-    input.material.emissive = vec4(sky_light(mood, s.normal, input.V, s.albedo, s.metal, s.rough, open) + s.glow, 0.0);
-    var colour = pbr_functions::apply_pbr_lighting(input);
-    colour = vec4(air(mood, colour.rgb, world.xyz), 1.0);
-    return pbr_functions::main_pass_post_lighting_processing(input, colour);
+    let dull = s.albedo * (1.0 - s.metal) * mix(1.0, open, 0.45);
+    let depth = dot(vec4(view.view_from_world[0].z, view.view_from_world[1].z, view.view_from_world[2].z, view.view_from_world[3].z), world);
+    let shaded = (flags & MESH_FLAGS_SHADOW_RECEIVER_BIT) != 0u;
+
+    var c = sky_light(mood, s.normal, v, s.albedo, s.metal, rough, open) + s.glow;
+
+    let moon = mood.moon.xyz;
+    let facing = dot(s.normal, moon);
+    if facing > 0.0 {
+        var through = cloud_gap(mood, p);
+        if shaded && through > 0.0 {
+            through *= shadows::fetch_directional_shadow(0u, world, s.form, depth, frag.xy);
+#ifdef CONTACT_SHADOWS
+#ifdef DEPTH_PREPASS
+            through *= pbr_functions::calculate_contact_shadow(p, frag.xy, moon, 12u);
+#endif
+#endif
+        }
+        c += mood.moonlight.rgb * facing * through * (dull + PI * thrown_back(s, f0, v, moon, rough));
+    }
+
+    // Fires, lamps and spells. Their light also hangs in the air in front of the surface.
+    let ranges = clusters::unpack_clusterable_object_index_ranges(
+        clusters::view_fragment_cluster_index(frag.xy, depth, false));
+    let mirror = reflect(-v, s.normal);
+    var hanging = vec3(0.0);
+    for (var i = ranges.first_point_light_index_offset; i < ranges.first_spot_light_index_offset; i += 1u) {
+        let id = clusters::get_clusterable_object_id(i);
+        let lamp = &clustered_lights.data[id];
+        let to = (*lamp).position_radius.xyz - p;
+        let size = (*lamp).position_radius.w;
+        let d2 = dot(to, to);
+        let edge = d2 * (*lamp).color_inverse_square_range.w;
+        let window = pow(saturate(1.0 - edge * edge), 2.0);
+        let light = (*lamp).color_inverse_square_range.rgb * window * view.exposure;
+
+        // From the eye to the surface the ray passes the lamp at this distance. A lamp
+        // without size is only there to see by: the air and wet stones do not show it.
+        if size > 0.0 {
+            let along = dot(to, v);
+            let miss = sqrt(max(d2 - along * along, 0.0) + 0.12);
+            let near = 1.0 / (1.0 + miss * miss * 0.35);
+            hanging += light * (atan((far - along) / miss) + atan(along / miss)) / miss * near;
+        }
+
+        let l = to / sqrt(d2);
+        let front = saturate((dot(s.normal, l) + 0.08) / 1.08);
+        if front <= 0.0 {
+            continue;
+        }
+        var through = 1.0;
+        if shaded {
+            if ((*lamp).flags & POINT_LIGHT_FLAGS_SHADOWS_ENABLED_BIT) != 0u {
+                through = shadows::fetch_point_shadow(id, world, s.form, frag.xy);
+            }
+#ifdef CONTACT_SHADOWS
+#ifdef DEPTH_PREPASS
+            if through > 0.0 && ((*lamp).flags & POINT_LIGHT_FLAGS_CONTACT_SHADOWS_ENABLED_BIT) != 0u {
+                through *= pbr_functions::calculate_contact_shadow(p, frag.xy, l, 12u);
+            }
+#endif
+#endif
+        }
+        var gloss = vec3(0.0);
+        if size > 0.0 {
+            // A flame is no point: its highlight is as large as itself, and it flickers.
+            let aside = dot(to, mirror) * mirror - to;
+            let bright = normalize(to + aside * saturate(size / max(length(aside), 1e-4)));
+            let blur = max(rough, 0.30);
+            let sharp = blur * blur / saturate(blur * blur + size / (3.0 * sqrt(d2)));
+            gloss = thrown_back(s, f0, v, bright, blur) * sharp * sharp;
+        }
+        let come = light / (d2 + 0.25) * front * through;
+        // A puddle shows a flame, but never as bright as the flame.
+        let shine = come * gloss;
+        c += come * dull / PI + shine / (1.0 + max(shine.r, max(shine.g, shine.b)) * 1.6);
+    }
+    c = air(mood, c, p) + hanging * mood.horizon.w;
+    return vec4(c, 1.0);
 }
 #endif

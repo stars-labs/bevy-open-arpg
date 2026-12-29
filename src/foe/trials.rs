@@ -107,6 +107,7 @@ fn one_that_is_hurt_wakes_its_pack() {
         push: Vec2::ZERO,
         shake: 0.0,
         gift: default(),
+        source: default(),
     });
     arena.run(1.5);
     assert!(arena.get::<Mind>(near).fights() && arena.get::<Mind>(far).fights());
@@ -157,6 +158,7 @@ fn a_body_falls_to_ashes() {
         push: Vec2::ZERO,
         shake: 0.0,
         gift: default(),
+        source: default(),
     });
     arena.run(1.0);
     assert!(arena.get::<Act>(foe).fall.is_some());

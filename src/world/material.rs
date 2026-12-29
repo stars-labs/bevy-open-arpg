@@ -10,7 +10,7 @@ use bevy::mesh::MeshVertexBufferLayoutRef;
 use bevy::pbr::{MaterialPipeline, MaterialPipelineKey};
 use bevy::prelude::*;
 use bevy::render::render_resource::{
-    AsBindGroup, RenderPipelineDescriptor, SpecializedMeshPipelineError,
+    AsBindGroup, Face, RenderPipelineDescriptor, SpecializedMeshPipelineError,
 };
 use bevy::shader::ShaderRef;
 
@@ -52,6 +52,8 @@ impl Material for GroundMaterial {
         layout: &MeshVertexBufferLayoutRef,
         _: MaterialPipelineKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
+        // Bevy's depth pass would draw the backs of things too.
+        descriptor.primitive.cull_mode = Some(Face::Back);
         // Depth and shadows need no paint.
         if descriptor.label.as_deref() == Some("prepass_pipeline") {
             return Ok(());
@@ -85,6 +87,16 @@ impl Material for KitMaterial {
 
     fn prepass_fragment_shader() -> ShaderRef {
         "shaders/kit.wgsl".into()
+    }
+
+    fn specialize(
+        _: &MaterialPipeline,
+        descriptor: &mut RenderPipelineDescriptor,
+        _: &MeshVertexBufferLayoutRef,
+        _: MaterialPipelineKey<Self>,
+    ) -> Result<(), SpecializedMeshPipelineError> {
+        descriptor.primitive.cull_mode = Some(Face::Back);
+        Ok(())
     }
 }
 

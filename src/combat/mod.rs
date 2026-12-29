@@ -6,12 +6,16 @@ mod shape;
 mod shot;
 #[cfg(test)]
 mod trials;
+mod wave;
 mod zone;
 
-pub use attack::{Attack, Blast, Performed, Power, Swing, Volley, What, Word, name, start};
+pub use attack::{
+    Attack, Blast, Payload, Performed, Power, Source, Swing, Volley, What, Word, held, name, start,
+};
 pub use blow::{Blow, Gift, Hurt, Kind, Side, Vitals};
 pub use shape::Shape;
 pub use shot::{Landed, Shot};
+pub use wave::{Warded, Wave};
 pub use zone::{Fallen, Zone};
 
 use crate::actor::{ActSet, BodySet};
@@ -32,6 +36,7 @@ impl Plugin for CombatPlugin {
             .add_message::<Performed>()
             .add_message::<Landed>()
             .add_message::<Fallen>()
+            .add_message::<Warded>()
             // Whoever decides runs before the deeds move on; then the bodies are carried
             // and walk, the blows of this moment fall, and at last they land.
             .configure_sets(Update, (ActSet, BodySet, BlowSet).chain())
@@ -44,6 +49,8 @@ impl Plugin for CombatPlugin {
                         attack::cut_through,
                         shot::fly,
                         zone::fall,
+                        wave::spread,
+                        wave::ward,
                         blow::land,
                         blow::endure,
                     )

@@ -11,19 +11,23 @@ mod land;
 mod map;
 mod material;
 mod mood;
+mod sites;
 mod view;
 mod wild;
 
-pub use ground::{Ground, TALL, Trail};
+pub use fire::Burning;
+pub use ground::{Ground, STEP, TALL, Trail, way_to};
 pub use map::{Map, Pack};
 pub use material::{KitMaterial, WorldMaterials};
 pub use mood::Mood;
+pub use sites::Site;
 pub use view::{LENS, ViewRig, follow_hero, from_screen};
 
 use crate::GameState;
 use crate::chapter::{ActiveChapter, ChapterId};
 use crate::hero::Hero;
-use bevy::platform::collections::HashMap;
+use crate::quest::Journey;
+use bevy::platform::collections::{HashMap, HashSet};
 use bevy::prelude::*;
 use bevy::tasks::{AsyncComputeTaskPool, Task, block_on, poll_once};
 use chunk::{Built, SmallMesh};
@@ -52,11 +56,14 @@ impl Plugin for WorldPlugin {
             .init_resource::<Ground>()
             .init_resource::<Trail>()
             .init_resource::<ViewRig>()
+            .add_message::<Reached>()
             .add_systems(OnEnter(GameState::Playing), enter.in_set(WorldBuilt))
             .add_systems(OnExit(GameState::Playing), leave)
             .add_systems(
                 Update,
-                (stream, refresh_trail).run_if(in_state(GameState::Playing)),
+                (stream, reach_sites, refresh_trail)
+                    .chain()
+                    .run_if(in_state(GameState::Playing)),
             );
     }
 }
@@ -66,6 +73,7 @@ impl Plugin for WorldPlugin {
 pub fn bare(app: &mut App, ground: Ground) {
     app.insert_resource(ground)
         .init_resource::<Trail>()
+        .add_message::<Reached>()
         .add_systems(Update, refresh_trail);
 }
 
@@ -81,7 +89,13 @@ impl Plugin for WorldRenderPlugin {
         ))
         .add_systems(
             Startup,
-            (material::load_surfaces, load_kit, fire::set_up_fires, moon),
+            (
+                material::load_surfaces,
+                load_kit,
+                fire::set_up_fires,
+                mood::hang_lantern,
+                moon,
+            ),
         )
         .add_systems(
             Update,
@@ -89,10 +103,16 @@ impl Plugin for WorldRenderPlugin {
                 material::stack_surfaces.run_if(resource_exists::<material::Stacking>),
                 read_small.run_if(resource_exists::<KitMeshes>),
                 fire::flicker,
-                shine.run_if(resource_changed::<ActiveChapter>),
             ),
         )
         .init_resource::<Mood>()
+        .init_resource::<mood::Moods>()
+        .add_systems(
+            OnEnter(GameState::Playing),
+            |mut moods: ResMut<mood::Moods>| {
+                moods.jump();
+            },
+        )
         .add_systems(PostUpdate, mood::set_mood.in_set(MoodSet));
     }
 }
@@ -183,6 +203,31 @@ struct Realm {
     small: Arc<Vec<Option<SmallMesh>>>,
     roots: HashMap<IVec2, Entity>,
     coming: HashMap<IVec2, Task<Built>>,
+    /// Squares whose place has been reached.
+    known: HashSet<IVec2>,
+}
+
+/// The hero comes near a place of the wilderness for the first time.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Reached(pub Site);
+
+/// Metres from which those who wait at a place are there.
+pub const NEAR: f32 = 34.0;
+
+fn reach_sites(
+    realm: Option<ResMut<Realm>>,
+    ground: Res<Ground>,
+    hero: Query<&Transform, With<Hero>>,
+    mut reached: MessageWriter<Reached>,
+) {
+    let (Some(mut realm), Ok(hero)) = (realm, hero.single()) else {
+        return;
+    };
+    for site in realm.land.sites_near(hero.translation.xz(), NEAR) {
+        if ground.there(site.at) && realm.known.insert(site.square) {
+            reached.write(Reached(site));
+        }
+    }
 }
 
 /// A square of the world; everything drawn there hangs on it.
@@ -202,6 +247,7 @@ struct Drawing<'w> {
 fn enter(
     mut commands: Commands,
     chapter: Res<ActiveChapter>,
+    journey: Res<Journey>,
     mut ground: ResMut<Ground>,
     mut rig: ResMut<ViewRig>,
     mut drawing: Drawing,
@@ -219,7 +265,7 @@ fn enter(
         .as_ref()
         .and_then(|drawn| drawn.small.clone())
         .unwrap_or_else(|| Arc::new((0..drawing.kit.0.len()).map(|_| None).collect()));
-    let middle = chunk_of(land.map.anchor("spawn").at());
+    let middle = chunk_of(journey.rest(land.map));
     let wanted: Vec<IVec2> = around(middle).collect();
     let built = AsyncComputeTaskPool::get().scope(|scope| {
         for chunk in &wanted {
@@ -241,6 +287,7 @@ fn enter(
         small,
         roots,
         coming: HashMap::default(),
+        known: HashSet::default(),
     });
 }
 
@@ -382,12 +429,9 @@ fn refresh_trail(
     }
 }
 
-#[derive(Component)]
-struct Moon;
-
+/// The moon: here only its shadows; its light is in `assets/shaders/world.wgsl`.
 fn moon(mut commands: Commands) {
     commands.spawn((
-        Moon,
         DirectionalLight {
             shadow_maps_enabled: true,
             contact_shadows_enabled: true,
@@ -406,10 +450,4 @@ fn moon(mut commands: Commands) {
         Transform::from_translation(mood::MOON).looking_at(Vec3::ZERO, Vec3::Y),
         Name::new("Moon"),
     ));
-}
-
-fn shine(chapter: Res<ActiveChapter>, mut moons: Query<&mut DirectionalLight, With<Moon>>) {
-    for mut light in &mut moons {
-        (light.color, light.illuminance) = mood::moonlight(chapter.0);
-    }
 }

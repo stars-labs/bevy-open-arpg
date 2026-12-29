@@ -1,0 +1,29 @@
+// Those who fight at the hero's side. Life and strength are shares of the hero's own.
+// `strikes` follow one another; `pause` lies between them.
+#![enable(implicit_some)]
+{
+    // The spirit that is bound to the Soulbinder.
+    "spirit": (
+        figure: "spirit",
+        life: 0.75, strength: 0.62, armour: 0.18, poise: 42,
+        radius: 0.42, weight: 85, run: 8.2, pause: 0.34,
+        strikes: [
+            (clip: "slash_a", windup: 0.24, recovery: 0.26, kind: Soul, shake: 10, push: 2.5, lunge: (1.6, 0.16),
+                what: Strike(Sweep(reach: 2.2, arc: 130)), look: "claw"),
+            (clip: "hook", windup: 0.24, recovery: 0.28, kind: Soul, shake: 10, push: 2.5, lunge: (1.6, 0.16),
+                what: Strike(Sweep(reach: 2.2, arc: 130)), look: "claw"),
+            (clip: "slam", windup: 0.38, recovery: 0.34, damage: 1.7, kind: Soul, shake: 24, push: 5, lunge: (1.8, 0.2),
+                what: Strike(Sweep(reach: 2.5, arc: 100)), look: "claw"),
+        ],
+    ),
+    // One of the dead that the choir calls.
+    "risen": (
+        figure: "skeleton", right: "falchion",
+        life: 0.45, strength: 0.55, armour: 0.05, poise: 20,
+        radius: 0.40, weight: 60, run: 6.4, pause: 0.55,
+        strikes: [
+            (clip: "slash", windup: 0.34, recovery: 0.36, kind: Soul, shake: 8, push: 2, lunge: (1.2, 0.2),
+                what: Strike(Sweep(reach: 2.1, arc: 110)), look: "cut"),
+        ],
+    ),
+}

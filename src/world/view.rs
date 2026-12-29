@@ -1,13 +1,19 @@
 //! The eye of the player: where the camera stands and what is up on the screen.
 
 use crate::hero::Hero;
+use crate::input::Intent;
+use crate::settings::Settings;
 use bevy::prelude::*;
 
 /// Direction the camera looks, seen from above: north-east.
 const HEADING: Vec2 = Vec2::new(0.6402, -0.7682);
-/// Degrees it looks down.
-const PITCH: f32 = 42.0;
-const DISTANCE: f32 = 19.5;
+/// Metres to the hero and degrees it looks down, close by and far away.
+const CLOSE: (f32, f32) = (10.5, 34.0);
+const FAR: (f32, f32) = (18.5, 44.0);
+/// Where it stands between the two before the player turns the wheel.
+const USUAL: f32 = 0.5;
+/// What one notch of the wheel does.
+const NOTCH: f32 = 0.125;
 /// Vertical field of view in degrees.
 pub const LENS: f32 = 34.0;
 /// How fast the camera catches up with the hero, per second.
@@ -17,21 +23,48 @@ const CHASE: f32 = 7.0;
 pub struct ViewRig {
     /// The point the camera looks at.
     focus: Vec3,
-    distance: f32,
-    pitch: f32,
+    /// Where it stands between `CLOSE` and `FAR`, 0 to 1, and where the player wants it.
+    zoom: f32,
+    wanted: f32,
+    /// A stand of its own, for pictures.
+    posed: Option<(f32, f32)>,
     settled: bool,
+    glance: Option<Glance>,
     /// How hard the picture shakes, 0 to 1, and the clock of the shaking.
     tremor: f32,
     clock: f32,
+}
+
+/// A look at something that matters: the eye goes there, stays, and comes back.
+struct Glance {
+    at: Vec3,
+    distance: f32,
+    pitch: f32,
+    hold: f32,
+    time: f32,
+}
+
+/// Seconds the eye takes to go there, and to come back.
+const SWING: f32 = 1.1;
+
+impl Glance {
+    /// How far it has turned away from the hero, 0 to 1.
+    fn share(&self) -> f32 {
+        let back = 2.0 * SWING + self.hold - self.time;
+        let t = (self.time.min(back) / SWING).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    }
 }
 
 impl Default for ViewRig {
     fn default() -> Self {
         Self {
             focus: Vec3::ZERO,
-            distance: DISTANCE,
-            pitch: PITCH,
+            zoom: USUAL,
+            wanted: USUAL,
+            posed: None,
             settled: false,
+            glance: None,
             tremor: 0.0,
             clock: 0.0,
         }
@@ -40,18 +73,42 @@ impl Default for ViewRig {
 
 impl ViewRig {
     pub fn distance(&self) -> f32 {
-        self.distance
+        self.reach().0
+    }
+
+    /// Metres to the hero and degrees it looks down.
+    fn reach(&self) -> (f32, f32) {
+        self.posed.unwrap_or((
+            CLOSE.0.lerp(FAR.0, self.zoom),
+            CLOSE.1.lerp(FAR.1, self.zoom),
+        ))
     }
 
     /// The next frame starts at the hero instead of gliding there.
     pub fn jump(&mut self) {
         self.settled = false;
+        self.glance = None;
     }
 
-    /// Steps closer or farther away.
-    pub fn step_to(&mut self, distance: f32, pitch: f32) {
-        self.distance = distance;
-        self.pitch = pitch;
+    /// Shows a place for some seconds.
+    pub fn glance(&mut self, at: Vec3, distance: f32, pitch: f32, hold: f32) {
+        self.glance = Some(Glance {
+            at,
+            distance,
+            pitch,
+            hold,
+            time: 0.0,
+        });
+    }
+
+    /// Stands somewhere else than the player may go.
+    pub fn pose(&mut self, distance: f32, pitch: f32) {
+        self.posed = Some((distance, pitch));
+    }
+
+    /// Level direction from the hero to the eye.
+    pub fn back(&self) -> Vec3 {
+        Vec3::new(-HEADING.x, 0.0, -HEADING.y)
     }
 
     /// Something heavy has happened at a place; far away it is felt less.
@@ -70,9 +127,17 @@ impl ViewRig {
     }
 
     fn stand(&self) -> Transform {
-        let (sin, cos) = self.pitch.to_radians().sin_cos();
-        let back = Vec3::new(-HEADING.x * cos, sin, -HEADING.y * cos) * self.distance;
-        Transform::from_translation(self.focus + back).looking_at(self.focus, Vec3::Y)
+        let mut focus = self.focus;
+        let (mut distance, mut pitch) = self.reach();
+        if let Some(glance) = &self.glance {
+            let share = glance.share();
+            focus = focus.lerp(glance.at, share);
+            distance = distance.lerp(glance.distance, share);
+            pitch = pitch.lerp(glance.pitch, share);
+        }
+        let (sin, cos) = pitch.to_radians().sin_cos();
+        let back = Vec3::new(-HEADING.x * cos, sin, -HEADING.y * cos) * distance;
+        Transform::from_translation(focus + back).looking_at(focus, Vec3::Y)
     }
 }
 
@@ -85,6 +150,8 @@ pub fn from_screen(axis: Vec3) -> Vec3 {
 
 pub fn follow_hero(
     time: Res<Time>,
+    settings: Res<Settings>,
+    intent: Res<Intent>,
     mut rig: ResMut<ViewRig>,
     hero: Query<&Transform, (With<Hero>, Without<Camera3d>)>,
     mut camera: Query<&mut Transform, With<Camera3d>>,
@@ -93,16 +160,25 @@ pub fn follow_hero(
         return;
     };
     let goal = hero.translation + Vec3::Y * 0.9;
+    rig.wanted = (rig.wanted - intent.zoom * NOTCH).clamp(0.0, 1.0);
     if rig.settled {
         let share = 1.0 - (-CHASE * time.delta_secs()).exp();
         rig.focus = rig.focus.lerp(goal, share);
+        rig.zoom = rig.zoom.lerp(rig.wanted, share);
     } else {
         rig.focus = goal;
+        rig.zoom = rig.wanted;
         rig.settled = true;
+    }
+    if let Some(glance) = &mut rig.glance {
+        glance.time += time.delta_secs();
+        if glance.time > 2.0 * SWING + glance.hold {
+            rig.glance = None;
+        }
     }
     let tremble = rig.tremble(time.delta_secs());
     *camera = rig.stand();
-    camera.translation += tremble;
+    camera.translation += tremble * settings.shaking;
 }
 
 #[cfg(test)]
@@ -120,10 +196,22 @@ mod tests {
     }
 
     #[test]
+    fn a_glance_goes_there_and_comes_back() {
+        let mut rig = ViewRig::default();
+        let home = rig.stand();
+        rig.glance(Vec3::new(10.0, 0.0, 0.0), 25.0, 30.0, 2.0);
+        assert_eq!(rig.stand(), home);
+        rig.glance.as_mut().unwrap().time = SWING + 1.0;
+        assert!(rig.stand().translation.distance(home.translation) > 8.0);
+        rig.glance.as_mut().unwrap().time = 2.0 * SWING + 2.0;
+        assert!(rig.stand().translation.distance(home.translation) < 1e-3);
+    }
+
+    #[test]
     fn the_hero_is_in_the_middle_of_the_picture() {
         let stand = ViewRig::default().stand();
         let to_hero = (Vec3::ZERO - stand.translation).normalize();
         assert!(to_hero.dot(stand.forward().as_vec3()) > 0.9999);
-        assert!((stand.translation.length() - DISTANCE).abs() < 1e-3);
+        assert!((stand.translation.length() - ViewRig::default().distance()).abs() < 1e-3);
     }
 }

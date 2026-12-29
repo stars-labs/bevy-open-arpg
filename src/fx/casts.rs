@@ -6,13 +6,13 @@ use super::{
 };
 use crate::actor::{Act, Body};
 use crate::combat::{
-    Fallen, Kind, Landed, Performed, Shape, Shot, Side, Swing, Vitals, What, Zone,
+    Fallen, Kind, Landed, Performed, Shape, Shot, Side, Swing, Vitals, Warded, What, Zone,
 };
 use crate::world::Ground;
 use bevy::prelude::*;
 
-/// The colour of danger on the ground, and of the hero's own marks.
-const DANGER: Vec3 = Vec3::new(2.3, 0.30, 0.055);
+/// The colour of danger on the ground.
+const DANGER: Vec3 = Vec3::new(0.90, 0.050, 0.018);
 
 /// The moment of an attack has come.
 pub fn performed(mut done: MessageReader<Performed>, mut fx: Fx) {
@@ -107,6 +107,40 @@ pub fn performed(mut done: MessageReader<Performed>, mut fx: Fx) {
                     fx.dust(from, 2.0, 10);
                 }
             }
+            // One of the hero's own comes, and goes.
+            "gather" | "part" => {
+                let soul = hue_of(Kind::Soul);
+                let comes = cast.look == "gather";
+                let seal = Mark::round(Sign::Seal, cast.from, 1.25)
+                    .light(soul.body * 0.9)
+                    .cover(0.5)
+                    .life(if comes { 1.1 } else { 0.6 });
+                fx.marks.add(seal);
+                wisps(&mut fx, from, 0.7, if comes { 18 } else { 26 }, soul);
+                if comes {
+                    fx.motes.add(
+                        Mote::new(Form::Pillar, from)
+                            .life(0.55)
+                            .size(0.55, 0.9)
+                            .tall(3.4)
+                            .light(soul.body * 0.8, soul.body * 0.1),
+                    );
+                }
+                fx.flashes
+                    .add(from + Vec3::Y, soul.lamp, 220_000.0, 7.0, 0.4);
+            }
+            "spirit_leap" => {
+                let soul = hue_of(Kind::Soul);
+                ground_breaks(&mut fx, from, reach(cast.what, 3.0), soul, 0.5);
+                wisps(&mut fx, from, 1.6, 16, soul);
+            }
+            "spirit_burst" => {
+                let soul = hue_of(Kind::Soul);
+                let radius = reach(cast.what, 4.2);
+                explosion(&mut fx, from, radius, soul);
+                wisps(&mut fx, from, radius * 0.7, 40, soul);
+                fx.shake(from, 0.75);
+            }
             "choir" => {
                 let soul = hue_of(Kind::Soul);
                 let radius = reach(cast.what, 5.0);
@@ -157,6 +191,65 @@ pub fn performed(mut done: MessageReader<Performed>, mut fx: Fx) {
                 fx.dust(from + way, 1.2, 6);
                 fx.shake(from, 0.22);
             }
+            // The bell hammer meets the ground; its ring is drawn in `waves`.
+            "toll" => {
+                let soul = hue_of(Kind::Soul);
+                let at = fx.ground.place(cast.from + cast.way * 1.7);
+                ground_breaks(&mut fx, at, 1.5, soul, 0.35);
+                fx.star(at + Vec3::Y * 0.4, 1.7, soul.hot);
+                fx.motes.add(
+                    Mote::new(Form::Pillar, at)
+                        .life(0.5)
+                        .size(0.7, 1.3)
+                        .tall(4.5)
+                        .light(soul.body * 0.9, soul.body * 0.1),
+                );
+                fx.flashes
+                    .add(at + Vec3::Y * 1.4, soul.lamp, 900_000.0, 13.0, 0.5);
+                fx.shake(at, 0.4);
+            }
+            "wail" => {
+                let soul = hue_of(Kind::Soul);
+                let mouth = from + Vec3::Y * 1.7;
+                fx.motes.add(
+                    Mote::new(Form::Shell, mouth)
+                        .life(0.45)
+                        .size(0.4, 2.8)
+                        .light(soul.body * 0.9, soul.body * 0.1),
+                );
+                fx.star(mouth, 1.1, soul.hot * 0.5);
+                wisps(&mut fx, from, 1.3, 22, soul);
+                fx.flashes.add(mouth, soul.lamp, 620_000.0, 12.0, 0.6);
+                fx.shake(from, 0.28);
+            }
+            "choir_ward" => {
+                let soul = hue_of(Kind::Soul);
+                let seal = Mark::round(Sign::Seal, cast.from, 2.2)
+                    .light(soul.body * 0.9)
+                    .cover(0.5)
+                    .life(1.4);
+                fx.marks.add(seal);
+                wisps(&mut fx, from, 1.4, 20, soul);
+                fx.flashes
+                    .add(from + Vec3::Y * 1.6, soul.lamp, 380_000.0, 9.0, 0.7);
+            }
+            // Gone in black smoke, and there again.
+            "shade" => {
+                let soul = hue_of(Kind::Soul);
+                for at in [from, aim] {
+                    fx.smoke(at + Vec3::Y * 0.9, 0.6, 12, 0.7, 0.0);
+                    wisps(&mut fx, at, 0.6, 12, soul);
+                    fx.flashes
+                        .add(at + Vec3::Y, soul.lamp, 160_000.0, 6.0, 0.25);
+                }
+            }
+            "reap" => {
+                for step in 1..5 {
+                    let at = fx.ground.place(cast.from + cast.way * step as f32 * 1.5);
+                    fx.dust(at, 0.7, 4);
+                }
+                fx.shake(from, 0.25);
+            }
             _ => {}
         }
     }
@@ -170,7 +263,7 @@ fn reach(what: What, otherwise: f32) -> f32 {
     }
 }
 
-fn shock(fx: &mut Fx, at: Vec3, radius: f32, light: Vec3, seconds: f32) {
+pub(super) fn shock(fx: &mut Fx, at: Vec3, radius: f32, light: Vec3, seconds: f32) {
     let wave = Mark::round(Sign::Shock, at.xz(), radius * 1.12)
         .light(light)
         .cover(0.12)
@@ -560,6 +653,21 @@ fn falling_rock(fx: &mut Fx, at: Vec3, size: f32, (start, speed, wait): (Vec3, V
     });
 }
 
+/// Those who were given a ward stand in its light for a moment.
+pub fn wards(mut warded: MessageReader<Warded>, mut fx: Fx) {
+    let soul = hue_of(Kind::Soul);
+    for ward in warded.read() {
+        fx.motes.add(
+            Mote::new(Form::Shell, Vec3::Y * 1.05)
+                .tied(ward.to)
+                .life(0.8)
+                .size(1.5, 1.2)
+                .light(soul.body * 1.1, soul.body * 0.3)
+                .cover(0.2, 0.0),
+        );
+    }
+}
+
 /// A blast has hit the ground.
 pub fn fallen(mut falls: MessageReader<Fallen>, mut fx: Fx) {
     for fall in falls.read() {
@@ -609,6 +717,53 @@ pub fn fallen(mut falls: MessageReader<Fallen>, mut fx: Fx) {
                 fx.flashes.add(at + Vec3::Y, hue.lamp, 420_000.0, 8.0, 0.4);
                 fx.shake(at, 0.22);
             }
+            // Black water bursts out of the floor and stays.
+            "drown" => {
+                fx.motes.burst(22, |dice, i| {
+                    let turn = flat(Vec2::from_angle(i as f32 * 2.4));
+                    Mote::new(Form::Wisp, at + turn * radius * 0.6 * dice.roll().sqrt())
+                        .speed(
+                            Vec3::Y * dice.between(3.0, 7.5) + turn * dice.between(0.3, 1.6),
+                            0.6,
+                        )
+                        .lift(-11.0)
+                        .life(dice.between(0.5, 0.95))
+                        .size(0.13, 0.05)
+                        .tall(2.6)
+                        .light(hue.body * 0.7, hue.body * 0.15)
+                });
+                fx.smoke(at + Vec3::Y * 0.7, radius * 0.6, 8, 0.8, 0.0);
+                let water = Mark::round(Sign::Stain, at.xz(), radius * 1.15)
+                    .light(Vec3::new(0.004, 0.016, 0.018))
+                    .cover(0.94)
+                    .life(fall.stay.max(1.0) + 0.8);
+                fx.marks.add(water);
+                fx.flashes.add(at + Vec3::Y, hue.lamp, 300_000.0, 7.0, 0.4);
+                fx.shake(at, 0.2);
+            }
+            // Lit without a sound where the hero has passed.
+            "ember_path" => fx.flames(at, radius * 0.6, 5, 0.45, hue),
+            "frost_crit" | "frost_death" => {
+                ice_ring(&mut fx, at, radius);
+                fx.flashes.add(at + Vec3::Y, hue.lamp, 380_000.0, 8.0, 0.4);
+                fx.shake(at, 0.2);
+            }
+            // Its own sign is drawn elsewhere.
+            "bell" => {}
+            "unburnt" => {
+                fire_ring(&mut fx, at, radius, hue);
+                fx.motes.add(
+                    Mote::new(Form::Pillar, at)
+                        .life(0.9)
+                        .size(1.2, 1.7)
+                        .tall(3.4)
+                        .light(hue.body * 1.2, hue.body * 0.3),
+                );
+                fx.embers(at + Vec3::Y, 1.4, 60, hue);
+                fx.flashes
+                    .add(at + Vec3::Y * 1.5, hue.lamp, 1_800_000.0, 14.0, 0.9);
+                fx.shake(at, 0.7);
+            }
             "rain" => {
                 fx.dust(at, radius * 0.45, 3);
                 fx.sparks(at + Vec3::Y * 0.1, Vec3::Y, 3, 4.0, hue);
@@ -632,10 +787,18 @@ pub fn still_burning(time: Res<Time>, mut fx: Fx, zones: Query<(&Zone, &Transfor
         let radius = zone.radius;
         let fade = ((zone.stay - zone.time) / 0.8).clamp(0.0, 1.0);
         let area = radius * radius;
+        let drowned = zone.load.look == "drown";
         let count = (area * 7.0 * dt * fade + fx.motes.dice.roll()) as usize;
         for _ in 0..count {
             let spot = place.translation.xz() + fx.motes.dice.spot(radius * 0.92);
             let at = fx.ground.place(spot);
+            if drowned {
+                // Hands of mist reach out of the water.
+                if fx.motes.dice.chance(0.3) {
+                    wisps(&mut fx, at, 0.1, 1, hue);
+                }
+                continue;
+            }
             fx.flames(at, 0.05, 1, 0.42, hue);
             if fx.motes.dice.chance(0.4) {
                 fx.embers(at, 0.1, 1, hue);
@@ -753,9 +916,9 @@ pub fn in_the_air(
                 streak(
                     &mut canvas,
                     Form::Spark,
-                    1.1 * size,
-                    0.05 * size,
-                    pale * size,
+                    0.55 * size,
+                    0.028 * size,
+                    pale * 0.6 * size,
                     0.0,
                 );
                 if shot.load.look == "burst_arrow" {
@@ -821,10 +984,10 @@ pub fn in_the_air(
                 let paint = Paint {
                     form: [Form::Dot as u8 as f32, 0.0, 0.0, 0.0],
                     more: [0.0; 4],
-                    colour: (hue.hot * 0.9).extend(0.0),
+                    colour: (hue.body * 1.6).extend(0.0),
                 };
                 let (right, up) = (eye.right().as_vec3(), eye.up().as_vec3());
-                let core = 0.30 * size;
+                let core = 0.17 * size;
                 canvas.air.square(at, right * core, up * core, &paint);
                 fx.flashes.glow(at, hue.lamp, 85_000.0 * size, 6.0);
                 if fx.motes.dice.chance(dt * 40.0) {

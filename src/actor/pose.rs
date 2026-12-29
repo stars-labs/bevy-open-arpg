@@ -14,14 +14,18 @@ pub enum Bone {
     Chest = 3,
     Neck = 4,
     Head = 5,
+    ArmL = 7,
     ForearmL = 8,
     HandL = 9,
     ThighL = 10,
     CalfL = 11,
+    FootL = 12,
+    ArmR = 15,
     ForearmR = 16,
     HandR = 17,
     ThighR = 18,
     CalfR = 19,
+    FootR = 20,
 }
 
 /// The bone each bone hangs on; the hips hang on themselves.

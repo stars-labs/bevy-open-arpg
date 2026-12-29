@@ -139,7 +139,17 @@ pub struct Skill {
     pub elusive: f32,
     #[serde(default)]
     pub order: Option<Order>,
+    /// The blow of the spirit that belongs to the order.
+    #[serde(default)]
+    pub spirit: Option<Attack>,
     pub runes: (Rune, Rune),
+}
+
+impl Skill {
+    /// The level from which a rune can be worked into it.
+    pub fn rune_level(&self) -> u32 {
+        self.level + 3
+    }
 }
 
 fn classes() -> &'static [Class] {

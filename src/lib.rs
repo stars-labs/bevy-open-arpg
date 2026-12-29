@@ -15,8 +15,14 @@ pub mod harness;
 mod hero;
 mod input;
 mod lang;
+mod loot;
 mod options;
 mod pictures;
+mod quest;
+mod record;
+mod settings;
+mod sound;
+mod wish;
 mod world;
 
 pub use app::run;
@@ -38,6 +44,18 @@ pub enum Page {
     #[default]
     None,
     Pause,
+    /// What the hero wears, carries and is.
+    Hero,
+    /// Skills, runes and talents.
+    Skills,
+    /// The way so far, the map, and what was read.
+    Journal,
+    /// The quartermaster's goods.
+    Trade,
+    /// The hero has fallen.
+    Fallen,
+    /// The story is told.
+    End,
 }
 
 /// The world moves: the hero is in it and no page is open.

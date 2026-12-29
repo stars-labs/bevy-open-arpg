@@ -3,6 +3,7 @@
 use crate::GameState;
 use crate::hero::Hero;
 use crate::world::{Ground, from_screen};
+use bevy::input::mouse::{AccumulatedMouseScroll, MouseScrollUnit};
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
@@ -57,6 +58,8 @@ pub struct Intent {
     pub strike: Press,
     pub skills: [Press; 3],
     pub ultimate: Press,
+    /// Notches of the wheel; above zero brings the eye closer.
+    pub zoom: f32,
     pub evade: bool,
     pub potion: bool,
     pub portal: bool,
@@ -74,6 +77,7 @@ fn forget(mut intent: ResMut<Intent>) {
 fn read(
     keys: Res<ButtonInput<KeyCode>>,
     buttons: Res<ButtonInput<MouseButton>>,
+    wheel: Res<AccumulatedMouseScroll>,
     pads: Query<&Gamepad>,
     taken: Res<PointerTaken>,
     ground: Res<Ground>,
@@ -109,12 +113,17 @@ fn read(
         }
     };
     let key = |key| Press::of(&keys, key);
+    let notch = match wheel.unit {
+        MouseScrollUnit::Line => 1.0,
+        MouseScrollUnit::Pixel => MouseScrollUnit::SCROLL_UNIT_CONVERSION_FACTOR,
+    };
     let ray = pointed(&windows, &cameras);
     let level = hero.single().map_or(0.0, |hero| hero.translation.y);
     *intent = Intent {
         walk: world.clamp_length_max(1.0),
         ray,
         aim: ray.and_then(|ray| on_ground(&ground, ray, level)),
+        zoom: if taken.0 { 0.0 } else { wheel.delta.y / notch },
         main: mouse(MouseButton::Left),
         strike: mouse(MouseButton::Right).or(pad.strike),
         skills: [

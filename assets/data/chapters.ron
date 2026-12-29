@@ -1,0 +1,127 @@
+// The two chapters: who waits where, what can be used, and the way of the story.
+// Places are the anchors and packs of the chapter's map (tools/world/*.py).
+// `level` is the range in which a pack follows the hero's own level.
+#![enable(implicit_some)]
+{
+    AshenReliquary: (
+        title: ("灰烬圣匣", "The Ashen Reliquary"),
+        tale: ("三道失窃的封印，把守护者困在灰烬之门下。灰烬已经开始回应祈祷。",
+               "Three stolen seals bind the Keeper beneath the ash gate. The ash has begun to answer prayer."),
+        packs: {
+            "road_a": (level: (1, 2)),
+            "road_b": (level: (1, 3)),
+            "crossing": (level: (3, 5), champions: 1),
+            "field_a": (level: (3, 7)),
+            "field_b": (level: (4, 8), champions: 1),
+            "cache": (level: (4, 8), elite: true),
+            "chapel_a": (level: (3, 8)),
+            "chapel_b": (level: (4, 9), champions: 2),
+            "sanctum": (level: (5, 9)),
+            "nave_a": (level: (6, 10), champions: 1),
+            "nave_b": (level: (7, 11), elite: true),
+        },
+        wilds: (2, 11),
+        things: [
+            (at: "spawn", side: (2.6, -3.4), what: Folk("edda")),
+            (at: "merchant", what: Folk("vey")),
+            (at: "well", what: Well),
+            (at: "shrine_road", what: Shrine(Haste)),
+            (at: "lore_0", what: Page(0)),
+            (at: "lore_1", what: Page(1)),
+            (at: "cache", what: Seal(guard: "cache")),
+            (at: "rift", what: Rift(call: ["bonestalker", "skeleton", "acolyte"])),
+            (at: "lore_2", what: Page(2)),
+            (at: "vault", what: Chest(guard: "chapel_b", best: Rare)),
+            (at: "fortune", what: Seal(guard: "chapel_b")),
+            (at: "storm", what: Shrine(Might)),
+            (at: "weapon_shrine", what: Seal(guard: "sanctum")),
+            (at: "gate", what: Gate(seals: 3)),
+            (at: "lore_3", what: Page(3)),
+            (at: "altar", side: (0, 2.4), what: Altar(guard: "nave_b", boss: "malrec", stands: "boss", level: (8, 12))),
+            (at: "way", what: Way(to: HollowBastion, after: "malrec")),
+        ],
+        steps: [
+            (
+                goal: ("与执事艾达交谈", "Speak with Steward Edda"),
+                want: Talk("edda"),
+                after: [
+                    ("edda", ("守卫，圣匣正走向覆灭。被夺走的三道封印，将马尔雷克束缚在灰烬之门下。",
+                              "Sentinel, the Reliquary is falling. Three stolen seals bind Malrec below the ash gate.")),
+                    ("edda", ("我能守住营地，却守不住道路。除掉沿途的卫兵，去找回那三道封印。",
+                              "I can hold the camp, not the road. Cut down its guards, and bring back the three seals.")),
+                ],
+            ),
+            (
+                goal: ("沿石路向北，击败外围卫兵", "Follow the road north and break the outer guards"),
+                want: Clear(["road_a", "road_b"]),
+                after: [
+                    ("edda", ("外围的防线已经清空。前面是圣徒路口，道路在那里分成三条。",
+                              "The outer ward is clear. Ahead lies the Saint's Crossing, where the road splits in three.")),
+                ],
+            ),
+            (
+                goal: ("夺下圣徒路口", "Take the Saint's Crossing"),
+                want: Clear(["crossing"]),
+                after: [
+                    ("edda", ("封印分散在三处：西边的骸骨堂，东边的礼拜堂，北边的回廊。顺序由你决定。",
+                              "The seals lie in three places: the ossuary in the west, the chapel in the east, the cloister in the north. The order is yours.")),
+                    ("vhal", ("背弃誓言的剑，终于来了。跪下，你的名字或许还能被铭记。",
+                              "The oathless blade comes at last. Kneel, and your name may yet be kept.")),
+                ],
+            ),
+            (
+                goal: ("找回三道封印", "Recover the three seals"),
+                want: Seals(3),
+                every: [
+                    ("edda", ("一道封印回应了剑刃。", "One seal answers the blade.")),
+                    ("malrec", ("把剑带近些。你每收回一道封印，都在替我打开大门。",
+                                "Bring the blade closer. Every seal you reclaim opens my gate.")),
+                    ("edda", ("三道封印都已归位。他在引诱你，做好准备。",
+                              "All three seals are yours. He is baiting you. Be ready.")),
+                ],
+            ),
+            (
+                goal: ("用封印打开圆门", "Open the round door with the seals"),
+                want: Use("gate"),
+                after: [
+                    ("malrec", ("三道封印、一柄剑，还有一只凡人的手。我会将它们承载的誓言烧尽。",
+                                "Three seals, one blade, and a mortal hand. I will burn the oath from all of them.")),
+                ],
+            ),
+            (
+                goal: ("杀穿圣堂中殿", "Fight through the nave"),
+                want: Clear(["nave_a", "nave_b"]),
+                after: [
+                    ("edda", ("最后的火藏在祭坛里。熄灭它，直面随之苏醒的东西。",
+                              "The last fire hides in the altar. Put it out, and face what wakes.")),
+                ],
+            ),
+            (
+                goal: ("熄灭余烬祭坛", "Extinguish the ember altar"),
+                want: Use("altar"),
+            ),
+            (
+                goal: ("击败灰烬守护者马尔雷克", "Defeat Malrec, Keeper of Ash"),
+                want: Slay("malrec"),
+                after: [
+                    ("malrec", ("灰烬会记得我……", "Ash remembers me...")),
+                    ("edda", ("活着的人，也会记得是谁终结了你的誓言。",
+                              "And the living will remember who ended your oath.")),
+                    ("edda", ("破碎的封印指向北方。空寂之路已经开启，堡垒正在回应。",
+                              "The broken seal points north. The Hollow Road is open, and the Bastion is answering.")),
+                ],
+            ),
+            (
+                goal: ("踏上通往空寂堡垒的路", "Take the way to the Hollow Bastion"),
+                want: Leave,
+            ),
+        ],
+        pages: [
+            (name: ("封圣匣记", "The Sealing"), text: ("当灰烬开始回应祈祷，圣匣便被封闭了。", "The reliquary was sealed when ash began to answer prayer.")),
+            (name: ("守夜人的墙", "The Watchmen's Wall"), text: ("我们以名字换取余烬，守望直到马尔雷克苏醒。", "We trade names for embers and keep watch until Malrec wakes.")),
+            (name: ("血与门", "Blood and Gate"), text: ("鲜血打开守护者的大门，唯有遗物之刃能够将它关闭。", "Blood opens the keeper's gate; only a relic blade can close it.")),
+            (name: ("最后的侍僧", "The Last Acolyte"), text: ("他教我们熄灭每一支蜡烛，好让他的火成为唯一的光。我照做了。现在我看不见你，但我听得见你。",
+                    "He taught us to put out every candle, so that his fire would be the only light. I obeyed. Now I cannot see you, but I can hear you.")),
+        ],
+    ),
+}

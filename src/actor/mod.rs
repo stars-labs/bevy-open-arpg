@@ -3,6 +3,7 @@
 
 mod act;
 mod body;
+mod cloak;
 mod figure;
 mod pose;
 mod rig;
@@ -10,7 +11,7 @@ mod skin;
 
 pub use act::{Act, ActSet, Deed, Fall, Posture, Struck};
 pub use body::{Body, BodySet};
-pub use rig::{Looks, Rig, figure_kind};
+pub use rig::{Looks, Rig};
 pub use skin::Marks;
 
 use crate::world::MoodSet;
@@ -36,14 +37,23 @@ impl Plugin for ActorRenderPlugin {
         app.add_plugins(MaterialPlugin::<skin::FigureMaterial>::default())
             .init_asset::<figure::Figure>()
             .init_asset::<figure::Moves>()
+            .init_asset::<cloak::Cloth>()
             .init_asset_loader::<figure::FigureLoader>()
             .init_asset_loader::<figure::MovesLoader>()
+            .init_asset_loader::<cloak::ClothLoader>()
             .init_resource::<skin::Wardrobe>()
             .add_systems(Startup, rig::open_library)
             .add_systems(
                 PostUpdate,
                 (
-                    (rig::dress, rig::hand_over, rig::animate, rig::mark)
+                    (
+                        rig::dress,
+                        rig::hand_over,
+                        cloak::sew,
+                        rig::animate,
+                        cloak::blow,
+                        rig::mark,
+                    )
                         .chain()
                         .in_set(FigureSet)
                         .before(TransformSystems::Propagate),

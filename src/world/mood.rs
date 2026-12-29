@@ -1,20 +1,25 @@
-//! The light and air of a place.
+//! The light and air of a place. Every zone of a map may have its own; the picture
+//! glides from one to the next as the hero walks.
 
 use super::material::{GroundMaterial, KitMaterial, WorldMaterials};
 use super::view::ViewRig;
 use crate::chapter::{ActiveChapter, ChapterId};
+use crate::data::load_ron;
 use crate::hero::Hero;
+use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use bevy::render::render_resource::ShaderType;
+use serde::Deserialize;
 
 /// `Mood` in `assets/shaders/world.wgsl`; the notes on the fields are there. Every
 /// material of the game carries a copy of this resource.
-#[derive(Resource, Clone, Copy, Debug, ShaderType)]
+#[derive(Resource, Clone, Copy, Debug, Default, ShaderType)]
 pub struct Mood {
     sky: Vec4,
     horizon: Vec4,
     bounce: Vec4,
     moon: Vec4,
+    moonlight: Vec4,
     mist: Vec4,
     haze: Vec4,
     air: Vec4,
@@ -22,75 +27,198 @@ pub struct Mood {
     ledge: Vec4,
 }
 
-/// Where the moon stands: behind the scene, so that figures get a bright rim, and
-/// far enough to the left that wet ground never mirrors it into the picture.
-pub const MOON: Vec3 = Vec3::new(-0.26, 0.76, -0.60);
+/// Where the moon stands: behind the scene, so that figures get a bright rim and wet
+/// stone a sheen, and far enough to the left that no puddle mirrors it into the picture.
+pub const MOON: Vec3 = Vec3::new(-0.02, 0.72, -0.69);
+/// Radius of the opening in walls that hide the hero, in metres.
+const OPENING: f32 = 3.4;
+/// Share of the way to the next mood that is walked in a second.
+const GLIDE: f32 = 1.1;
 
-impl Mood {
-    fn of(chapter: ChapterId) -> Self {
-        let moon = MOON.normalize();
-        match chapter {
-            ChapterId::AshenReliquary => Self {
-                sky: Vec4::new(0.050, 0.070, 0.125, 1.0),
-                horizon: Vec4::new(0.042, 0.052, 0.088, 0.0),
-                bounce: Vec4::new(0.026, 0.022, 0.024, 0.0),
-                moon: moon.extend(1.6),
-                mist: Vec4::new(0.040, 0.048, 0.078, 0.10),
-                haze: Vec4::new(0.026, 0.040, 0.074, 0.0030),
-                air: Vec4::new(-0.6, 0.9, 0.10, -0.06),
-                focus: Vec4::new(19.0, 3.4, 1.0, 0.0),
-                ledge: Vec4::new(0.105, 0.098, 0.092, 0.75),
+type Rgb = [f32; 3];
+
+/// One place in `assets/data/moods.ron`.
+#[derive(Clone, Copy, Debug, Deserialize)]
+struct Place {
+    /// Light of the night from above, from the side and from below.
+    sky: Rgb,
+    horizon: Rgb,
+    bounce: Rgb,
+    /// How clearly smooth things mirror the sky.
+    mirror: f32,
+    /// What a white wall looks like that faces the moon; how much of it passing clouds
+    /// take away; how brightly it is mirrored.
+    moonlight: Rgb,
+    clouds: f32,
+    glint: f32,
+    /// Mist on the ground: colour, thickness, height of its floor above the hero's feet,
+    /// metres in which it thins out.
+    mist: Rgb,
+    mist_thick: f32,
+    mist_floor: f32,
+    mist_fall: f32,
+    /// What the distance fades into, and how soon.
+    haze: Rgb,
+    haze_thick: f32,
+    /// How much of a lamp's light hangs in the air around it.
+    halo: f32,
+    /// Share of the puddles that are full.
+    wet: f32,
+    /// Dust or moss on ledges.
+    ledge: Rgb,
+    ledges: f32,
+    /// The light the hero carries.
+    lantern: Rgb,
+    lumens: f32,
+}
+
+/// The mood of a moment and the hero's own light.
+#[derive(Clone, Copy)]
+struct Light {
+    mood: Mood,
+    lantern: Vec4,
+}
+
+impl Light {
+    fn of(place: &Place) -> Self {
+        let with = |colour: Rgb, w: f32| Vec3::from(colour).extend(w);
+        Self {
+            mood: Mood {
+                sky: with(place.sky, place.mirror),
+                horizon: with(place.horizon, place.halo),
+                bounce: with(place.bounce, 0.0),
+                moon: MOON.normalize().extend(place.glint),
+                moonlight: with(place.moonlight, place.clouds),
+                mist: with(place.mist, place.mist_thick),
+                haze: with(place.haze, place.haze_thick),
+                air: Vec4::new(place.mist_floor, place.mist_fall, 0.10, -0.06),
+                focus: Vec4::new(0.0, OPENING, place.wet, 0.0),
+                ledge: with(place.ledge, place.ledges),
             },
-            ChapterId::HollowBastion => Self {
-                sky: Vec4::new(0.040, 0.085, 0.105, 1.0),
-                horizon: Vec4::new(0.030, 0.064, 0.076, 0.0),
-                bounce: Vec4::new(0.016, 0.026, 0.024, 0.0),
-                moon: moon.extend(2.0),
-                mist: Vec4::new(0.032, 0.066, 0.072, 0.14),
-                haze: Vec4::new(0.018, 0.048, 0.058, 0.0030),
-                air: Vec4::new(-0.6, 1.1, 0.08, 0.07),
-                focus: Vec4::new(19.0, 3.4, 1.0, 0.0),
-                ledge: Vec4::new(0.050, 0.075, 0.034, 0.85),
+            lantern: with(place.lantern, place.lumens),
+        }
+    }
+
+    fn towards(self, to: Self, share: f32) -> Self {
+        let (a, b) = (self.mood, to.mood);
+        Self {
+            mood: Mood {
+                sky: a.sky.lerp(b.sky, share),
+                horizon: a.horizon.lerp(b.horizon, share),
+                bounce: a.bounce.lerp(b.bounce, share),
+                moon: a.moon.lerp(b.moon, share),
+                moonlight: a.moonlight.lerp(b.moonlight, share),
+                mist: a.mist.lerp(b.mist, share),
+                haze: a.haze.lerp(b.haze, share),
+                air: a.air.lerp(b.air, share),
+                focus: a.focus.lerp(b.focus, share),
+                ledge: a.ledge.lerp(b.ledge, share),
             },
+            lantern: self.lantern.lerp(to.lantern, share),
         }
     }
 }
 
-impl Default for Mood {
+#[derive(Resource)]
+pub struct Moods {
+    places: HashMap<String, Place>,
+    now: Option<Light>,
+}
+
+impl Default for Moods {
     fn default() -> Self {
-        Self::of(ChapterId::AshenReliquary)
+        Self {
+            places: load_ron("moods.ron"),
+            now: None,
+        }
     }
 }
 
-/// Colour and strength of the moonlight.
-pub fn moonlight(chapter: ChapterId) -> (Color, f32) {
-    match chapter {
-        ChapterId::AshenReliquary => (Color::srgb(0.52, 0.68, 1.0), 2_600.0),
-        ChapterId::HollowBastion => (Color::srgb(0.50, 0.88, 1.0), 2_600.0),
+impl Moods {
+    /// The next picture starts with the mood of its place instead of gliding there.
+    pub fn jump(&mut self) {
+        self.now = None;
     }
+
+    fn at(&self, chapter: ChapterId, at: Vec2) -> Light {
+        let open = match chapter {
+            ChapterId::AshenReliquary => "reliquary",
+            ChapterId::HollowBastion => "bastion",
+        };
+        let zone = super::place(chapter).zone(at);
+        let place = zone.and_then(|zone| self.places.get(zone));
+        Light::of(place.unwrap_or_else(|| &self.places[open]))
+    }
+}
+
+/// The light the hero carries, so that nobody has to be searched for in the dark.
+#[derive(Component)]
+pub struct Lantern;
+
+pub fn hang_lantern(mut commands: Commands) {
+    commands.spawn((
+        Lantern,
+        PointLight {
+            range: 11.0,
+            // Without size it leaves no glow in the air and no mirror image.
+            radius: 0.0,
+            shadow_maps_enabled: true,
+            ..default()
+        },
+        Name::new("Lantern"),
+    ));
 }
 
 pub fn set_mood(
+    time: Res<Time>,
     chapter: Res<ActiveChapter>,
     rig: Res<ViewRig>,
     hero: Query<&Transform, With<Hero>>,
-    handles: Option<Res<WorldMaterials>>,
+    mut lantern: Single<(&mut PointLight, &mut Transform), (With<Lantern>, Without<Hero>)>,
+    handles: Res<WorldMaterials>,
+    mut moods: ResMut<Moods>,
     mut current: ResMut<Mood>,
     mut grounds: ResMut<Assets<GroundMaterial>>,
     mut kits: ResMut<Assets<KitMaterial>>,
 ) {
-    let mut mood = Mood::of(chapter.0);
+    let stand = hero.single().map_or(Vec3::ZERO, |hero| hero.translation);
+    let goal = moods.at(chapter.0, stand.xz());
+    let light = moods.now.map_or(goal, |now| {
+        now.towards(goal, 1.0 - (-GLIDE * time.delta_secs()).exp())
+    });
+    moods.now = Some(light);
+
+    let mut mood = light.mood;
     mood.focus.x = rig.distance();
-    if let Ok(hero) = hero.single() {
-        mood.air.x += hero.translation.y;
-        mood.focus.w = hero.translation.y;
-    }
+    mood.focus.w = stand.y;
+    mood.air.x += stand.y;
     *current = mood;
-    let Some(handles) = handles else { return };
     if let Some(mut ground) = grounds.get_mut(&handles.ground) {
         ground.mood = mood;
     }
     if let Some(mut kit) = kits.get_mut(&handles.kit) {
         kit.mood = mood;
+    }
+
+    // It hangs on the side of the eye, where it shows what the eye sees.
+    let (lamp, place) = &mut *lantern;
+    let colour = light.lantern;
+    lamp.color = Color::linear_rgb(colour.x, colour.y, colour.z);
+    lamp.intensity = if hero.is_empty() { 0.0 } else { colour.w };
+    place.translation = stand + rig.back() * 1.6 + Vec3::Y * 3.2;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_chapter_has_a_mood_and_gliding_ends_at_the_goal() {
+        let moods = Moods::default();
+        let far = Vec2::splat(4_000.0);
+        let [a, b] = ChapterId::ALL.map(|chapter| moods.at(chapter, far));
+        assert_ne!(a.mood.sky, b.mood.sky);
+        assert_eq!(a.towards(b, 1.0).mood.sky, b.mood.sky);
+        assert_eq!(a.towards(b, 0.0).mood.sky, a.mood.sky);
     }
 }

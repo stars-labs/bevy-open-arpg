@@ -425,14 +425,18 @@ def leaves(m, y, radius, count=16, size=0.2):
 
 
 def broken_top(m, start, height, rough=0.35, lean=0.5):
-    """Cut everything added since `start` with a jagged slanted plane."""
+    """Cut everything added since `start` the way stone breaks: along planes that meet in hard edges."""
     r = m.rng
     a = r.uniform(0, 2 * math.pi)
-    waves = [(r.uniform(2, 9), r.uniform(0, 6.3), r.uniform(0, 6.3), r.uniform(0.3, 1.0)) for _ in range(6)]
+    planes = []
+    for i in range(4):
+        b = a + i * math.pi / 2 + r.uniform(-0.6, 0.6)
+        steep = lean * (1.5 if i == 0 else r.uniform(0.3, 1.1))
+        planes.append((steep * math.cos(b), steep * math.sin(b), r.uniform(-0.5, 0.5) * rough))
 
     def cut(x, z):
-        n = sum(w * np.sin(f * (x * math.cos(d) + z * math.sin(d)) + o) for f, d, o, w in waves) / 3
-        return height + lean * (x * math.cos(a) + z * math.sin(a)) + rough * n
+        p, q, s, t = (dx * x + dz * z + o for dx, dz, o in planes)
+        return height + np.maximum(np.minimum(p, q), np.minimum(s, t))
 
     for part in m.parts[start:]:
         p = part[0]
@@ -444,7 +448,7 @@ def broken_top(m, start, height, rough=0.35, lean=0.5):
 def crown(m, cut, radius, sides=26, rings=4):
     """The rough surface where a round shaft broke."""
     r = m.rng
-    p = [np.array([0, cut(0, 0) + r.uniform(-0.1, 0.12), 0])]
+    p = [np.array([0, cut(0, 0), 0])]
     for k in range(1, rings + 1):
         for i in range(sides):
             a = i / sides * 2 * math.pi
@@ -453,7 +457,7 @@ def crown(m, cut, radius, sides=26, rings=4):
                 a += r.uniform(-0.6, 0.6) * math.pi / sides
                 q *= r.uniform(0.8, 1.15)
             x, z = q * math.cos(a), q * math.sin(a)
-            p.append(np.array([x, cut(x, z) + (r.normal(0, 0.035) if k < rings else 0.0), z]))
+            p.append(np.array([x, cut(x, z) + (r.normal(0, 0.012) if k < rings else 0.0), z]))
     f = [(0, 1 + (i + 1) % sides, 1 + i) for i in range(sides)]
     for k in range(rings - 1):
         for i in range(sides):
@@ -1178,30 +1182,6 @@ def well(m):
     m.rod([(0, 2.36, 0), (0, 2.75, 0)], [0.03, 0.004], IRON, 5)
     m.rod([(-0.14, 2.52, 0), (0.14, 2.52, 0)], 0.014, IRON, 5)
     lantern(m, (0, 1.62, 0))
-
-
-@piece("chest", variants=1)
-def chest(m):
-    """Reliquary coffer, closed."""
-    m.block((-0.62, 0, -0.40), (0.62, 0.10, 0.40), mat=IRON, rough=0.002, chip=0)
-    for i in range(4):
-        m.beam((-0.56, 0.17 + i * 0.125, 0.345), (0.56, 0.17 + i * 0.125, 0.345), 0.05, 0.12)
-        m.beam((-0.56, 0.17 + i * 0.125, -0.345), (0.56, 0.17 + i * 0.125, -0.345), 0.05, 0.12)
-        for s in (-1, 1):
-            m.beam((s * 0.555, 0.17 + i * 0.125, -0.32), (s * 0.555, 0.17 + i * 0.125, 0.32), 0.05, 0.12)
-    prof = [(0.36 * math.cos(t), 0.62 + 0.26 * math.sin(t)) for t in np.linspace(0, math.pi, 9)]
-    for i in range(8):
-        a, b = prof[i], prof[i + 1]
-        mid = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
-        m.beam((-0.57, mid[1], mid[0]), (0.57, mid[1], mid[0]), math.dist(a, b) * 0.96, 0.04, roll=math.atan2(b[1] - a[1], b[0] - a[0]))
-    for x in (-0.57, 0.57):
-        m.fan([(x, y, z) for z, y in prof], (math.copysign(1, x), 0, 0), PLANKS, 0.8)
-    for x in (-0.44, 0.0, 0.44):
-        m.sweep([(x, y + 0.02 * math.sin(t), z * 1.06) for (z, y), t in zip(prof, np.linspace(0, math.pi, 9))], [(-0.045, -0.008), (0.045, -0.008), (0.045, 0.012), (-0.045, 0.012)], [(0, math.sin(t), math.cos(t)) for t in np.linspace(0, math.pi, 9)], BRONZE, uv=True)
-        for s in (-1, 1):
-            m.beam((x, 0.08, s * 0.378), (x, 0.62, s * 0.378), 0.09, 0.016, BRONZE, 0.003, roll=0 if False else math.pi / 2)
-    m.block((-0.11, 0.48, 0.36), (0.11, 0.74, 0.42), mat=GOLD, rough=0.001, chip=0, bevel=0.02)
-    m.lathe([(0.032, 0), (0.032, 0.02)], IRON, 8, centre=(0, 0.58, 0.41))
 
 
 def build(name):

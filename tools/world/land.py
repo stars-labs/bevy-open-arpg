@@ -221,6 +221,13 @@ class Land:
                 break
         return out
 
+    def feet(self):
+        """Metres from every sample of the ground to what stands on it."""
+        far = ndimage.distance_transform_edt(self.cells() == 0) * 0.25
+        j = np.clip(((self.Z - self.z0) / 0.25).astype(int), 0, far.shape[0] - 1)
+        i = np.clip(((self.X - self.x0) / 0.25).astype(int), 0, far.shape[1] - 1)
+        return far[j, i]
+
     def anchor(self, name, x, z, turn=0.0):
         self.anchors[name] = (x, z, turn)
 

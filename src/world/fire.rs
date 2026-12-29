@@ -62,24 +62,31 @@ struct Burn {
     flame: Option<Vec2>,
     lumens: f32,
     range: f32,
+    /// Radius of what shines; wet stones mirror it this large.
+    size: f32,
 }
 
 fn burn(piece: &str) -> Burn {
-    let (flame, lumens, range) = match piece.trim_end_matches(|c: char| c == '_' || c.is_numeric())
-    {
-        "brazier" => (Some(Vec2::new(1.05, 0.72)), 420_000.0, 10.0),
-        "firebowl" => (Some(Vec2::new(2.3, 1.75)), 1_150_000.0, 15.0),
-        "campfire" => (Some(Vec2::new(1.35, 1.05)), 700_000.0, 12.0),
-        "altar" => (Some(Vec2::new(1.6, 1.15)), 900_000.0, 13.0),
-        "candles" => (Some(Vec2::new(0.13, 0.05)), 40_000.0, 4.5),
-        _ => (None, 190_000.0, 8.0),
-    };
+    let (flame, lumens, range, size) =
+        match piece.trim_end_matches(|c: char| c == '_' || c.is_numeric()) {
+            "brazier" => (Some(Vec2::new(1.05, 0.72)), 320_000.0, 7.5, 0.25),
+            "firebowl" => (Some(Vec2::new(2.3, 1.75)), 850_000.0, 11.0, 0.55),
+            "campfire" => (Some(Vec2::new(1.35, 1.05)), 560_000.0, 10.0, 0.35),
+            "altar" => (Some(Vec2::new(1.6, 1.15)), 700_000.0, 10.5, 0.40),
+            "candles" => (Some(Vec2::new(0.13, 0.05)), 32_000.0, 4.5, 0.06),
+            _ => (None, 145_000.0, 6.5, 0.08),
+        };
     Burn {
         flame,
         lumens,
         range,
+        size,
     }
 }
+
+/// A flame or the light it throws.
+#[derive(Component)]
+pub struct Burning;
 
 /// Light that breathes like a fire.
 #[derive(Component)]
@@ -102,10 +109,10 @@ impl Fires {
         let burn = burn(&part.name);
         commands.spawn((
             PointLight {
-                color: Color::srgb(1.0, 0.60, 0.30),
+                color: Color::linear_rgb(1.0, 0.66, 0.37),
                 intensity: burn.lumens,
                 range: burn.range,
-                radius: 0.15,
+                radius: burn.size,
                 shadow_maps_enabled: false,
                 ..default()
             },
@@ -116,12 +123,14 @@ impl Fires {
                 lumens: burn.lumens,
                 phase,
             },
+            Burning,
         ));
         if let Some(material) = self.flames.get(&piece) {
             commands.spawn((
                 Mesh3d(self.mesh.clone()),
                 MeshMaterial3d(material.clone()),
                 Transform::from_translation(at),
+                Burning,
             ));
         }
     }

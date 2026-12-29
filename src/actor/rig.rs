@@ -2,9 +2,11 @@
 
 use super::act::{Act, Posture};
 use super::body::Body;
+use super::cloak::Cloak;
 use super::figure::{Clip, Figure, Moves};
 use super::pose::{BONES, Bone, Pose, Spot};
 use super::skin::{FigureMaterial, Look, Marks, Wardrobe};
+use crate::combat::{Word, held};
 use crate::data::load_ron;
 use crate::world::{KitMeshes, KitRules, WorldMaterials};
 use bevy::camera::primitives::Aabb;
@@ -33,6 +35,19 @@ pub struct FigureKind {
     glow: (f32, f32, f32),
     #[serde(default = "ember")]
     ember: (f32, f32, f32),
+    /// `figures/<name>.cloak`
+    #[serde(default, deserialize_with = "held")]
+    cloak: Option<Word>,
+}
+
+impl FigureKind {
+    pub fn look(&self) -> Look {
+        Look {
+            tint: Vec3::from(self.tint).extend(self.rim),
+            glow: Vec3::from(self.glow).extend(0.0),
+            ember: Vec3::from(self.ember).extend(0.0),
+        }
+    }
 }
 
 fn plain() -> (f32, f32, f32) {
@@ -48,7 +63,7 @@ fn ember() -> (f32, f32, f32) {
 }
 
 /// The kind of that name. A missing one is a mistake in the data files.
-pub fn figure_kind(name: &str) -> (&'static str, &'static FigureKind) {
+fn figure_kind(name: &str) -> (&'static str, &'static FigureKind) {
     static KINDS: OnceLock<HashMap<String, FigureKind>> = OnceLock::new();
     let kinds = KINDS.get_or_init(|| load_ron("figures.ron"));
     let found = kinds.get_key_value(name);
@@ -63,9 +78,20 @@ pub struct Looks {
     pub kind: &'static FigureKind,
     pub right: Option<&'static str>,
     pub left: Option<&'static str>,
+    /// Compared with others of its kind.
+    pub size: f32,
+    /// Pieces of the kit worn on the head and on both shoulders.
+    pub crown: Option<&'static str>,
+    pub shoulders: Option<&'static str>,
+    pub cloak: Option<&'static str>,
 }
 
 impl Looks {
+    /// Compared with a grown person.
+    pub fn scale(&self) -> f32 {
+        self.kind.size * self.size
+    }
+
     pub fn new(name: &str) -> Self {
         let (name, kind) = figure_kind(name);
         Self {
@@ -73,6 +99,10 @@ impl Looks {
             kind,
             right: None,
             left: None,
+            size: 1.0,
+            crown: None,
+            shoulders: None,
+            cloak: kind.cloak,
         }
     }
 }
@@ -84,10 +114,12 @@ pub struct Rig {
     stand: Entity,
     skin: Entity,
     pub bones: [Entity; BONES],
-    figure: Handle<Figure>,
+    pub figure: Handle<Figure>,
     /// Bones in the axes of the stand, for everything that hangs on them.
     pub spots: [Spot; BONES],
     held: [Option<Held>; 2],
+    crown: Option<(&'static str, Entity)>,
+    shoulders: Option<(&'static str, [Entity; 2])>,
     last: Pose,
     shown: Shown,
     gap: Pose,
@@ -139,25 +171,19 @@ pub fn dress(
         let Some(figure) = figures.get(&handle) else {
             continue;
         };
-        let kind = looks.kind;
-        let vec = |(x, y, z): (f32, f32, f32)| Vec3::new(x, y, z);
         let material = wardrobe
             .materials
             .entry(looks.name)
             .or_insert_with(|| {
                 materials.add(FigureMaterial::new(
-                    figure,
-                    Look {
-                        tint: vec(kind.tint).extend(kind.rim),
-                        glow: vec(kind.glow).extend(0.0),
-                        ember: vec(kind.ember).extend(0.0),
-                    },
+                    figure.pictures.clone(),
+                    looks.kind.look(),
                 ))
             })
             .clone();
         let stand = commands
             .spawn((
-                Transform::from_scale(Vec3::splat(kind.size)),
+                Transform::from_scale(Vec3::splat(looks.scale())),
                 Visibility::default(),
                 ChildOf(body),
             ))
@@ -196,6 +222,8 @@ pub fn dress(
             figure: handle,
             spots: figure.rest,
             held: [None; 2],
+            crown: None,
+            shoulders: None,
             last: Pose::default(),
             shown: Shown::Gait,
             gap: Pose::default(),
@@ -213,6 +241,19 @@ pub fn dress(
 
 /// Middle of the closed fist in the axes of the hand.
 const GRIP: Vec3 = Vec3::new(-0.030, 0.082, 0.0);
+/// Middle of the head above the joint that carries it, as the figure was made.
+const BROW: Vec3 = Vec3::new(0.0, 0.125, 0.025);
+/// Direction of a blade in the axes of the hand that holds it. As the figure was made, arms
+/// stretched out sideways, the thumb points forward, and so does the blade, leaning a
+/// little away from the wrist.
+fn blade_in_rest(rest: &[Spot; BONES], hand: Bone, forearm: Bone) -> Vec3 {
+    let [hand, forearm] = [hand, forearm].map(|bone| rest[bone as usize]);
+    let out = (hand.at - forearm.at).normalize_or(Vec3::X);
+    hand.turn.inverse() * (Vec3::Z * 0.94 + out * 0.34).normalize()
+}
+
+/// How far a shoulder plate follows the arm; the rest of the way it stays with the chest.
+const FOLLOW: f32 = 0.42;
 
 /// Puts things into hands, and takes them away again. A piece is modelled with its
 /// grip at the origin, its length along y and its edge along x.
@@ -243,11 +284,9 @@ pub fn hand_over(
                 commands.entity(old.item).despawn();
             }
             let Some(name) = wish else { continue };
-            // As the figure was made, arms stretched out sideways: the thumb points
-            // forward, and so does the blade, leaning a little away from the wrist.
             let [hand_spot, forearm_spot] = [hand, forearm].map(|bone| figure.rest[bone as usize]);
             let out = (hand_spot.at - forearm_spot.at).normalize_or(Vec3::X);
-            let blade = (Vec3::Z * 0.94 + out * 0.34).normalize();
+            let blade = hand_spot.turn * blade_in_rest(&figure.rest, hand, forearm);
             let edge = (out - blade * out.dot(blade)).normalize();
             let turn = Quat::from_mat3(&Mat3::from_cols(edge, blade, edge.cross(blade)));
             let place =
@@ -266,6 +305,37 @@ pub fn hand_over(
                 place,
                 length: rules.height(name),
             });
+        }
+
+        let mut piece = |name: &'static str, place: Transform, on: Entity| {
+            let form = Mesh3d(forms.form(&rules, name));
+            let look = MeshMaterial3d(materials.kit.clone());
+            commands.spawn((form, look, place, ChildOf(on))).id()
+        };
+        let crown = rig.crown.map(|(name, _)| name);
+        let shoulders = rig.shoulders.map(|(name, _)| name);
+        let mut old = Vec::new();
+        if crown != looks.crown {
+            old.extend(rig.crown.take().map(|(_, item)| item));
+            let head = figure.rest[Bone::Head as usize];
+            let back = head.turn.inverse();
+            let place = Transform::from_translation(back * BROW).with_rotation(back);
+            let on = rig.bones[Bone::Head as usize];
+            rig.crown = looks.crown.map(|name| (name, piece(name, place, on)));
+        }
+        if shoulders != looks.shoulders {
+            old.extend(
+                rig.shoulders
+                    .take()
+                    .into_iter()
+                    .flat_map(|(_, items)| items),
+            );
+            let stand = rig.stand;
+            let mut both = |name| [0, 1].map(|_| piece(name, Transform::default(), stand));
+            rig.shoulders = looks.shoulders.map(|name| (name, both(name)));
+        }
+        for item in old {
+            commands.entity(item).despawn();
         }
     }
 }
@@ -296,6 +366,50 @@ fn share_of(clip: &Clip, length: f32, time: f32, windup: f32, recovery: f32) -> 
         let start = (recovery / after.max(1e-4)).clamp(0.4, 1.9);
         (before + after * (start * t + (1.0 - start) * t * t)) / length
     }
+}
+
+/// How far from the grip the second hand may hold a weapon, along its length.
+fn second_grip(name: &str) -> Option<(f32, f32)> {
+    match name {
+        "greatsword" | "greatsword_cinder" | "greatsword_saint" => Some((-0.24, -0.13)),
+        "ember_staff" | "sun_staff" | "bone_staff" | "lantern_staff" | "ember_crozier"
+        | "spear" | "scythe" => Some((-0.55, 0.60)),
+        "maul" | "bell_hammer" => Some((-0.40, 0.45)),
+        _ => None,
+    }
+}
+
+/// So near to the weapon the other hand takes hold of it; farther away it is free.
+const TAKES: (f32, f32) = (0.26, 0.52);
+
+/// Leads an arm to a place: the elbow keeps its side, the hand takes the wanted turn.
+fn reach(arm: &mut [Spot; 3], goal: Vec3, turn: Quat, share: f32) {
+    let [shoulder, elbow, wrist] = arm.map(|spot| spot.at);
+    let (upper, lower) = (shoulder.distance(elbow), elbow.distance(wrist));
+    let goal = wrist.lerp(goal, share);
+    let way = (goal - shoulder).normalize_or(Vec3::X);
+    let far = shoulder
+        .distance(goal)
+        .clamp((upper - lower).abs() + 0.01, upper + lower - 0.004);
+    let along = (upper * upper - lower * lower + far * far) / (2.0 * far);
+    let out = (upper * upper - along * along).max(0.0).sqrt();
+    let side = (elbow - shoulder)
+        .reject_from(way)
+        .normalize_or(Vec3::NEG_Y);
+    let new_elbow = shoulder + way * along + side * out;
+    let new_wrist = shoulder + way * far;
+    let swing = |from: Vec3, to: Vec3| {
+        Quat::from_rotation_arc(from.normalize_or(Vec3::X), to.normalize_or(Vec3::X))
+    };
+    arm[0].turn = swing(elbow - shoulder, new_elbow - shoulder) * arm[0].turn;
+    arm[1] = Spot {
+        at: new_elbow,
+        turn: swing(wrist - elbow, new_wrist - new_elbow) * arm[1].turn,
+    };
+    arm[2] = Spot {
+        at: new_wrist,
+        turn: arm[2].turn.slerp(turn, share),
+    };
 }
 
 /// Moves the bones.
@@ -366,16 +480,79 @@ pub fn animate(
         }
 
         rig.spots = pose.spots(&figure.joints);
-        for (bone, spot) in rig.bones.iter().zip(&rig.spots) {
-            if let Ok(mut place) = places.get_mut(*bone) {
+        if act.fall.is_none() {
+            rig.take_hold(&figure.rest);
+        }
+        let mut put = |item: Entity, spot: Spot| {
+            if let Ok(mut place) = places.get_mut(item) {
                 place.translation = spot.at;
                 place.rotation = spot.turn;
             }
+        };
+        for (bone, spot) in rig.bones.iter().zip(&rig.spots) {
+            put(*bone, *spot);
+        }
+        for (side, item) in rig
+            .shoulders
+            .iter()
+            .flat_map(|(_, items)| items)
+            .enumerate()
+        {
+            put(*item, rig.shoulder(side, &figure.rest));
         }
     }
 }
 
 impl Rig {
+    /// The left hand goes to a weapon for two hands whenever the move brings it near.
+    fn take_hold(&mut self, rest: &[Spot; BONES]) {
+        let [Some(held), None] = &self.held else {
+            return;
+        };
+        let Some((low, high)) = second_grip(held.name) else {
+            return;
+        };
+        let hand = self.spots[Bone::HandR as usize];
+        let grip = hand.point(held.place.translation);
+        let along = (hand.turn * held.place.rotation * Vec3::Y).normalize();
+        let own = self.spots[Bone::HandL as usize];
+        let fist = own.point(GRIP);
+        let at = grip + along * (fist - grip).dot(along).clamp(low, high);
+        let gap = fist.distance(at);
+        let share = ((TAKES.1 - gap) / (TAKES.1 - TAKES.0)).clamp(0.0, 1.0);
+        if share <= 0.0 {
+            return;
+        }
+        let share = share * share * (3.0 - 2.0 * share);
+        // The shaft lies in this fist as it does in the other one.
+        let shaft = blade_in_rest(rest, Bone::HandL, Bone::ForearmL);
+        let now = (own.turn * shaft).normalize();
+        let to = if now.dot(along) < 0.0 { -along } else { along };
+        let turn = (Quat::from_rotation_arc(now, to) * own.turn).normalize();
+        let bones = [Bone::ArmL, Bone::ForearmL, Bone::HandL].map(|bone| bone as usize);
+        let mut arm = bones.map(|bone| self.spots[bone]);
+        reach(&mut arm, at - turn * GRIP, turn, share);
+        for (bone, spot) in bones.into_iter().zip(arm) {
+            self.spots[bone] = spot;
+        }
+    }
+
+    /// Where the plate of a shoulder sits (0 left, 1 right). It is made for an arm that
+    /// hangs down, the figure for arms stretched out.
+    fn shoulder(&self, side: usize, rest: &[Spot; BONES]) -> Spot {
+        use std::f32::consts::{FRAC_PI_2, PI};
+        let turned = |bone: Bone| {
+            let bone = bone as usize;
+            self.spots[bone].turn * rest[bone].turn.inverse()
+        };
+        let (arm, out, round) = [(Bone::ArmL, 1.0, 0.0), (Bone::ArmR, -1.0, PI)][side];
+        let hangs = turned(arm) * Quat::from_rotation_z(out * FRAC_PI_2);
+        Spot {
+            at: self.spots[arm as usize].at,
+            turn: turned(Bone::Chest).slerp(hangs, FOLLOW) * Quat::from_rotation_y(round),
+        }
+    }
+
     /// Standing, walking and running, in step with the ground.
     fn walk(
         &mut self,
@@ -438,6 +615,16 @@ impl Rig {
         pose
     }
 
+    /// Where the legs are in their cycle; a foot touches the ground at every half of it.
+    pub fn step(&self) -> f32 {
+        self.step
+    }
+
+    /// Whether it goes on its feet at all just now.
+    pub fn walks(&self) -> bool {
+        self.pace.length_squared() > 0.6
+    }
+
     /// Grip and point of the weapon in a hand (0 right, 1 left), in the world. Those who
     /// hold nothing at all strike with their hands.
     pub fn blade(&self, hand: usize, looks: &Looks, body: &Transform) -> Option<(Vec3, Vec3)> {
@@ -451,7 +638,7 @@ impl Rig {
             None if self.held.iter().all(Option::is_none) => (Vec3::Y * -0.10, Vec3::Y * 0.34),
             _ => return None,
         };
-        let world = |at: Vec3| body.transform_point(self.spots[bone].point(at) * looks.kind.size);
+        let world = |at: Vec3| body.transform_point(self.spots[bone].point(at) * looks.scale());
         Some((world(grip), world(point)))
     }
 }
@@ -465,13 +652,20 @@ pub fn open_library(mut commands: Commands, server: Res<AssetServer>) {
 }
 
 /// Sends what happened to a body along with its mesh.
-pub fn mark(time: Res<Time>, mut bodies: Query<(&mut Marks, &Rig)>, mut tags: Query<&mut MeshTag>) {
-    for (mut marks, rig) in &mut bodies {
+pub fn mark(
+    time: Res<Time>,
+    mut bodies: Query<(&mut Marks, &Rig, Option<&Cloak>)>,
+    mut tags: Query<&mut MeshTag>,
+) {
+    for (mut marks, rig, cloak) in &mut bodies {
         if marks.flash > 0.0 {
             marks.flash = (marks.flash - time.delta_secs() * 9.0).max(0.0);
         }
-        if let Ok(mut tag) = tags.get_mut(rig.skin) {
-            tag.set_if_neq(MeshTag(marks.packed()));
+        let parts = [Some(rig.skin), cloak.map(|cloak| cloak.drawn)];
+        for part in parts.into_iter().flatten() {
+            if let Ok(mut tag) = tags.get_mut(part) {
+                tag.set_if_neq(MeshTag(marks.packed()));
+            }
         }
     }
 }
@@ -500,6 +694,28 @@ mod tests {
                 .collect();
             assert!(steps.windows(2).all(|pair| pair[0] <= pair[1] + 1e-5));
         }
+    }
+
+    #[test]
+    fn an_arm_reaches_its_goal_and_keeps_its_length() {
+        let spot = |x: f32, y: f32| Spot {
+            at: Vec3::new(x, y, 0.0),
+            turn: Quat::IDENTITY,
+        };
+        let start = [spot(0.0, 0.0), spot(0.25, -0.12), spot(0.45, 0.05)];
+        let long = [0, 1].map(|i| start[i].at.distance(start[i + 1].at));
+        for goal in [Vec3::new(0.3, 0.2, 0.2), Vec3::new(2.0, 0.0, 0.0)] {
+            let mut arm = start;
+            reach(&mut arm, goal, Quat::from_rotation_y(1.0), 1.0);
+            for i in 0..2 {
+                assert!((arm[i].at.distance(arm[i + 1].at) - long[i]).abs() < 0.005);
+            }
+            let most = goal.length().min(long[0] + long[1]);
+            assert!((arm[2].at.length() - most).abs() < 0.01, "{:?}", arm[2].at);
+        }
+        let mut arm = start;
+        reach(&mut arm, Vec3::Y, Quat::IDENTITY, 0.0);
+        assert!(arm[2].at.distance(start[2].at) < 1e-4);
     }
 
     #[test]

@@ -21,6 +21,8 @@ pub enum Sign {
     Shock = 24,
     Pool = 25,
     Stain = 26,
+    Halo = 27,
+    Wave = 28,
 }
 
 #[derive(Clone, Debug)]
@@ -87,6 +89,12 @@ impl Mark {
 
     pub fn cover(mut self, cover: f32) -> Self {
         self.cover = cover;
+        self
+    }
+
+    /// How far the ring of a wave has come.
+    pub fn crest(mut self, metres: f32) -> Self {
+        self.size[1] = metres;
         self
     }
 
@@ -162,31 +170,46 @@ impl Mark {
 
 /// Markings that stay for a while.
 #[derive(Resource, Default)]
-pub struct MarkList(Vec<Mark>);
+pub struct MarkList {
+    all: Vec<Mark>,
+    /// Those that are shown for this frame only.
+    now: Vec<Mark>,
+}
 
 const MOST: usize = 70;
 
 impl MarkList {
     pub fn add(&mut self, mark: Mark) {
-        if self.0.len() >= MOST {
-            self.0.remove(0);
+        if self.all.len() >= MOST {
+            self.all.remove(0);
         }
-        self.0.push(mark);
+        self.all.push(mark);
+    }
+
+    /// For this frame only, half way through its life.
+    pub fn show(&mut self, mut mark: Mark) {
+        (mark.age, mark.life) = (0.5, 1.0);
+        self.now.push(mark);
+    }
+
+    pub fn forget(&mut self) {
+        self.now.clear();
     }
 
     pub fn clear(&mut self) {
-        self.0.clear();
+        self.all.clear();
+        self.now.clear();
     }
 
     pub fn pass(&mut self, dt: f32) {
-        self.0.retain_mut(|mark| {
+        self.all.retain_mut(|mark| {
             mark.age += dt;
             mark.age < mark.life
         });
     }
 
     pub fn draw(&self, sheet: &mut Sheet, ground: &Ground) {
-        for mark in &self.0 {
+        for mark in self.all.iter().chain(&self.now) {
             mark.draw(sheet, ground);
         }
     }

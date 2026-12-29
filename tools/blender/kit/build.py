@@ -6,12 +6,13 @@ Writes into <out dir>:
     kit.glb    one mesh per piece, vertex colour = tint, alpha = ambient occlusion
     kit.ron    height, reach, ground plan and fire of each piece
     sheet.jpg  every piece seen from the game's camera
-    arms.jpg   the weapons
+    arms.jpg   what is held, worn and dropped
+    large.jpg  what moves and is larger than that
 
 The ground plan is taken from the finished mesh: `low` cells are filled between
 0.30 m and 1.10 m (they stop feet), `tall` cells between 1.35 m and 1.75 m (they
 stop sight and shots too). Pieces marked `soft` stop nothing; pieces marked `held`
-are weapons: no ground lies under them.
+are held, worn or move: no ground lies under them.
 """
 
 import json
@@ -26,8 +27,11 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
 import arms  # noqa: E402, F401  (adds its pieces)
+import camp  # noqa: E402, F401
 import nature  # noqa: E402, F401
 import pieces  # noqa: E402
+import relics  # noqa: E402, F401
+import worn  # noqa: E402, F401
 from shapes import unit  # noqa: E402
 
 CELL = 0.125
@@ -269,7 +273,14 @@ def main():
     write_glb(out / "kit.glb", built)
     write_ron(out / "kit.ron", built)
     print("kit.glb", (out / "kit.glb").stat().st_size // 1024, "KB", flush=True)
-    for name, group, look in (("sheet", [b for b in built if not b[9].get("held")], {}), ("arms", [b for b in built if b[9].get("held")], dict(dx=1.7, dy=3.0, view=8, yaw=24, foot=1.4))):
+    held = [b for b in built if b[9].get("held")]
+    large = [b for b in held if np.ptp(b[1], 0).max() > 2.4]
+    small = [b for b in held if np.ptp(b[1], 0).max() <= 2.4]
+    for name, group, look in (
+        ("sheet", [b for b in built if not b[9].get("held")], {}),
+        ("arms", small, dict(dx=1.7, dy=3.0, view=8, yaw=24, foot=1.4)),
+        ("large", large, dict(columns=3, dx=8.6, dy=8.8, view=8, yaw=24, foot=4.3)),
+    ):
         if group:
             sheet(out / f"{name}.jpg", group, **look)
     print(f"done in {time.time() - start:.0f} s", flush=True)

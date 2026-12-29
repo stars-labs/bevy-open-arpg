@@ -1,0 +1,25 @@
+// The people one can talk to. `greets` is what they say when nothing else is on their mind.
+#![enable(implicit_some)]
+{
+    "edda": (
+        name: ("执事艾达", "Steward Edda"), figure: "edda", idle: "idle_talk",
+        greets: [
+            ("喝口井水再走。死人不会催你，马尔雷克会。", "Drink from the well before you go. The dead can wait. Malrec will not."),
+            ("看地面。火要落下之前，石头会先发红。", "Watch the ground. The stones turn red before the fire falls."),
+            ("我点着这盏灯。只要它还亮着，你就有地方可回。", "I keep this lamp lit. As long as it burns, you have a place to come back to."),
+        ],
+    ),
+    "vey": (
+        name: ("军需官维伊", "Quartermaster Vey"), figure: "quartermaster", idle: "idle_arms", trades: true,
+        greets: [
+            ("死人用不上的东西，我都收。", "Whatever the dead no longer need, I buy."),
+        ],
+    ),
+    "watchman": (
+        name: ("圣匣守卫", "Reliquary Sentinel"), figure: "guard", idle: "idle_polearm",
+        greets: [
+            ("昨晚北边的灯灭了三盏。我数过两遍。", "Three lamps went out in the north last night. I counted twice."),
+            ("我守门，你守我们。这很公平。", "I guard the gate, you guard us. That seems fair."),
+        ],
+    ),
+}

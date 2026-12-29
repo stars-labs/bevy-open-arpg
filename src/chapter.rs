@@ -12,6 +12,7 @@ pub enum ChapterId {
 }
 
 impl ChapterId {
+    #[cfg(test)]
     pub const ALL: [Self; 2] = [Self::AshenReliquary, Self::HollowBastion];
 
     pub fn title(self) -> L {

@@ -51,6 +51,25 @@ impl Zone {
         )
     }
 
+    /// Ground that a blow has left harmful.
+    pub fn lingering(load: Payload, radius: f32, stay: f32, at: Vec2) -> impl Bundle {
+        (
+            Self {
+                load,
+                radius,
+                wait: 0.0,
+                delay: 0.0,
+                time: 0.0,
+                stay,
+                fallen: true,
+                next: BEAT,
+            },
+            Transform::from_xyz(at.x, 0.0, at.y),
+            Visibility::default(),
+            DespawnOnExit(crate::GameState::Playing),
+        )
+    }
+
     /// Seconds until the blow.
     pub fn until(&self) -> f32 {
         if self.fallen {

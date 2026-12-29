@@ -12,8 +12,9 @@
 //! | `touch down\|move\|up X Y [ID]` | fingers |
 //! | `play [CHAPTER]` | skip the menus into a chapter |
 //! | `hero CLASS LEVEL` | who sets out with the next `play` |
+//! | `story STEP` | the next `play` begins as if all steps before had been done |
 //! | `tp X Z` | put the hero somewhere |
-//! | `foe KIND X Z [LEVEL]` | an enemy, X to the right and Z towards the camera of the hero |
+//! | `foe KIND X Z [LEVEL] [champion\|elite]` | an enemy, X to the right and Z towards the camera of the hero |
 //! | `god` | the hero cannot fall and never lacks anything |
 //! | `eye DISTANCE PITCH` | bring the camera closer; no words: back to normal |
 //! | `strip FIGURE CLIP COUNT [TURN]` | one figure many times: a clip from its beginning to its end |
@@ -23,8 +24,10 @@ use crate::actor::{Act, Body, Looks, Marks, Posture};
 use crate::chapter::{ActiveChapter, ChapterId};
 use crate::combat::Vitals;
 use crate::dice::Dice;
-use crate::foe;
-use crate::hero::{Arsenal, Choice, ClassId, Hero};
+use crate::foe::{self, Rank};
+use crate::hero::{Arsenal, ClassId, Hero};
+use crate::quest::{Journey, tale};
+use crate::record::Record;
 use crate::world::{Ground, ViewRig, from_screen};
 use bevy::{ecs::system::RunSystemOnce, input::touch::TouchPhase, prelude::*};
 
@@ -56,8 +59,9 @@ pub enum Command {
 pub enum WorldChange {
     Play(ChapterId),
     Hero(ClassId, u32),
+    Story(usize),
     Teleport(Vec2),
-    Foe(String, Vec2, u32),
+    Foe(String, Vec2, u32, Rank),
     God,
     Eye(f32, f32),
     Strip {
@@ -81,8 +85,12 @@ impl WorldChange {
                     .resource_mut::<NextState<GameState>>()
                     .set(GameState::Playing);
             }
-            Self::Hero(class, level) => world.insert_resource(Choice { class, level }),
-            Self::Foe(id, offset, level) => {
+            Self::Hero(class, level) => world.insert_resource(Record::new(class, level)),
+            Self::Story(step) => {
+                let mut record = world.resource_mut::<Record>();
+                record.journey = Journey::at_step(tale(record.chapter), step);
+            }
+            Self::Foe(id, offset, level, rank) => {
                 let mut hero = world.query_filtered::<&Transform, With<Hero>>();
                 let Ok(hero) = hero.single(world) else { return };
                 let way = from_screen(Vec3::new(offset.x, 0.0, offset.y)).xz();
@@ -94,6 +102,7 @@ impl WorldChange {
                             level,
                             pack: 900,
                             facing: (-way).x.atan2((-way).y),
+                            rank,
                         };
                         foe::spawn(&mut commands, &mut dice, &ground, &id, place);
                     },
@@ -119,7 +128,7 @@ impl WorldChange {
             }
             Self::Eye(distance, pitch) => {
                 let mut rig = world.resource_mut::<ViewRig>();
-                rig.step_to(distance, pitch);
+                rig.pose(distance, pitch);
                 rig.jump();
             }
             Self::Strip {
@@ -244,7 +253,13 @@ fn parse_command(command: &str) -> Option<Command> {
             rest.first()?.to_string(),
             Vec2::new(number(1)?, number(2)?),
             number(3).unwrap_or(1.0) as u32,
+            match rest.get(4) {
+                Some(&"champion") => Rank::Champion,
+                Some(&"elite") => Rank::Elite,
+                _ => Rank::Common,
+            },
         )),
+        "story" => Command::World(WorldChange::Story(number(0)? as usize)),
         "god" => Command::World(WorldChange::God),
         _ => return None,
     })

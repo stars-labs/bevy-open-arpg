@@ -1,10 +1,15 @@
 //! How figures are painted.
 
+use super::cloak::Cloth;
 use super::figure::Figure;
 use crate::world::Mood;
+use bevy::mesh::MeshVertexBufferLayoutRef;
+use bevy::pbr::{MaterialPipeline, MaterialPipelineKey};
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
-use bevy::render::render_resource::{AsBindGroup, ShaderType};
+use bevy::render::render_resource::{
+    AsBindGroup, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError,
+};
 use bevy::shader::ShaderRef;
 
 /// `Look` in `assets/shaders/figure.wgsl`.
@@ -34,8 +39,8 @@ pub struct FigureMaterial {
 }
 
 impl FigureMaterial {
-    pub fn new(figure: &Figure, look: Look) -> Self {
-        let [colour, shape, stuff] = figure.pictures.clone();
+    /// Pictures: colour; shape and glow; openness, roughness and metal.
+    pub fn new([colour, shape, stuff]: [Handle<Image>; 3], look: Look) -> Self {
         Self {
             mood: Mood::default(),
             look,
@@ -53,6 +58,17 @@ impl Material for FigureMaterial {
 
     fn prepass_fragment_shader() -> ShaderRef {
         "shaders/figure.wgsl".into()
+    }
+
+    fn specialize(
+        _: &MaterialPipeline,
+        descriptor: &mut RenderPipelineDescriptor,
+        _: &MeshVertexBufferLayoutRef,
+        _: MaterialPipelineKey<Self>,
+    ) -> Result<(), SpecializedMeshPipelineError> {
+        // Hoods and robes are open: one sees into them.
+        descriptor.primitive.cull_mode = None;
+        Ok(())
     }
 }
 
@@ -83,6 +99,7 @@ impl Marks {
 #[derive(Resource, Default)]
 pub struct Wardrobe {
     pub figures: HashMap<&'static str, Handle<Figure>>,
+    pub cloths: HashMap<&'static str, Handle<Cloth>>,
     pub materials: HashMap<&'static str, Handle<FigureMaterial>>,
 }
 

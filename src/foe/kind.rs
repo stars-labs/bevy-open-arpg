@@ -1,10 +1,10 @@
 //! The kinds of enemies: `assets/data/foes.ron`.
 
-use crate::combat::{Attack, Word, name};
+use crate::combat::{Attack, Word, held, name};
 use crate::data::load_ron;
 use crate::lang::Both;
 use bevy::platform::collections::HashMap;
-use serde::{Deserialize, Deserializer};
+use serde::Deserialize;
 use std::sync::OnceLock;
 
 /// How someone fights.
@@ -36,6 +36,11 @@ pub struct FoeKind {
     #[serde(default, deserialize_with = "held")]
     pub left: Option<Word>,
     pub role: Role,
+    /// What a blow meets, for its sound; and the voice it has.
+    #[serde(default)]
+    pub made: Made,
+    #[serde(deserialize_with = "name")]
+    pub voice: Word,
     pub life: f32,
     /// Damage of an attack of size 1.
     pub strength: f32,
@@ -54,14 +59,22 @@ pub struct FoeKind {
     /// How it waits until somebody comes.
     #[serde(default, deserialize_with = "held")]
     pub rest: Option<Word>,
+    /// Who rises when one of its champions calls the dead.
+    #[serde(default, deserialize_with = "held")]
+    pub helper: Option<Word>,
     pub attacks: Vec<FoeAttack>,
     /// What happens when its life falls below a share.
     #[serde(default)]
     pub turns: Vec<Turn>,
 }
 
-fn held<'de, D: Deserializer<'de>>(from: D) -> Result<Option<Word>, D::Error> {
-    name(from).map(Some)
+/// What a body is made of.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+pub enum Made {
+    Bone,
+    #[default]
+    Cloth,
+    Armour,
 }
 
 #[derive(Debug, Deserialize)]

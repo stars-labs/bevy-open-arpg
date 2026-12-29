@@ -64,7 +64,7 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
 #else
 
 @fragment
-fn fragment(in: VertexOutput) -> FragmentOutput {
+fn fragment(in: VertexOutput, @builtin(front_facing) outside: bool) -> FragmentOutput {
     let p = in.world_position.xyz;
     let mark = marks(in.instance_index);
     let look = paint.look;
@@ -85,7 +85,7 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
     }
 
     // The relief lies along the picture's axes on the surface.
-    let form = normalize(in.world_normal);
+    let form = normalize(in.world_normal) * select(-1.0, 1.0, outside);
     let a = cross(dy, form);
     let b = cross(form, dx);
     let t = a * gx.x + b * gy.x;
@@ -117,17 +117,25 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
     }
     if mark.w > 0.0 {
         let lick = cloud(vec2(p.x + p.z, p.y * 0.7) * 5.0 - vec2(0.0, globals.time * 2.6));
-        let heat = smoothstep(0.80 - 0.45 * mark.w, 1.0, lick + turned * 0.25);
-        s.albedo *= 1.0 - 0.5 * mark.w;
-        s.glow += vec3(3.4, 0.85, 0.10) * heat * mark.w;
+        // The flames stand around the body; on it only the edges and the folds smoulder.
+        let heat = smoothstep(0.62, 1.0, lick * 0.75 + turned * 0.45);
+        s.albedo *= 1.0 - 0.35 * mark.w;
+        s.glow += vec3(1.5, 0.30, 0.025) * heat * mark.w;
     }
     if mark.y > 0.0 {
         s.albedo *= mix(1.0, 0.12, smoothstep(0.0, 0.35, mark.y));
         s.glow += look.ember.rgb * (smoothstep(0.10, 0.0, burnt) * 4.0 + smoothstep(0.30, 0.0, burnt) * 0.5);
     }
 
+    // Figures stand in a light of their own that falls over the viewer's left shoulder:
+    // it lifts them off the ground wherever they are.
+    let over = normalize(view.world_from_view[1].xyz * 0.80 + view.world_from_view[2].xyz * 0.52
+        - view.world_from_view[0].xyz * 0.42);
+    let stage = mood.moonlight.rgb * 0.40 + vec3(0.150, 0.132, 0.112);
+    s.glow += s.albedo * (1.0 - 0.5 * s.metal) * mix(0.35, 1.0, stuff.x) * max(dot(normal, over), 0.0) * stage;
+
     // The night outlines every figure on the side of the moon.
-    let edge = pow(turned, 3.0) * smoothstep(-0.35, 0.75, dot(normal, mood.moon.xyz)) * stuff.x;
+    let edge = 1.6 * pow(turned, 2.6) * smoothstep(-0.35, 0.75, dot(normal, mood.moon.xyz)) * stuff.x;
     s.glow += mood.sky.rgb * edge * look.tint.w;
     s.glow = mix(s.glow, vec3(1.7, 1.35, 1.05) * (0.35 + 0.65 * turned), mark.x);
 

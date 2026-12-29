@@ -76,6 +76,14 @@ pub struct Act {
 }
 
 impl Act {
+    /// Stands about in its own way.
+    pub fn standing(clip: &'static str) -> Self {
+        Self {
+            posture: Some(Posture { clip, still: None }),
+            ..default()
+        }
+    }
+
     pub fn begin(&mut self, deed: Deed) {
         self.deed = Some(deed);
         self.serial = self.serial.wrapping_add(1);
@@ -91,6 +99,13 @@ impl Act {
 
     pub fn serial(&self) -> u32 {
         self.serial
+    }
+
+    /// The last blow of the deed is falling, or has fallen.
+    pub fn is_last_beat(&self) -> bool {
+        self.deed.as_ref().is_some_and(|deed| {
+            deed.time + 1e-3 >= deed.windup + deed.again.0 as f32 * deed.again.1
+        })
     }
 
     pub fn busy(&self) -> bool {

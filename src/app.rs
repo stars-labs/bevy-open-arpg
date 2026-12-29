@@ -2,7 +2,11 @@
 
 use crate::chapter::{ActiveChapter, ChapterId};
 use crate::options::{Options, RenderProfile, Smoke};
-use crate::{GameState, Page, actor, combat, foe, fx, hero, input, world};
+use crate::settings::{Quality, Settings};
+use crate::{
+    GameState, Page, actor, combat, foe, fx, hero, input, loot, quest, record, settings, sound,
+    wish, world,
+};
 use bevy::anti_alias::AntiAliasPlugin;
 use bevy::anti_alias::smaa::{Smaa, SmaaPreset};
 use bevy::app::AppExit;
@@ -13,12 +17,12 @@ use bevy::core_pipeline::{CorePipelinePlugin, tonemapping::Tonemapping};
 use bevy::gilrs::GilrsPlugin;
 use bevy::gizmos_render::GizmoRenderPlugin;
 use bevy::image::{CompressedImageFormatSupport, CompressedImageFormats, ImageLoader};
-use bevy::light::ShadowFilteringMethod;
+use bevy::light::{DirectionalLightShadowMap, PointLightShadowMap, ShadowFilteringMethod};
 use bevy::pbr::PbrPlugin;
 use bevy::post_process::{PostProcessPlugin, bloom::Bloom, effect_stack::Vignette};
 use bevy::prelude::*;
 use bevy::render::RenderPlugin;
-use bevy::render::view::{ColorGrading, ColorGradingGlobal};
+use bevy::render::view::{ColorGrading, ColorGradingGlobal, ColorGradingSection};
 #[cfg(not(target_arch = "wasm32"))]
 use bevy::render::{
     pipelined_rendering::PipelinedRenderingPlugin,
@@ -77,12 +81,20 @@ pub(crate) fn build(options: Options) -> App {
         .init_resource::<ActiveChapter>()
         .init_state::<GameState>()
         .init_state::<Page>()
+        // Only who plays leaves traces: no trial and no capture does.
+        .insert_resource(record::Keeping(options.opens_window()))
+        .add_message::<sound::Cue>()
         .add_plugins((
             world::WorldPlugin,
             input::InputPlugin,
             actor::ActorPlugin,
             combat::CombatPlugin,
             foe::FoePlugin,
+            loot::LootPlugin,
+            quest::QuestPlugin,
+            record::plugin,
+            settings::plugin,
+            wish::plugin,
             hero::HeroPlugin,
         ));
     if options.smoke.is_none() {
@@ -90,8 +102,13 @@ pub(crate) fn build(options: Options) -> App {
             world::WorldRenderPlugin,
             actor::ActorRenderPlugin,
             fx::FxPlugin,
+            quest::QuestRenderPlugin,
         ))
-        .add_systems(Startup, camera);
+        .add_systems(Startup, camera)
+        .add_systems(Update, fit_quality.run_if(resource_changed::<Settings>));
+        if options.audio {
+            app.add_plugins(sound::SoundPlugin);
+        }
     }
     app.add_systems(Update, finish_loading.run_if(in_state(GameState::Loading)));
     app
@@ -102,12 +119,11 @@ fn engine(options: &Options) -> bevy::app::PluginGroupBuilder {
     let mut plugins = DefaultPlugins
         .build()
         .set(AssetPlugin {
-            // The web page serves the folder beside itself; at home the game
-            // starts from any directory.
+            // The web page serves the folder beside itself.
             #[cfg(not(target_arch = "wasm32"))]
-            file_path: format!("{}/assets", env!("CARGO_MANIFEST_DIR")),
+            file_path: format!("{}/assets", crate::data::home()),
             #[cfg(not(target_arch = "wasm32"))]
-            processed_file_path: format!("{}/imported_assets/Default", env!("CARGO_MANIFEST_DIR")),
+            processed_file_path: format!("{}/imported_assets/Default", crate::data::home()),
             #[cfg(target_arch = "wasm32")]
             meta_check: bevy::asset::AssetMetaCheck::Never,
             watch_for_changes_override: cfg!(feature = "dev_tools").then_some(true),
@@ -194,11 +210,8 @@ fn graphics(profile: Option<RenderProfile>) -> WgpuSettings {
     settings
 }
 
-fn camera(
-    mut commands: Commands,
-    #[cfg(feature = "harness")] offscreen: Option<Res<crate::harness::Offscreen>>,
-) {
-    let mut camera = commands.spawn((
+fn camera(mut commands: Commands) {
+    commands.spawn((
         Name::new("Camera"),
         Camera3d::default(),
         Projection::Perspective(PerspectiveProjection {
@@ -215,9 +228,6 @@ fn camera(
             intensity: 0.12,
             ..Bloom::NATURAL
         },
-        Smaa {
-            preset: SmaaPreset::High,
-        },
         ShadowFilteringMethod::Gaussian,
         Vignette {
             intensity: 0.42,
@@ -226,26 +236,64 @@ fn camera(
             color: Color::srgb(0.01, 0.01, 0.025),
             ..default()
         },
-        ColorGrading {
-            global: ColorGradingGlobal {
+        // Deeper shadows than the film curve leaves.
+        ColorGrading::with_identical_sections(
+            ColorGradingGlobal {
+                exposure: 0.25,
                 post_saturation: 1.08,
                 ..default()
             },
-            ..default()
-        },
+            ColorGradingSection {
+                gamma: 0.88,
+                ..default()
+            },
+        ),
     ));
+}
+
+/// Makes the picture as fine as the player wants it.
+fn fit_quality(
+    mut commands: Commands,
+    settings: Res<Settings>,
+    camera: Single<Entity, With<Camera3d>>,
+    mut moon: ResMut<DirectionalLightShadowMap>,
+    mut lamps: ResMut<PointLightShadowMap>,
+    mut known: Local<Option<Quality>>,
+) {
+    let quality = settings.quality;
+    if known.replace(quality) == Some(quality) {
+        return;
+    }
+    let (moonlit, lamplit, preset) = match quality {
+        Quality::Low => (1024, 256, SmaaPreset::Low),
+        Quality::Medium => (2048, 512, SmaaPreset::Medium),
+        Quality::High => (2048, 1024, SmaaPreset::High),
+    };
+    moon.size = moonlit;
+    lamps.size = lamplit;
+    let mut camera = commands.entity(*camera);
+    camera.insert(Smaa { preset });
     // Occlusion from the depth picture needs texture formats that browsers lack.
     #[cfg(not(target_arch = "wasm32"))]
-    camera.insert((
-        bevy::pbr::ScreenSpaceAmbientOcclusion::default(),
-        bevy::pbr::ContactShadows::default(),
-    ));
-    #[cfg(feature = "harness")]
-    if let Some(offscreen) = offscreen {
-        camera.insert((
-            bevy::camera::RenderTarget::from(offscreen.image.clone()),
-            bevy::camera::ShadowLodOrigin,
-        ));
+    {
+        use bevy::pbr::{
+            ContactShadows, ScreenSpaceAmbientOcclusion, ScreenSpaceAmbientOcclusionQualityLevel,
+        };
+        let level = match quality {
+            Quality::Low => None,
+            Quality::Medium => Some(ScreenSpaceAmbientOcclusionQualityLevel::Low),
+            Quality::High => Some(ScreenSpaceAmbientOcclusionQualityLevel::High),
+        };
+        match level {
+            Some(quality_level) => camera.insert((
+                ScreenSpaceAmbientOcclusion {
+                    quality_level,
+                    ..default()
+                },
+                ContactShadows::default(),
+            )),
+            None => camera.remove::<(ScreenSpaceAmbientOcclusion, ContactShadows)>(),
+        };
     }
 }
 

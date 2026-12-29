@@ -1,21 +1,25 @@
 //! Enemies: who they are, where they wait, what they want, and how they end.
 
+mod curse;
 mod kind;
 mod mind;
 #[cfg(test)]
 mod trials;
 
-pub use kind::{FoeKind, Role, foe_kind};
+pub use curse::Curse;
+pub use kind::{FoeKind, Made, Role, foe_kind};
 pub use mind::Mind;
 
 use crate::GameState;
 use crate::actor::{Act, ActSet, Body, Looks, Marks, Posture};
-use crate::chapter::ActiveChapter;
+use crate::chapter::{ActiveChapter, ChapterId};
 use crate::combat::{BlowSet, Hurt, Power, Side, Swing, Vitals};
 use crate::dice::Dice;
-use crate::hero::Hero;
+use crate::hero::{Growth, Hero};
+use crate::lang::L;
+use crate::quest::{Journey, Orders, tale};
 use crate::running;
-use crate::world::{Ground, WorldBuilt, place};
+use crate::world::{Ground, NEAR, Reached, WorldBuilt, place};
 use bevy::prelude::*;
 use kind::Turn;
 
@@ -25,8 +29,35 @@ pub struct Foe {
     pub kind: &'static FoeKind,
     pub level: u32,
     pub rank: Rank,
+    pub curses: [Option<Curse>; 2],
     /// Those with the same number fight together.
     pub pack: u32,
+}
+
+impl Foe {
+    pub fn has(&self, curse: Curse) -> bool {
+        self.curses.contains(&Some(curse))
+    }
+
+    /// Its name, with the words of its curses before it.
+    pub fn name(&self) -> String {
+        let mut name = String::new();
+        for curse in self.curses.iter().flatten() {
+            name.push_str(curse.word().get());
+            name.push_str(L("", " ").get());
+        }
+        let joint = if name.is_empty() {
+            ""
+        } else {
+            L("之", "").get()
+        };
+        format!("{name}{joint}{}", self.kind.name.get())
+    }
+
+    /// How fast it does everything.
+    pub fn haste(&self) -> f32 {
+        if self.has(Curse::Swift) { 1.3 } else { 1.0 }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -41,6 +72,7 @@ pub enum Rank {
 /// An enemy has fallen.
 #[derive(Message, Clone, Copy, Debug)]
 pub struct Slain {
+    pub body: Entity,
     pub foe: Foe,
     pub at: Vec3,
 }
@@ -58,8 +90,16 @@ pub struct Called {
 const LIE: f32 = 2.4;
 const CRUMBLE: f32 = 1.5;
 
+/// A body that is going to crumble; seconds since it fell.
 #[derive(Component)]
-struct Corpse(f32);
+pub struct Corpse(f32);
+
+impl Corpse {
+    /// One that goes sooner by some seconds.
+    pub fn fresh(sooner: f32) -> Self {
+        Self(sooner)
+    }
+}
 
 pub struct FoePlugin;
 
@@ -73,7 +113,7 @@ impl Plugin for FoePlugin {
                 Update,
                 (
                     (
-                        muster,
+                        (muster, haunt),
                         mind::notice,
                         mind::take_turns,
                         mind::decide,
@@ -81,7 +121,10 @@ impl Plugin for FoePlugin {
                     )
                         .chain()
                         .before(ActSet),
-                    (fall, answer, crumble).chain().after(BlowSet),
+                    (fall, curse::last_words, answer, crumble)
+                        .chain()
+                        .after(BlowSet),
+                    curse::work.after(BlowSet),
                 )
                     .run_if(running),
             );
@@ -101,6 +144,17 @@ pub struct Place {
     pub level: u32,
     pub pack: u32,
     pub facing: f32,
+    /// A boss is one by its kind.
+    pub rank: Rank,
+}
+
+/// How much tougher and stronger a rank is, and how much bigger.
+fn stature(rank: Rank) -> (f32, f32, f32) {
+    match rank {
+        Rank::Common | Rank::Boss => (1.0, 1.0, 1.0),
+        Rank::Champion => (2.3, 1.12, 1.08),
+        Rank::Elite => (4.2, 1.25, 1.18),
+    }
 }
 
 /// Puts an enemy into the world.
@@ -112,29 +166,33 @@ pub fn spawn(
     place: Place,
 ) -> Entity {
     let (id, kind) = foe_kind(id);
-    let rank = if kind.role == Role::Boss {
-        Rank::Boss
-    } else {
-        Rank::Common
-    };
     let Place {
         at,
         level,
         pack,
         facing,
+        rank,
     } = place;
+    let rank = if kind.role == Role::Boss {
+        Rank::Boss
+    } else {
+        rank
+    };
     let (tougher, stronger) = growth(level);
-    let mut body = Body::new(kind.radius, kind.weight);
+    let (tall, strong, big) = stature(rank);
+    let mut body = Body::new(kind.radius * big, kind.weight * big);
     body.facing = facing;
     body.look = facing;
     body.turning = if kind.role == Role::Boss { 5.0 } else { 8.0 };
-    let mut vitals = Vitals::new(Side::Foe, kind.life * tougher, kind.poise);
+    let mut vitals = Vitals::new(Side::Foe, kind.life * tougher * tall, kind.poise * tall);
     vitals.armour = kind.armour;
     let mut looks = Looks::new(kind.figure);
+    looks.size = big;
     looks.right = kind.right;
     looks.left = kind.left;
     let mut act = Act::default();
     act.posture = kind.rest.map(|clip| Posture { clip, still: None });
+    let curses = Curse::draw(dice, rank);
     commands
         .spawn((
             Foe {
@@ -142,13 +200,15 @@ pub fn spawn(
                 kind,
                 level,
                 rank,
+                curses,
                 pack,
             },
+            curse::Bearing::default(),
             Mind::new(kind, at, dice),
             Name::new(id),
             body,
             vitals,
-            Power::plain(kind.strength * stronger),
+            Power::plain(kind.strength * stronger * strong),
             Swing::default(),
             act,
             looks,
@@ -171,10 +231,26 @@ impl Packs {
     pub fn dismiss(&mut self) {
         self.waiting.clear();
     }
+
+    /// Whether a group has come into the world already.
+    pub fn has_come(&self, number: u32) -> bool {
+        self.waiting.iter().all(|(own, _)| *own != number)
+    }
 }
 
-fn draw_up(chapter: Res<ActiveChapter>, mut packs: ResMut<Packs>) {
-    packs.waiting = (1..).zip(place(chapter.0).packs.iter().cloned()).collect();
+/// The number of a group of the map in the packs of its foes.
+pub fn number_of(chapter: ChapterId, pack: &str) -> u32 {
+    let packs = &place(chapter).packs;
+    let index = packs.iter().position(|own| own.name() == pack);
+    index.unwrap_or_else(|| panic!("no pack is called {pack}")) as u32 + 1
+}
+
+/// Those who have been beaten do not come again.
+fn draw_up(chapter: Res<ActiveChapter>, journey: Res<Journey>, mut packs: ResMut<Packs>) {
+    packs.waiting = (1..)
+        .zip(place(chapter.0).packs.iter().cloned())
+        .filter(|(_, pack)| !journey.has_cleared(pack.name()))
+        .collect();
 }
 
 /// A group stands in its place once the hero comes near.
@@ -183,30 +259,97 @@ fn muster(
     mut packs: ResMut<Packs>,
     mut dice: ResMut<Dice>,
     ground: Res<Ground>,
-    hero: Query<&Transform, With<Hero>>,
+    chapter: Res<ActiveChapter>,
+    hero: Query<(&Transform, &Growth), With<Hero>>,
 ) {
-    let Ok(hero) = hero.single() else { return };
+    let Ok((hero, growth)) = hero.single() else {
+        return;
+    };
     let there = hero.translation.xz();
     packs.waiting.retain(|(number, pack)| {
         let middle = pack.at();
-        if middle.distance(there) > 34.0 || !ground.there(middle) {
+        if middle.distance(there) > NEAR || !ground.there(middle) {
             return true;
         }
-        for (i, id) in pack.members().iter().enumerate() {
-            let angle = i as f32 * 2.4 + dice.between(-0.4, 0.4);
-            let reach = pack.spread() * ((i as f32 + 0.35) / pack.members().len() as f32).sqrt();
-            let (_, kind) = foe_kind(id);
-            let spot = ground.free_near(middle + Vec2::from_angle(angle) * reach, kind.radius);
-            let place = Place {
-                at: spot,
-                level: 1,
-                pack: *number,
-                facing: dice.between(0.0, std::f32::consts::TAU),
-            };
-            spawn(&mut commands, &mut dice, &ground, id, place);
-        }
+        let group = Group {
+            members: pack.members(),
+            middle,
+            spread: pack.spread(),
+            orders: tale(chapter.0).orders(pack.name()),
+            number: *number,
+        };
+        group.stand(&mut commands, &mut dice, &ground, growth.level);
         false
     });
+}
+
+/// Those who haunt the places of the wilderness.
+fn haunt(
+    mut commands: Commands,
+    mut reached: MessageReader<Reached>,
+    mut dice: ResMut<Dice>,
+    ground: Res<Ground>,
+    chapter: Res<ActiveChapter>,
+    hero: Query<&Growth, With<Hero>>,
+    mut met: Local<u32>,
+) {
+    let Ok(growth) = hero.single() else { return };
+    for Reached(site) in reached.read() {
+        let Some((members, spread)) = site.pack(chapter.0) else {
+            continue;
+        };
+        *met += 1;
+        let luck = dice.roll();
+        let group = Group {
+            members,
+            middle: site.at,
+            spread,
+            orders: Orders {
+                level: tale(chapter.0).wilds,
+                champions: (luck < 0.45) as usize,
+                elite: luck > 0.85,
+            },
+            number: WILD + *met,
+        };
+        group.stand(&mut commands, &mut dice, &ground, growth.level);
+    }
+}
+
+/// Packs of the wilderness are numbered from here.
+const WILD: u32 = 1000;
+
+/// Some who stand together.
+struct Group<'a> {
+    /// The strongest leads and comes first.
+    members: &'a [String],
+    middle: Vec2,
+    spread: f32,
+    orders: Orders,
+    number: u32,
+}
+
+impl Group<'_> {
+    fn stand(&self, commands: &mut Commands, dice: &mut Dice, ground: &Ground, level: u32) {
+        let (least, most) = self.orders.level;
+        for (i, id) in self.members.iter().enumerate() {
+            let angle = i as f32 * 2.4 + dice.between(-0.4, 0.4);
+            let reach = self.spread * ((i as f32 + 0.35) / self.members.len() as f32).sqrt();
+            let (_, kind) = foe_kind(id);
+            let spot = self.middle + Vec2::from_angle(angle) * reach;
+            let place = Place {
+                at: ground.free_near(spot, kind.radius),
+                level: level.clamp(least, most),
+                pack: self.number,
+                facing: dice.between(0.0, std::f32::consts::TAU),
+                rank: match i {
+                    0 if self.orders.elite => Rank::Elite,
+                    i if i < self.orders.champions => Rank::Champion,
+                    _ => Rank::Common,
+                },
+            };
+            spawn(commands, dice, ground, id, place);
+        }
+    }
 }
 
 fn fall(
@@ -219,6 +362,7 @@ fn fall(
         if let Ok((foe, place)) = foes.get(hurt.to) {
             commands.entity(hurt.to).insert(Corpse(0.0));
             slain.write(Slain {
+                body: hurt.to,
                 foe: *foe,
                 at: place.translation,
             });
@@ -248,6 +392,7 @@ fn answer(
                 level: call.level,
                 pack: call.pack,
                 facing: angle,
+                rank: Rank::Common,
             };
             spawn(&mut commands, &mut dice, &ground, id, place);
         }

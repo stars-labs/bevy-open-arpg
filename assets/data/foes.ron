@@ -8,7 +8,7 @@
     "skeleton": (
         name: ("灰骨守卫", "Ashbone Guard"),
         figure: "skeleton", right: "falchion", left: "round_shield",
-        role: Fighter,
+        role: Fighter, made: Bone, voice: "skeleton_wake",
         life: 46, strength: 9, walk: 1.7, run: 3.9,
         radius: 0.40, weight: 70, poise: 16, sight: 10.5,
         xp: 12, gold: (2, 6),
@@ -28,7 +28,7 @@
     "acolyte": (
         name: ("余烬侍僧", "Cinder Acolyte"),
         figure: "acolyte",
-        role: Shooter,
+        role: Shooter, made: Cloth, voice: "acolyte_wake",
         life: 34, strength: 12, walk: 1.5, run: 3.2,
         radius: 0.38, weight: 60, poise: 10, sight: 12,
         xp: 16, gold: (3, 8), rest: "pray",
@@ -48,7 +48,7 @@
     "bonestalker": (
         name: ("灰骨潜猎者", "Ashbone Stalker"),
         figure: "bonestalker",
-        role: Prowler,
+        role: Prowler, made: Bone, voice: "stalker_wake",
         life: 38, strength: 10, walk: 2.6, run: 6.0,
         radius: 0.38, weight: 55, poise: 12, sight: 12,
         xp: 15, gold: (2, 7),
@@ -68,7 +68,7 @@
     "marksman": (
         name: ("灰烬射手", "Ashen Marksman"),
         figure: "marksman", left: "bone_bow",
-        role: Shooter,
+        role: Shooter, made: Bone, voice: "skeleton_wake",
         life: 42, strength: 15, walk: 1.6, run: 3.6,
         radius: 0.38, weight: 62, poise: 12, sight: 14,
         xp: 20, gold: (4, 10),
@@ -88,7 +88,7 @@
     "brute": (
         name: ("碎骨行刑者", "Reliquary Bonebreaker"),
         figure: "brute", right: "maul",
-        role: Heavy,
+        role: Heavy, made: Armour, voice: "brute_wake",
         life: 170, strength: 20, walk: 1.6, run: 2.9, armour: 0.12,
         radius: 0.62, weight: 190, poise: 60, sight: 12,
         xp: 42, gold: (10, 22),
@@ -113,7 +113,7 @@
     "imp": (
         name: ("圣匣窃宝魔", "Reliquary Treasure Imp"),
         figure: "imp",
-        role: Thief,
+        role: Thief, made: Cloth, voice: "imp_wake",
         life: 95, strength: 5, walk: 2.4, run: 5.0,
         radius: 0.36, weight: 45, poise: 30, sight: 9,
         xp: 60, gold: (90, 150), attacks: [],
@@ -121,7 +121,7 @@
     "vhal": (
         name: ("封印守卫 瓦尔", "Vhal, Seal Warden"),
         figure: "vhal", right: "censer_mace", left: "tower_shield",
-        role: Boss,
+        role: Boss, made: Armour, voice: "boss_wake",
         life: 620, strength: 18, walk: 1.8, run: 3.4, armour: 0.15,
         radius: 0.55, weight: 260, poise: 130, sight: 13,
         xp: 160, gold: (40, 70), rest: "kneel",
@@ -160,7 +160,7 @@
     "malrec": (
         name: ("灰烬守护者 马尔雷克", "Malrec, Keeper of Ash"),
         figure: "malrec", right: "ember_crozier",
-        role: Boss,
+        role: Boss, made: Armour, voice: "boss_wake",
         life: 1500, strength: 23, walk: 1.9, run: 3.6, armour: 0.15,
         radius: 0.80, weight: 500, poise: 220, sight: 16,
         xp: 420, gold: (90, 140),
@@ -205,6 +205,225 @@
                     what: Strike(Ring(radius: 7)), look: "roar", tell: true),
                 call: ["bonestalker", "bonestalker", "bonestalker"],
                 shout: ("圣匣与我同焚！", "The reliquary burns with me!"),
+            ),
+        ],
+    ),
+
+    // ---- Chapter II: the Hollow Bastion
+
+    "thrall": (
+        name: ("空寂奴兵", "Hollow Thrall"),
+        figure: "thrall", right: "falchion", left: "tower_shield",
+        role: Fighter, made: Armour, voice: "thrall_wake",
+        life: 58, strength: 9, walk: 1.3, run: 3.1, armour: 0.08,
+        radius: 0.42, weight: 90, poise: 26, sight: 10.5,
+        xp: 13, gold: (2, 6), rest: "kneel",
+        attacks: [
+            (
+                attack: (clip: "chop", windup: 0.70, recovery: 0.8, damage: 1.15, lunge: (0.9, 0.24), shake: 12, push: 3,
+                    what: Strike(Sweep(reach: 2.2, arc: 100)), look: "cut"),
+                near: (0, 2.4), wait: 1.9, weight: 3,
+            ),
+            (
+                attack: (clip: "shield_bash", windup: 0.75, recovery: 0.95, damage: 0.9, lunge: (2.4, 0.26), shake: 24, push: 7, gift: (chill: 1.4),
+                    what: Rush(width: 1.3), look: "charge", tell: true),
+                near: (1.0, 2.8), wait: 5.5, weight: 2,
+            ),
+        ],
+    ),
+    "hollowstalker": (
+        name: ("空寂潜猎者", "Hollow Stalker"),
+        figure: "hollowstalker",
+        role: Prowler, made: Bone, voice: "stalker_wake", helper: "hollowstalker",
+        life: 40, strength: 10, walk: 2.8, run: 6.2,
+        radius: 0.38, weight: 52, poise: 12, sight: 12,
+        xp: 16, gold: (2, 7),
+        attacks: [
+            (
+                attack: (clip: "scratch", windup: 0.44, recovery: 0.5, damage: 0.7, lunge: (0.9, 0.18), shake: 6, again: (1, 0.26),
+                    what: Strike(Sweep(reach: 1.9, arc: 130)), look: "claw"),
+                near: (0, 2.2), wait: 1.3, weight: 2,
+            ),
+            (
+                attack: (clip: "dodge_back", windup: 0.40, recovery: 0.16, damage: 0.5, kind: Soul, shake: 4,
+                    what: Blink(range: 8, radius: 1.3), look: "shade"),
+                near: (3.4, 7.6), wait: 4.0, weight: 3,
+            ),
+        ],
+    ),
+    "choiracolyte": (
+        name: ("空寂唱徒", "Hollow Chorister"),
+        figure: "choiracolyte",
+        role: Shooter, made: Cloth, voice: "choir_wake", helper: "thrall",
+        life: 36, strength: 11, walk: 1.5, run: 3.2,
+        radius: 0.38, weight: 58, poise: 10, sight: 12.5,
+        xp: 17, gold: (3, 8), rest: "pray",
+        attacks: [
+            (
+                attack: (clip: "cast", windup: 0.70, recovery: 0.8, damage: 0.75, kind: Soul,
+                    what: Shots((speed: 7.5, range: 16, radius: 0.34, count: 2, spread: 50, seek: 48)), look: "soul_bolt"),
+                near: (3.0, 12), wait: 2.6, weight: 3,
+            ),
+            (
+                attack: (clip: "summon", windup: 0.80, recovery: 0.9, damage: 1.2, kind: Soul, push: 3, gift: (chill: 1.2),
+                    what: Blast((range: 11, radius: 1.8, delay: 0.95, count: 3, scatter: 2.6, every: 0.22, stay: 2.0)), look: "drown", tell: true),
+                near: (2.0, 10), wait: 8.0,
+            ),
+        ],
+    ),
+    "cantor": (
+        name: ("空寂领唱", "Hollow Cantor"),
+        figure: "cantor", left: "lantern_staff",
+        role: Shooter, made: Cloth, voice: "choir_wake", helper: "thrall",
+        life: 74, strength: 12, walk: 1.4, run: 3.0,
+        radius: 0.42, weight: 80, poise: 24, sight: 13,
+        xp: 28, gold: (6, 14), rest: "pray",
+        attacks: [
+            (
+                attack: (clip: "power_up", windup: 0.90, recovery: 0.9, damage: 0, kind: Soul,
+                    what: Ward(radius: 9, share: 0.25), look: "choir_ward", tell: true),
+                near: (0, 14), wait: 8.0, weight: 8,
+            ),
+            (
+                attack: (clip: "blast", windup: 0.85, recovery: 1.0, damage: 1.1, kind: Soul, push: 5, shake: 16, gift: (chill: 1.4),
+                    what: Wave(range: 7, speed: 6), look: "wail", tell: true),
+                near: (0, 5.5), wait: 5.0, weight: 4,
+            ),
+            (
+                attack: (clip: "cast", windup: 0.75, recovery: 0.8, kind: Soul,
+                    what: Shots((speed: 8, range: 17, radius: 0.36, seek: 60)), look: "soul_bolt"),
+                near: (3.0, 13), wait: 2.4, weight: 2,
+            ),
+        ],
+    ),
+    "reaver": (
+        name: ("空寂收割者", "Hollow Reaver"),
+        figure: "reaver", right: "scythe",
+        role: Heavy, made: Armour, voice: "brute_wake", helper: "thrall",
+        life: 180, strength: 20, walk: 1.7, run: 3.1, armour: 0.12,
+        radius: 0.58, weight: 170, poise: 60, sight: 12,
+        xp: 44, gold: (10, 22),
+        attacks: [
+            (
+                attack: (clip: "swing", windup: 0.82, recovery: 0.9, lunge: (0.9, 0.25), shake: 20, push: 5, gift: (bleed: 0.12),
+                    what: Strike(Sweep(reach: 3.4, arc: 200)), look: "heavy_cut", tell: true),
+                near: (0, 3.6), wait: 2.4, weight: 3,
+            ),
+            // The hook of the blade drags its prey along.
+            (
+                attack: (clip: "chop", windup: 0.95, recovery: 0.9, damage: 0.9, shake: 18, push: -15,
+                    what: Strike(Lane(length: 7, width: 1.3)), look: "reap", tell: true),
+                near: (3.0, 6.6), wait: 6.0, weight: 5,
+            ),
+            (
+                attack: (clip: "staff_spin", windup: 0.90, recovery: 1.1, damage: 0.8, shake: 18, push: 6, again: (2, 0.42),
+                    what: Strike(Ring(radius: 3.3)), look: "heavy_cut", tell: true),
+                near: (0, 2.8), wait: 7.5, weight: 2,
+            ),
+        ],
+    ),
+    "vesper": (
+        name: ("钟楼守卫 维斯珀", "Vesper, Bell Warden"),
+        figure: "vesper", right: "bell_hammer",
+        role: Boss, made: Armour, voice: "boss_wake",
+        life: 1150, strength: 20, walk: 1.8, run: 3.3, armour: 0.15,
+        radius: 0.70, weight: 420, poise: 190, sight: 16,
+        xp: 300, gold: (70, 110), rest: "kneel",
+        attacks: [
+            (
+                attack: (clip: "swing", windup: 0.80, recovery: 0.8, lunge: (1.5, 0.25), shake: 24, push: 8,
+                    what: Strike(Sweep(reach: 3.7, arc: 160)), look: "heavy_cut", tell: true),
+                near: (0, 4.2), wait: 1.8, weight: 4,
+            ),
+            // Three tolls: each ring has to be passed at the right moment or from behind stone.
+            (
+                attack: (clip: "slam", windup: 1.05, recovery: 1.2, damage: 1.05, kind: Soul, shake: 22, push: 6, again: (2, 0.95),
+                    what: Wave(range: 15, speed: 7), look: "toll", tell: true),
+                near: (0, 12), wait: 9.0, weight: 4,
+            ),
+            (
+                attack: (clip: "leap_slam", windup: 1.05, recovery: 1.0, damage: 1.6, shake: 40, push: 10,
+                    what: Leap(range: 10, radius: 3.6), look: "quake", tell: true),
+                near: (4.5, 10), wait: 7.5, weight: 4,
+            ),
+            (
+                attack: (clip: "summon", windup: 0.9, recovery: 1.0, damage: 1.1, kind: Soul, push: 4,
+                    what: Blast((range: 16, radius: 1.9, delay: 1.0, count: 7, scatter: 6, every: 0.18)), look: "drown", tell: true),
+                near: (0, 15), wait: 10.0, weight: 3, life: (0, 0.66),
+            ),
+        ],
+        turns: [
+            (
+                below: 0.66,
+                attack: (clip: "roar", windup: 1.1, recovery: 1.1, damage: 0.8, kind: Soul, shake: 46, push: 12,
+                    what: Wave(range: 12, speed: 9), look: "toll", tell: true),
+                call: ["thrall", "thrall", "thrall"],
+                shout: ("听，这钟为你们而鸣！", "Hear it. It tolls for you!"),
+            ),
+            (
+                below: 0.33,
+                attack: (clip: "roar", windup: 1.1, recovery: 1.1, damage: 0.8, kind: Soul, shake: 46, push: 12,
+                    what: Wave(range: 12, speed: 9), look: "toll", tell: true),
+                call: ["choiracolyte", "choiracolyte", "cantor"],
+                shout: ("最后一口钟，永不停歇！", "The last bell shall never rest!"),
+            ),
+        ],
+    ),
+    "nyxara": (
+        name: ("空寂主母 妮克萨拉", "Nyxara, the Hollow Matron"),
+        figure: "nyxara", right: "claw_blade",
+        role: Boss, made: Cloth, voice: "boss_wake",
+        life: 1750, strength: 21, walk: 2.0, run: 4.0, armour: 0.12,
+        radius: 0.70, weight: 420, poise: 220, sight: 18,
+        xp: 700, gold: (150, 220),
+        attacks: [
+            (
+                attack: (clip: "dual", windup: 0.72, recovery: 0.75, damage: 0.85, lunge: (1.6, 0.22), shake: 18, push: 5, again: (1, 0.34),
+                    what: Strike(Sweep(reach: 3.4, arc: 170)), look: "claw", tell: true),
+                near: (0, 4.2), wait: 1.7, weight: 4,
+            ),
+            (
+                attack: (clip: "cast_hold", windup: 0.85, recovery: 0.8, damage: 0.65, kind: Soul,
+                    what: Shots((speed: 7, range: 22, radius: 0.4, count: 7, spread: 170, seek: 52)), look: "soul_bolt"),
+                near: (3.0, 17), wait: 5.0, weight: 3,
+            ),
+            (
+                attack: (clip: "blast", windup: 0.95, recovery: 1.0, kind: Soul, shake: 24, push: 7, again: (1, 0.85), gift: (chill: 1.0),
+                    what: Wave(range: 18, speed: 8), look: "wail", tell: true),
+                near: (0, 15), wait: 8.0, weight: 3,
+            ),
+            (
+                attack: (clip: "dodge_back", windup: 0.50, recovery: 0.2, damage: 0.8, kind: Soul, shake: 20, push: 8,
+                    what: Blink(range: 14, radius: 2.6), look: "shade", tell: true),
+                near: (6.0, 14), wait: 5.0, weight: 5,
+            ),
+            (
+                attack: (clip: "summon", windup: 0.95, recovery: 1.0, damage: 1.1, kind: Soul, push: 3, gift: (chill: 1.0),
+                    what: Blast((range: 18, radius: 2.1, delay: 1.0, count: 11, scatter: 8, every: 0.13, stay: 3.5)), look: "drown", tell: true),
+                near: (0, 17), wait: 11.0, weight: 3, life: (0, 0.75),
+            ),
+        ],
+        turns: [
+            (
+                below: 0.75,
+                attack: (clip: "power_up", windup: 1.1, recovery: 1.1, damage: 0.8, kind: Soul, shake: 46, push: 12,
+                    what: Wave(range: 14, speed: 9), look: "wail", tell: true),
+                call: ["choiracolyte", "choiracolyte", "cantor"],
+                shout: ("把最后一口气，献给合唱。", "Give the choir your final breath."),
+            ),
+            (
+                below: 0.50,
+                attack: (clip: "power_up", windup: 1.1, recovery: 1.1, damage: 0.8, kind: Soul, shake: 46, push: 12,
+                    what: Wave(range: 14, speed: 9), look: "wail", tell: true),
+                call: ["thrall", "thrall", "thrall", "thrall"],
+                shout: ("一切誓言，都沉在水底。", "Every oath lies drowned."),
+            ),
+            (
+                below: 0.25,
+                attack: (clip: "power_up", windup: 1.1, recovery: 1.1, damage: 0.8, kind: Soul, shake: 46, push: 12,
+                    what: Wave(range: 14, speed: 9), look: "wail", tell: true),
+                call: ["hollowstalker", "hollowstalker", "hollowstalker"],
+                shout: ("不……不许有寂静！", "No... there shall be no silence!"),
             ),
         ],
     ),

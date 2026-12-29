@@ -5,8 +5,8 @@ use super::kind::{FoeAttack, FoeKind, Role};
 use crate::actor::{Act, Body};
 use crate::combat::{Hurt, Swing, Vitals, What, start};
 use crate::dice::Dice;
-use crate::hero::Hero;
-use crate::world::{Ground, Trail};
+use crate::hero::{Hero, LURE, Spirit, lures};
+use crate::world::{Ground, Trail, way_to};
 use bevy::platform::collections::HashSet;
 use bevy::prelude::*;
 
@@ -68,6 +68,11 @@ impl Mind {
 
     pub fn fights(&self) -> bool {
         matches!(self.state, State::Fighting | State::Startled(_))
+    }
+
+    /// Has only just noticed the hero.
+    pub fn is_startled(&self) -> bool {
+        matches!(self.state, State::Startled(_))
     }
 
     /// Joins the fight after a moment.
@@ -162,12 +167,14 @@ pub fn take_turns(
     }
 }
 
-/// The attack to use now from this distance, if any.
+/// The attack to use now from this distance, if any. `bare` says whether someone within a
+/// radius lacks a ward.
 fn choose(
     kind: &'static FoeKind,
     mind: &Mind,
     distance: f32,
     life: f32,
+    bare: impl Fn(f32) -> bool,
     dice: &mut Dice,
 ) -> Option<(usize, &'static FoeAttack)> {
     let weights = kind.attacks.iter().zip(&mind.ready).map(|(attack, wait)| {
@@ -175,7 +182,11 @@ fn choose(
             && distance >= attack.near.0
             && distance <= attack.near.1
             && life >= attack.life.0
-            && life <= attack.life.1;
+            && life <= attack.life.1
+            && match attack.attack.what {
+                What::Ward { radius, .. } => bare(radius),
+                _ => true,
+            };
         if fits { attack.weight } else { 0.0 }
     });
     let index = dice.weighted(weights)?;
@@ -200,17 +211,22 @@ pub fn decide(
     trail: Res<Trail>,
     mut dice: ResMut<Dice>,
     hero: Query<(Entity, &Transform, &Vitals, &Body), (With<Hero>, Without<Foe>)>,
+    spirits: Query<(Entity, &Spirit, &Vitals, &Body, &Transform), Without<Foe>>,
     mut foes: Query<Fighter>,
 ) {
-    let Ok((prey, hero, hero_vitals, hero_body)) = hero.single() else {
+    let Ok((hero, hero_place, hero_vitals, hero_body)) = hero.single() else {
         return;
     };
     let dt = time.delta_secs().min(0.05);
-    let there = hero.translation.xz();
-    let crowd: Vec<(Entity, Vec2, f32)> = foes
+    let hero = (hero, hero_place.translation.xz(), hero_body.radius);
+    let lures = lures(spirits.iter());
+    let crowd: Vec<(Entity, Vec2, f32, bool)> = foes
         .iter()
         .filter(|(_, _, vitals, ..)| !vitals.dead)
-        .map(|(entity, _, _, place, _, _, body, _)| (entity, place.translation.xz(), body.radius))
+        .map(|(entity, _, vitals, place, mind, _, body, _)| {
+            let bare = mind.fights() && vitals.barrier <= 0.0;
+            (entity, place.translation.xz(), body.radius, bare)
+        })
         .collect();
     for (entity, foe, vitals, place, mut mind, mut act, mut body, mut swing) in &mut foes {
         if vitals.dead {
@@ -218,8 +234,14 @@ pub fn decide(
         }
         let kind = foe.kind;
         let at = place.translation.xz();
+        let lure = lures
+            .iter()
+            .find(|(_, spot, _)| kind.role != Role::Boss && spot.distance(at) < LURE);
+        let (prey, there, girth) = *lure.unwrap_or(&hero);
+        // The trail leads to the hero only.
+        let trail = lure.is_none().then_some(&*trail);
         let distance = at.distance(there);
-        let slow = vitals.pace();
+        let slow = vitals.pace() * foe.haste();
         for wait in &mut mind.ready {
             *wait -= dt * slow;
         }
@@ -253,7 +275,7 @@ pub fn decide(
                     mind.state = State::Resting;
                     body.wish = Vec2::ZERO;
                 } else {
-                    let way = step(&ground, None, at, mind.home, body.radius);
+                    let way = way_to(&ground, None, at, mind.home, body.radius);
                     body.wish = way * (kind.run * 0.7).max(kind.walk);
                     body.look_along(way);
                 }
@@ -271,16 +293,28 @@ pub fn decide(
         }
 
         let free = mind.turn || matches!(kind.role, Role::Heavy | Role::Boss);
-        let gap = distance - hero_body.radius;
+        let gap = distance - girth;
         if free
             && mind.pause <= 0.0
             && sees
-            && let Some((index, chosen)) = choose(kind, &mind, gap, vitals.share(), &mut dice)
+            && let Some((index, chosen)) = choose(
+                kind,
+                &mind,
+                gap,
+                vitals.share(),
+                |radius| {
+                    let near = |spot: Vec2| spot.distance(at) < radius;
+                    let mut others = crowd.iter().filter(|other| other.0 != entity);
+                    others.any(|(_, spot, _, bare)| *bare && near(*spot))
+                },
+                &mut dice,
+            )
         {
             // Shooters aim at where the hero is going to be, and not always well.
             let mut aim = there;
             if let What::Shots(volley) = chosen.attack.what
                 && volley.seek == 0.0
+                && lure.is_none()
             {
                 aim += hero_body.velocity * (distance / volley.speed) * dice.between(0.0, 0.9);
             }
@@ -288,8 +322,12 @@ pub fn decide(
                 chosen.attack.what,
                 What::Strike(_) | What::Rush { .. } | What::Leap { .. }
             );
+            let mut attack = chosen.attack.clone();
+            for curse in foe.curses.iter().flatten() {
+                curse.mark(&mut attack);
+            }
             start(
-                chosen.attack.clone(),
+                attack,
                 &mut act,
                 &mut body,
                 &mut swing,
@@ -318,7 +356,7 @@ pub fn decide(
             .filter(|(_, wait)| **wait <= 0.4)
             .map(|(attack, _)| attack.near.1)
             .fold(0.0, f32::max);
-        let hunt = |speed: f32| (step(&ground, Some(&trail), at, there, body.radius), speed);
+        let hunt = |speed: f32| (way_to(&ground, trail, at, there, body.radius), speed);
         let (mut way, mut speed) = match kind.role {
             Role::Boss | Role::Heavy => {
                 if gap > reach.max(1.2) * 0.9 || !sees {
@@ -375,7 +413,7 @@ pub fn decide(
             }
         }
         let mut apart = Vec2::ZERO;
-        for (other, spot, radius) in &crowd {
+        for (other, spot, radius, _) in &crowd {
             let gap = at - *spot;
             let near = body.radius + radius + 0.7;
             let far = gap.length();
@@ -393,20 +431,6 @@ pub fn decide(
         } else {
             body.look_along(way);
         }
-    }
-}
-
-/// Direction of the next step on the way to a goal; the trail knows the way to the hero.
-fn step(ground: &Ground, trail: Option<&Trail>, at: Vec2, goal: Vec2, radius: f32) -> Vec2 {
-    if at.distance(goal) < 12.0 && ground.clear_way(at, goal, radius * 0.9) {
-        return (goal - at).normalize_or_zero();
-    }
-    match trail {
-        Some(trail) => trail.way(at).unwrap_or((goal - at).normalize_or_zero()),
-        None => ground
-            .path(at, goal, radius)
-            .first()
-            .map_or(Vec2::ZERO, |corner| (*corner - at).normalize_or_zero()),
     }
 }
 

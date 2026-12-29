@@ -3,10 +3,12 @@
 
 use super::Hero;
 use super::fight::Arsenal;
+use super::sheet::{Sheet, Stat};
 use crate::actor::{Act, Body};
 use crate::combat::{Vitals, What};
 use crate::foe::Foe;
 use crate::input::Intent;
+use crate::quest::{Bar, Journey, Usable};
 use crate::world::Ground;
 use bevy::prelude::*;
 
@@ -17,6 +19,8 @@ const KEYS: f32 = 2.5;
 #[derive(Resource, Default, Debug)]
 pub struct Focus {
     pub foe: Option<Entity>,
+    /// Something to use, if no enemy is meant.
+    pub thing: Option<Entity>,
     at: Vec2,
     radius: f32,
 }
@@ -39,6 +43,8 @@ pub fn look_out(
     mut focus: ResMut<Focus>,
     hero: Query<(&Transform, &Body), With<Hero>>,
     foes: Query<(Entity, &Vitals, &Body, &Transform), With<Foe>>,
+    journey: Res<Journey>,
+    things: Query<(Entity, &Usable, &Transform)>,
 ) {
     let Ok((hero, own)) = hero.single() else {
         return;
@@ -80,11 +86,29 @@ pub fn look_out(
             .filter(|(cost, _, _, place)| *cost < 17.0 && ground.sees(here, place.translation.xz()))
             .min_by(|a, b| a.0.total_cmp(&b.0))
     };
-    *focus = best.map_or_else(Focus::default, |(_, foe, radius, place)| Focus {
-        foe: Some(foe),
-        at: place.translation.xz(),
-        radius,
-    });
+    if let Some((_, foe, radius, place)) = best {
+        *focus = Focus {
+            foe: Some(foe),
+            thing: None,
+            at: place.translation.xz(),
+            radius,
+        };
+        return;
+    }
+    let pointed = intent.aim.map(|aim| aim.xz());
+    let thing = things
+        .iter()
+        .filter(|(_, thing, _)| thing.bar(&journey) != Some(Bar::Spent))
+        .filter_map(|(entity, _, place)| {
+            let gap = place.translation.xz().distance(pointed?);
+            (gap < 1.2).then_some((gap, entity, place))
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0));
+    *focus = Focus {
+        thing: thing.map(|(_, entity, _)| entity),
+        at: thing.map_or(Vec2::ZERO, |(.., place)| place.translation.xz()),
+        ..default()
+    };
 }
 
 /// What the main button is held for.
@@ -96,6 +120,8 @@ enum Hold {
     Strike,
     /// Goes to this one and strikes.
     Hunt(Entity),
+    /// Goes there and uses what stands there.
+    Visit(Vec2),
 }
 
 /// The corners still to pass on the way to where the player pointed, and the blow
@@ -111,9 +137,16 @@ pub struct Route {
     keys: f32,
     /// Where a basic attack should go now.
     pub strike: Option<Vec2>,
+    /// The hero has come to what the player pointed at.
+    arrived: bool,
 }
 
 impl Route {
+    /// Whether the hero has just come to something to use.
+    pub fn arrive(&mut self) -> bool {
+        std::mem::take(&mut self.arrived)
+    }
+
     pub fn forget(&mut self) {
         self.corners.clear();
         self.hold = Hold::Nothing;
@@ -139,6 +172,7 @@ pub fn steer(
             &mut Route,
             &mut Act,
             &Arsenal,
+            &Sheet,
             &Vitals,
             &Transform,
         ),
@@ -146,7 +180,8 @@ pub fn steer(
     >,
     foes: Query<(&Vitals, &Body, &Transform), (With<Foe>, Without<Hero>)>,
 ) {
-    let Ok((mut body, mut route, mut act, arsenal, vitals, place)) = hero.single_mut() else {
+    let Ok((mut body, mut route, mut act, arsenal, sheet, vitals, place)) = hero.single_mut()
+    else {
         return;
     };
     let at = place.translation.xz();
@@ -157,7 +192,7 @@ pub fn steer(
         body.wish = Vec2::ZERO;
         return;
     }
-    let pace = arsenal.class.pace * vitals.pace();
+    let pace = arsenal.class.pace * vitals.pace() * (1.0 + sheet.get(Stat::Speed));
     if intent.walk != Vec2::ZERO {
         route.keys = 0.0;
         route.corners.clear();
@@ -169,6 +204,7 @@ pub fn steer(
         route.corners.clear();
         route.hold = match focus.foe {
             Some(foe) => Hold::Hunt(foe),
+            None if focus.thing.is_some() => Hold::Visit(focus.at),
             None if route.keys < KEYS => Hold::Strike,
             None => Hold::Walk,
         };
@@ -203,6 +239,16 @@ pub fn steer(
                 };
             }
         },
+        Hold::Visit(there) => {
+            if at.distance(there) < 2.1 {
+                route.forget();
+                route.arrived = true;
+            } else if intent.walk != Vec2::ZERO {
+                route.hold = Hold::Nothing;
+            } else {
+                route.lead(&ground, at, there, body.radius);
+            }
+        }
         Hold::Strike if intent.main.held => {
             route.strike = Some(focus.aim(&intent, at, body.way()));
         }

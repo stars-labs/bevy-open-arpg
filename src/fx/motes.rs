@@ -20,6 +20,8 @@ pub enum Form {
     Shell = 9,
     Wave = 10,
     Pillar = 11,
+    Bolt = 12,
+    Veil = 13,
 }
 
 #[derive(Clone, Debug)]
@@ -47,6 +49,8 @@ pub struct Mote {
     lands: bool,
     /// Moves along with this body.
     tie: Option<Entity>,
+    /// Reaches from its place to here.
+    span: Option<Vec3>,
 }
 
 impl Mote {
@@ -69,6 +73,7 @@ impl Mote {
             seed: 0.0,
             lands: false,
             tie: None,
+            span: None,
         }
     }
 
@@ -131,6 +136,11 @@ impl Mote {
         self
     }
 
+    pub fn span(mut self, to: Vec3) -> Self {
+        self.span = Some(to);
+        self
+    }
+
     pub fn tied(mut self, to: Entity) -> Self {
         self.tie = Some(to);
         self
@@ -141,6 +151,8 @@ impl Mote {
 #[derive(Resource)]
 pub struct Motes {
     all: Vec<Mote>,
+    /// Those that are shown for this frame only.
+    now: Vec<Mote>,
     pub dice: Dice,
 }
 
@@ -148,6 +160,7 @@ impl Default for Motes {
     fn default() -> Self {
         Self {
             all: Vec::new(),
+            now: Vec::new(),
             dice: Dice::new(0xF10A7),
         }
     }
@@ -166,6 +179,16 @@ impl Motes {
         self.all.push(mote);
     }
 
+    /// For this frame only, half way through its life.
+    pub fn show(&mut self, mut mote: Mote) {
+        (mote.age, mote.life) = (0.5, 1.0);
+        self.now.push(mote);
+    }
+
+    pub fn forget(&mut self) {
+        self.now.clear();
+    }
+
     pub fn burst(&mut self, count: usize, mut make: impl FnMut(&mut Dice, usize) -> Mote) {
         for i in 0..count {
             let mut mote = make(&mut self.dice, i);
@@ -176,6 +199,7 @@ impl Motes {
 
     pub fn clear(&mut self) {
         self.all.clear();
+        self.now.clear();
     }
 
     pub fn fly(&mut self, dt: f32, ground: &Ground) {
@@ -221,9 +245,10 @@ impl Motes {
             eye.back().as_vec3(),
         );
         let covers = |mote: &&Mote| mote.cover.0.max(mote.cover.1) > 0.05;
-        let mut thick: Vec<&Mote> = self.all.iter().filter(covers).collect();
+        let all = || self.all.iter().chain(&self.now);
+        let mut thick: Vec<&Mote> = all().filter(covers).collect();
         thick.sort_by(|a, b| a.at.dot(back).total_cmp(&b.at.dot(back)));
-        let thin = self.all.iter().filter(|mote| !covers(mote));
+        let thin = all().filter(|mote| !covers(mote));
         for mote in thick.into_iter().chain(thin) {
             if mote.age < 0.0 {
                 continue;
@@ -244,6 +269,12 @@ impl Motes {
                 let Ok(place) = places.get(tie) else { continue };
                 at += place.translation();
             }
+            if let Some(end) = mote.span {
+                let along = (end - at) * 0.5;
+                let across = along.cross(back).normalize_or(right) * size;
+                sheet.square(at + along, across, along, &paint);
+                continue;
+            }
             let (across, along) = match mote.form {
                 Form::Spark => {
                     // Stretched along its way, as the camera sees it.
@@ -257,6 +288,8 @@ impl Motes {
                     let along = way.try_normalize().unwrap_or(up);
                     (along.cross(back) * size, along * size * mote.tall)
                 }
+                // Stands upright like a door.
+                Form::Veil => (right * size, Vec3::Y * size * mote.tall),
                 Form::Flame | Form::Pillar => {
                     let stand = (Vec3::Y * 0.65 + up * 0.35).normalize();
                     at += stand * size * mote.tall;

@@ -2,9 +2,15 @@
 
 use super::Hero;
 use super::class::{Class, ClassId, Order, Rune, Skill, Slot};
+use super::sheet::{Sheet, Stat, Virtue};
 use super::steer::{Focus, Route};
+use super::talent::Twist;
+use super::virtue::Memory;
 use crate::actor::{Act, Body};
-use crate::combat::{Attack, Hurt, Kind, Power, Side, Swing, Vitals, What, start};
+use crate::combat::{
+    Attack, Hurt, Kind, Performed, Power, Side, Source, Swing, Vitals, What, start,
+};
+use crate::dice::Dice;
 use crate::foe::Slain;
 use crate::input::Intent;
 use bevy::prelude::*;
@@ -31,6 +37,8 @@ pub struct Arsenal {
     pub chosen: [Option<usize>; 4],
     /// The chosen rune of each skill: none, the first, the second.
     pub runes: Vec<Option<bool>>,
+    /// How talents change the skills, by their index.
+    pub twists: Vec<(usize, Twist)>,
     /// Seconds until each skill can be used again.
     pub wait: Vec<f32>,
     pub resource: f32,
@@ -49,6 +57,8 @@ pub struct Arsenal {
     reap: f32,
     /// Seconds since the last wound.
     unhurt: f32,
+    /// What the spirit will be told when the gesture is done.
+    order: Option<Ordered>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -64,6 +74,7 @@ impl Arsenal {
             class,
             chosen: [None; 4],
             runes: vec![None; class.skills.len()],
+            twists: Vec::new(),
             wait: vec![0.0; class.skills.len()],
             resource: class.resource.start,
             most: class.resource.most,
@@ -76,6 +87,7 @@ impl Arsenal {
             earned: 0.0,
             reap: 0.0,
             unhurt: 100.0,
+            order: None,
         };
         arsenal.learn(level);
         arsenal
@@ -95,14 +107,39 @@ impl Arsenal {
         self.chosen[slot as usize].map(|index| (index, &self.class.skills[index]))
     }
 
+    /// Puts a skill into the slot it is made for.
+    pub fn choose(&mut self, index: usize, level: u32) -> bool {
+        let may = self
+            .class
+            .skills
+            .get(index)
+            .is_some_and(|skill| skill.level <= level);
+        if may {
+            self.chosen[self.class.skills[index].slot as usize] = Some(index);
+        }
+        may
+    }
+
+    /// Works one of its two runes into a skill, or takes it out again.
+    pub fn engrave(&mut self, index: usize, rune: Option<bool>, level: u32) -> bool {
+        let may = self
+            .class
+            .skills
+            .get(index)
+            .is_some_and(|skill| skill.rune_level() <= level);
+        if may {
+            self.runes[index] = rune;
+        }
+        may
+    }
+
     pub fn affords(&self, index: usize) -> bool {
         self.wait[index] <= 0.0 && self.resource >= self.class.skills[index].cost
     }
 
-    /// A skill's attack with the rune worked into it.
-    fn attack_of(&self, index: usize) -> Attack {
-        let skill = &self.class.skills[index];
-        let mut attack = skill.attack.clone();
+    /// An attack that belongs to a skill, with the rune and the talents worked into it.
+    fn work_into(&self, index: usize, attack: &Attack) -> Attack {
+        let mut attack = attack.clone();
         match self.rune(index) {
             Some(Rune::Expose) => attack.gift.expose = attack.gift.expose.max(4.0),
             Some(Rune::Hemorrhage) => attack.gift.bleed += 0.14,
@@ -120,7 +157,31 @@ impl Arsenal {
             }
             Some(Rune::Cleanse | Rune::Reap) | None => {}
         }
+        for (_, twist) in self.twists.iter().filter(|(own, _)| *own == index) {
+            twist.apply(&mut attack);
+        }
+        attack.source = Source::Skill;
         attack
+    }
+
+    /// How many more of the dead a skill raises.
+    fn more(&self, index: usize) -> u32 {
+        let own = self.twists.iter().filter(|(own, _)| *own == index);
+        own.map(|(_, twist)| match twist {
+            Twist::More(more) => *more,
+            _ => 0,
+        })
+        .sum()
+    }
+
+    /// Seconds a skill needs before it can be used again.
+    pub fn cooldown(&self, index: usize, sheet: &Sheet) -> f32 {
+        let own = self.twists.iter().filter(|(own, _)| *own == index);
+        let quicker = own.fold(1.0, |k, (_, twist)| match twist {
+            Twist::Quicker(share) => k * (1.0 - share),
+            _ => k,
+        });
+        self.class.skills[index].cooldown * quicker * (1.0 - sheet.cooling())
     }
 
     pub fn rune(&self, index: usize) -> Option<Rune> {
@@ -130,10 +191,14 @@ impl Arsenal {
 }
 
 /// The Soulbinder has given an order.
-#[derive(Message, Clone, Copy, Debug)]
+#[derive(Message, Clone, Debug)]
 pub struct Ordered {
     pub order: Order,
     pub aim: Vec2,
+    /// The blow that belongs to it.
+    pub attack: Option<Attack>,
+    /// How many more of the dead rise.
+    pub more: u32,
 }
 
 /// Something the hero could not do, for the interface to say why.
@@ -163,6 +228,8 @@ type Itself<'a> = (
     &'a mut Vitals,
     &'a mut Route,
     &'a Transform,
+    &'a Sheet,
+    &'a Memory,
 );
 
 /// Turns the wishes of the player into deeds.
@@ -170,12 +237,21 @@ pub fn fight(
     time: Res<Time>,
     intent: Res<Intent>,
     focus: Res<Focus>,
+    mut dice: ResMut<Dice>,
     mut hero: Query<Itself, With<Hero>>,
-    mut ordered: MessageWriter<Ordered>,
     mut refused: MessageWriter<Refused>,
 ) {
-    let Ok((mut arsenal, mut act, mut body, mut swing, mut vitals, mut route, place)) =
-        hero.single_mut()
+    let Ok((
+        mut arsenal,
+        mut act,
+        mut body,
+        mut swing,
+        mut vitals,
+        mut route,
+        place,
+        sheet,
+        memory,
+    )) = hero.single_mut()
     else {
         return;
     };
@@ -184,8 +260,9 @@ pub fn fight(
     for wait in &mut arsenal.wait {
         *wait = (*wait - dt).max(0.0);
     }
-    arsenal.evades = (arsenal.evades + dt / EVADE_BACK).min(EVADES);
-    let regen = arsenal.class.resource.regen;
+    let back = EVADE_BACK / (1.0 + sheet.get(Stat::Evade));
+    arsenal.evades = (arsenal.evades + dt / back).min(EVADES);
+    let regen = arsenal.class.resource.regen * (1.0 + sheet.get(Stat::Flow));
     arsenal.resource = (arsenal.resource + regen * dt).min(arsenal.most);
     arsenal.chain -= dt;
     arsenal.unhurt += dt;
@@ -211,7 +288,8 @@ pub fn fight(
             refused.write(Refused::NoFlask);
         } else if vitals.life < vitals.most && arsenal.sip.1 <= 0.0 {
             arsenal.flasks -= 1.0;
-            arsenal.sip = (vitals.most * FLASK.0 / FLASK.1, FLASK.1);
+            let gift = FLASK.0 * (1.0 + sheet.get(Stat::Flask));
+            arsenal.sip = (vitals.most * gift / FLASK.1, FLASK.1);
         }
     }
 
@@ -259,6 +337,7 @@ pub fn fight(
         && act.dazed <= 0.0
     {
         arsenal.wish = None;
+        arsenal.order = None;
         arsenal.evades -= 1.0;
         let way = if intent.walk != Vec2::ZERO {
             intent.walk.normalize()
@@ -281,7 +360,9 @@ pub fn fight(
             lunge: (EVADE_REACH, EVADE_SECS),
             tell: false,
             again: (0, 0.0),
+            stay: 0.0,
             look: "evade",
+            source: Source::Basic,
         };
         start(
             evade,
@@ -303,8 +384,17 @@ pub fn fight(
     {
         arsenal.wish = None;
         let skill = &arsenal.class.skills[index];
-        arsenal.resource -= skill.cost;
-        arsenal.wait[index] = skill.cooldown;
+        if skill.slot == Slot::Great {
+            if sheet.has(Virtue::Overflow) {
+                arsenal.wait.fill(0.0);
+            }
+            arsenal.wait[index] = arsenal.cooldown(index, sheet);
+        } else if sheet.has(Virtue::Echo) && dice.chance(0.20) {
+            arsenal.wait[index] = 0.0;
+        } else {
+            arsenal.resource -= skill.cost;
+            arsenal.wait[index] = arsenal.cooldown(index, sheet);
+        }
         arsenal.link = 0;
         arsenal.reap = 0.0;
         match arsenal.rune(index) {
@@ -320,64 +410,99 @@ pub fn fight(
         }
         vitals.elusive = vitals.elusive.max(skill.elusive);
         route.forget();
-        let attack = arsenal.attack_of(index);
+        let harder = (1.0 + sheet.get(Stat::Skill)) * memory.hunger();
+        let ready = |attack: &Attack| {
+            let mut attack = arsenal.work_into(index, attack);
+            attack.damage *= harder;
+            attack
+        };
+        let attack = ready(&skill.attack);
+        let order = skill.order.map(|order| Ordered {
+            order,
+            aim,
+            attack: skill.spirit.as_ref().map(ready),
+            more: arsenal.more(index),
+        });
+        arsenal.order = order;
         body.facing = (aim - at).x.atan2((aim - at).y);
         start(attack, &mut act, &mut body, &mut swing, at, aim, None, slow);
-        if let Some(order) = skill.order {
-            ordered.write(Ordered { order, aim });
-        }
         return;
     }
     let Some(aim) = route.strike.take() else {
         return;
     };
+    arsenal.order = None;
     if arsenal.chain <= 0.0 {
         arsenal.link = 0;
     }
     let basic = &arsenal.class.basic;
-    let attack = basic[arsenal.link % basic.len()].clone();
+    let mut attack = basic[arsenal.link % basic.len()].clone();
+    attack.damage *= (1.0 + sheet.get(Stat::Basic)) * memory.hunger();
+    let pace = slow * (1.0 + sheet.get(Stat::Haste));
     arsenal.link += 1;
-    arsenal.chain = (attack.windup + attack.recovery) / slow + CHAIN;
-    arsenal.earned = arsenal.class.resource.gain;
+    arsenal.chain = (attack.windup + attack.recovery) / pace + CHAIN;
+    arsenal.earned = arsenal.class.resource.gain * (1.0 + sheet.get(Stat::Flow));
     arsenal.reap = 0.0;
-    start(attack, &mut act, &mut body, &mut swing, at, aim, None, slow);
+    start(attack, &mut act, &mut body, &mut swing, at, aim, None, pace);
+}
+
+/// An order is given at the height of the gesture, not before.
+pub fn give_order(
+    mut performed: MessageReader<Performed>,
+    mut ordered: MessageWriter<Ordered>,
+    mut hero: Query<(Entity, &mut Arsenal), With<Hero>>,
+) {
+    let Ok((hero, mut arsenal)) = hero.single_mut() else {
+        return;
+    };
+    for _ in performed.read().filter(|deed| deed.by == hero) {
+        if let Some(order) = arsenal.bypass_change_detection().order.take() {
+            ordered.write(order);
+        }
+    }
 }
 
 /// What the hero gets for blows that meet somebody, and what a wound costs.
 pub fn reward(
     mut hurts: MessageReader<Hurt>,
     mut slain: MessageReader<Slain>,
-    mut hero: Query<(Entity, &mut Arsenal, &mut Vitals), With<Hero>>,
+    mut hero: Query<(Entity, &mut Arsenal, &mut Vitals, &Sheet), With<Hero>>,
 ) {
-    let Ok((hero, mut arsenal, mut vitals)) = hero.single_mut() else {
+    let Ok((hero, mut arsenal, mut vitals, sheet)) = hero.single_mut() else {
         return;
     };
     for hurt in hurts.read() {
         if hurt.to == hero {
             arsenal.unhurt = 0.0;
-        } else if hurt.by == Some(hero) && !hurt.drain {
-            let earned = std::mem::take(&mut arsenal.earned);
-            arsenal.resource = (arsenal.resource + earned).min(arsenal.most);
-            if arsenal.reap > 0.0 {
-                let reap = arsenal.reap;
-                vitals.heal(reap);
+        } else if hurt.by == Some(hero) && !hurt.drain && hurt.source != Source::Virtue {
+            if hurt.source == Source::Basic {
+                let earned = std::mem::take(&mut arsenal.earned);
+                arsenal.resource = (arsenal.resource + earned).min(arsenal.most);
+            }
+            vitals.heal(sheet.get(Stat::LifeOnHit));
+            if hurt.source == Source::Skill && arsenal.reap > 0.0 {
+                vitals.heal(arsenal.reap);
             }
         }
     }
     for _ in slain.read() {
         arsenal.flasks = (arsenal.flasks + 0.08).min(FLASKS);
+        vitals.heal(sheet.get(Stat::LifeOnKill));
     }
 }
 
-/// Everything a hero needs to fight.
-pub fn fighter(id: ClassId, level: u32) -> impl Bundle {
-    let class = id.class();
-    let mut vitals = Vitals::new(Side::Hero, class.life, class.poise);
-    vitals.armour = class.armour;
+/// Everything a hero needs to fight. The numbers come with the first tally.
+pub fn fighter(arsenal: Arsenal) -> impl Bundle {
+    let class = arsenal.class;
     let mut power = Power::plain(class.strength);
-    power.crit = 0.06;
-    power.crit_size = 1.75;
     power.far = class.passive.far;
     power.desperate = class.passive.desperate;
-    (Arsenal::new(id, level), vitals, power, Swing::default())
+    (
+        arsenal,
+        Vitals::new(Side::Hero, class.life, class.poise),
+        power,
+        Swing::default(),
+        Sheet::default(),
+        Memory::default(),
+    )
 }

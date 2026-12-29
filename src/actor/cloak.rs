@@ -1,0 +1,541 @@
+//! Cloaks: a sheet of points hangs from the shoulders, the air of the way takes it along,
+//! back and legs push it out. What is drawn is a finer sheet laid through the points.
+
+use super::figure::{Figure, pictures};
+use super::pose::Bone;
+use super::rig::{Looks, Rig};
+use super::skin::{FigureMaterial, Look, Wardrobe};
+use bevy::asset::{AssetLoader, LoadContext, RenderAssetUsages, io::Reader};
+use bevy::camera::primitives::Aabb;
+use bevy::camera::visibility::NoAutoAabb;
+use bevy::mesh::{Indices, MeshTag, PrimitiveTopology};
+use bevy::prelude::*;
+use serde::Deserialize;
+
+/// Points of the cloth across, as many as `Figure::cape` has, and down.
+const ACROSS: usize = 9;
+const DOWN: usize = 10;
+const POINTS: usize = ACROSS * DOWN;
+/// Drawn points for each one of the cloth.
+const FINE: usize = 3;
+const WIDE: usize = (ACROSS - 1) * FINE + 1;
+const LONG: usize = (DOWN - 1) * FINE + 1;
+
+/// How a cloak is cut: `figures/<name>.cloak`, with its pictures beside it.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Cut {
+    /// Metres from the shoulders to the hem of a grown person.
+    length: f32,
+    /// Width of the hem, compared with the shoulders.
+    hem: f32,
+    /// How deep the hem is torn, as a share of the length.
+    torn: f32,
+    #[serde(default)]
+    glow: (f32, f32, f32),
+}
+
+#[derive(Asset, TypePath)]
+pub struct Cloth {
+    cut: Cut,
+    pictures: [Handle<Image>; 3],
+}
+
+#[derive(Default, TypePath)]
+pub struct ClothLoader;
+
+impl AssetLoader for ClothLoader {
+    type Asset = Cloth;
+    type Settings = ();
+    type Error = BevyError;
+
+    async fn load(
+        &self,
+        reader: &mut dyn Reader,
+        _: &(),
+        context: &mut LoadContext<'_>,
+    ) -> Result<Cloth, BevyError> {
+        let mut bytes = Vec::new();
+        reader.read_to_end(&mut bytes).await?;
+        Ok(Cloth {
+            cut: ron::de::from_bytes(&bytes)?,
+            pictures: pictures(context).await?,
+        })
+    }
+
+    fn extensions(&self) -> &[&str] {
+        &["cloak"]
+    }
+}
+
+/// A cloak on somebody's shoulders.
+#[derive(Component)]
+pub struct Cloak {
+    name: &'static str,
+    pub drawn: Entity,
+    mesh: Handle<Mesh>,
+    /// Where it is sewn on and the way out of the back, in the axes of the chest.
+    pins: [Vec3; ACROSS],
+    back: Vec3,
+    /// Metres from the spine to the cloak.
+    depth: f32,
+    sheet: Sheet,
+    /// Share of the length that is left at every drawn column.
+    hem: [f32; WIDE],
+    clock: f32,
+}
+
+/// A part of the body the cloth cannot enter: from a point to another, thick there and there.
+struct Limb {
+    from: Vec3,
+    to: Vec3,
+    thick: (f32, f32),
+}
+
+/// What is around the cloth.
+struct Around {
+    limbs: Vec<Limb>,
+    /// Away from the back.
+    back: Vec3,
+    floor: f32,
+    wind: Vec3,
+    clock: f32,
+}
+
+/// The cloth: points in the world, in rows from the shoulders down.
+struct Sheet {
+    now: [Vec3; POINTS],
+    before: [Vec3; POINTS],
+    /// Distance of two neighbours in every row, and of two rows.
+    across: [f32; DOWN],
+    down: f32,
+    /// Seconds of the last step; none has been made yet at 0.
+    step: f32,
+}
+
+const GRAVITY: Vec3 = Vec3::new(0.0, -9.0, 0.0);
+/// How soon the air stops the cloth, per second.
+const DRAG: f32 = 2.1;
+const ROUNDS: usize = 4;
+/// Farther than this nobody walks between two pictures.
+const LEAP: f32 = 1.2;
+
+impl Sheet {
+    fn new(shoulders: f32, cut: &Cut, scale: f32) -> Self {
+        let last = (DOWN - 1) as f32;
+        Self {
+            now: [Vec3::ZERO; POINTS],
+            before: [Vec3::ZERO; POINTS],
+            across: std::array::from_fn(|row| {
+                let wide = 1.0 + (cut.hem - 1.0) * row as f32 / last;
+                shoulders * wide * scale / (ACROSS - 1) as f32
+            }),
+            down: cut.length * scale / last,
+            step: 0.0,
+        }
+    }
+
+    /// Lets it hang straight down.
+    fn hang(&mut self, pins: &[Vec3; ACROSS], back: Vec3) {
+        let middle = pins.iter().sum::<Vec3>() / ACROSS as f32;
+        for (i, point) in self.now.iter_mut().enumerate() {
+            let (row, column) = (i / ACROSS, i % ACROSS);
+            let wide = self.across[row] / self.across[0];
+            *point = middle + (pins[column] - middle) * wide.min(1.6)
+                - Vec3::Y * self.down * row as f32
+                + back * 0.02 * row as f32;
+        }
+        self.before = self.now;
+        self.step = 1.0 / 90.0;
+    }
+
+    fn advance(&mut self, pins: &[Vec3; ACROSS], around: &Around, dt: f32) {
+        if self.step == 0.0 || self.now[0].distance(pins[0]) > LEAP {
+            self.hang(pins, around.back);
+            for _ in 0..40 {
+                self.go(1.0 / 60.0, around);
+            }
+        }
+        let from: [Vec3; ACROSS] = std::array::from_fn(|i| self.now[i]);
+        let steps = (dt * 90.0).ceil().clamp(1.0, 5.0);
+        for k in 1..=steps as usize {
+            for (i, pin) in pins.iter().enumerate() {
+                self.now[i] = from[i].lerp(*pin, k as f32 / steps);
+            }
+            self.go(dt / steps, around);
+        }
+    }
+
+    fn go(&mut self, dt: f32, around: &Around) {
+        let slowed = 1.0 - (-DRAG * dt).exp();
+        for i in ACROSS..POINTS {
+            let (row, column) = ((i / ACROSS) as f32, (i % ACROSS) as f32);
+            let mut speed = (self.now[i] - self.before[i]) / self.step;
+            // The faster it goes through the air, the more it flutters.
+            let beat = around.clock * 8.0 - row * 0.9;
+            let flutter = (beat + column * 0.55).sin() + 0.6 * (beat * 1.7 - column * 0.8).sin();
+            let gust = around.back * flutter * (0.25 + 0.20 * speed.length().min(9.0));
+            speed += (around.wind + gust - speed) * slowed + GRAVITY * dt;
+            self.before[i] = self.now[i];
+            self.now[i] += speed * dt;
+        }
+        self.step = dt;
+        for _ in 0..ROUNDS {
+            self.pull_together();
+            self.keep_out(around);
+        }
+    }
+
+    /// Neighbours keep their distance; nothing hangs lower than the cloth is long.
+    fn pull_together(&mut self) {
+        for i in ACROSS..POINTS {
+            let (row, column) = (i / ACROSS, i % ACROSS);
+            if column > 0 {
+                self.join(i - 1, i, self.across[row], 0.5);
+            }
+            self.join(i - ACROSS, i, self.down, if row == 1 { 0.0 } else { 0.4 });
+            if row > 1 {
+                // It bends, but does not fold.
+                let gap = self.now[i] - self.now[i - 2 * ACROSS];
+                let least = self.down * 1.55;
+                if gap.length() < least {
+                    let wish = gap.normalize_or(Vec3::NEG_Y) * least;
+                    self.now[i] += (wish - gap) * 0.35;
+                }
+            }
+            let pin = self.now[column];
+            let most = self.down * row as f32 * 1.02;
+            self.now[i] = pin + (self.now[i] - pin).clamp_length_max(most);
+        }
+    }
+
+    /// Brings two points to their distance; the first one takes that share of the way.
+    fn join(&mut self, a: usize, b: usize, distance: f32, share: f32) {
+        let gap = self.now[b] - self.now[a];
+        let long = gap.length().max(1e-5);
+        let way = gap * ((long - distance) / long);
+        self.now[a] += way * share;
+        self.now[b] -= way * (1.0 - share);
+    }
+
+    fn keep_out(&mut self, around: &Around) {
+        for i in ACROSS..POINTS {
+            let mut p = self.now[i];
+            for limb in &around.limbs {
+                let long = limb.to - limb.from;
+                let t = ((p - limb.from).dot(long) / long.length_squared()).clamp(0.0, 1.0);
+                let nearest = limb.from + long * t;
+                let thick = limb.thick.0.lerp(limb.thick.1, t);
+                let off = p - nearest;
+                if off.length_squared() < thick * thick {
+                    p = nearest + off.normalize_or(around.back) * thick;
+                }
+            }
+            // Around the shoulders it stays behind the body, whatever the body does.
+            let row = i / ACROSS;
+            if let Some(trunk) = around.limbs.first().filter(|_| row < 7) {
+                let least = trunk.thick.0 * (0.8 - 0.22 * row as f32);
+                let depth = (p - trunk.from).dot(around.back);
+                p += around.back * (least - depth).max(0.0);
+            }
+            p.y = p.y.max(around.floor + 0.03);
+            self.now[i] = p;
+        }
+    }
+
+    /// The drawn sheet: places and directions of its surface.
+    fn draw(&self, hem: &[f32; WIDE]) -> (Vec<Vec3>, Vec<Vec3>) {
+        let mut places = vec![Vec3::ZERO; WIDE * LONG];
+        for (column, left) in hem.iter().enumerate() {
+            let across = taps(column as f32 / FINE as f32, ACROSS);
+            let line: [Vec3; DOWN] = std::array::from_fn(|row| {
+                let point = |(i, share): (usize, f32)| self.now[row * ACROSS + i] * share;
+                across.map(point).iter().sum()
+            });
+            for row in 0..LONG {
+                let down = taps(row as f32 / FINE as f32 * left, DOWN);
+                places[row * WIDE + column] = down.map(|(i, share)| line[i] * share).iter().sum();
+            }
+        }
+        let normals = (0..WIDE * LONG)
+            .map(|i| {
+                let (row, column) = (i / WIDE, i % WIDE);
+                let at = |row: usize, column: usize| places[row * WIDE + column];
+                let u = at(row, (column + 1).min(WIDE - 1)) - at(row, column.saturating_sub(1));
+                let v = at((row + 1).min(LONG - 1), column) - at(row.saturating_sub(1), column);
+                u.cross(v).normalize_or(Vec3::NEG_Z)
+            })
+            .collect();
+        (places, normals)
+    }
+}
+
+/// The four points a smooth line runs between at a place, and what each counts.
+fn taps(at: f32, count: usize) -> [(usize, f32); 4] {
+    let first = (at as usize).min(count - 2);
+    let t = at - first as f32;
+    let (t2, t3) = (t * t, t * t * t);
+    let near = |i: isize| (first as isize + i).clamp(0, count as isize - 1) as usize;
+    [
+        (near(-1), 0.5 * (-t3 + 2.0 * t2 - t)),
+        (near(0), 0.5 * (3.0 * t3 - 5.0 * t2 + 2.0)),
+        (near(1), 0.5 * (-3.0 * t3 + 4.0 * t2 + t)),
+        (near(2), 0.5 * (t3 - t2)),
+    ]
+}
+
+/// Share of the length that is left at a column: rags of different length with rifts between.
+fn tatters(torn: f32) -> [f32; WIDE] {
+    std::array::from_fn(|column| {
+        let x = column as f32;
+        let rags = 0.5 + 0.5 * (x * 0.9).sin() * (x * 0.37 + 1.0).cos();
+        let rift = [5, 11, 12, 19].contains(&column) as u8 as f32;
+        1.0 - torn * (rags * 0.35 + rift * 0.65)
+    })
+}
+
+fn blank() -> Mesh {
+    let mut layout = Vec::with_capacity(WIDE * LONG);
+    let mut corners = Vec::with_capacity((WIDE - 1) * (LONG - 1) * 6);
+    for row in 0..LONG {
+        for column in 0..WIDE {
+            layout.push([
+                column as f32 / (WIDE - 1) as f32,
+                row as f32 / (LONG - 1) as f32,
+            ]);
+            if row > 0 && column > 0 {
+                let d = (row * WIDE + column) as u16;
+                let (a, b, c) = (d - WIDE as u16 - 1, d - WIDE as u16, d - 1);
+                corners.extend([a, b, c, b, d, c]);
+            }
+        }
+    }
+    Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
+    )
+    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, vec![Vec3::ZERO; WIDE * LONG])
+    .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![Vec3::Y; WIDE * LONG])
+    .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, layout)
+    .with_inserted_indices(Indices::U16(corners))
+}
+
+/// Sews a cloak on whoever should wear one, and takes off the wrong ones.
+pub fn sew(
+    mut commands: Commands,
+    server: Res<AssetServer>,
+    cloths: Res<Assets<Cloth>>,
+    figures: Res<Assets<Figure>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<FigureMaterial>>,
+    mut wardrobe: ResMut<Wardrobe>,
+    bodies: Query<(Entity, &Looks, &Rig, Option<&Cloak>)>,
+) {
+    for (body, looks, rig, worn) in &bodies {
+        if worn.map(|cloak| cloak.name) == looks.cloak {
+            continue;
+        }
+        if let Some(old) = worn {
+            commands.entity(old.drawn).despawn();
+            commands.entity(body).remove::<Cloak>();
+        }
+        let Some(name) = looks.cloak else { continue };
+        let cloth = wardrobe
+            .cloths
+            .entry(name)
+            .or_insert_with(|| server.load(format!("figures/{name}.cloak")));
+        let (Some(cloth), Some(figure)) = (cloths.get(&*cloth), figures.get(&rig.figure)) else {
+            continue;
+        };
+        let material = wardrobe.materials.entry(name).or_insert_with(|| {
+            let look = Look {
+                glow: Vec3::from(cloth.cut.glow).extend(0.0),
+                ..looks.kind.look()
+            };
+            materials.add(FigureMaterial::new(cloth.pictures.clone(), look))
+        });
+        let mesh = meshes.add(blank());
+        let drawn = commands
+            .spawn((
+                Mesh3d(mesh.clone()),
+                MeshMaterial3d(material.clone()),
+                MeshTag(0),
+                Aabb {
+                    center: Vec3::Y.into(),
+                    half_extents: Vec3::splat(2.2).into(),
+                },
+                NoAutoAabb,
+                ChildOf(body),
+            ))
+            .id();
+        let chest = figure.rest[Bone::Chest as usize];
+        let depth = chest.at.z - figure.cape[ACROSS / 2].z;
+        let shoulders: f32 = figure.cape.windows(2).map(|p| p[0].distance(p[1])).sum();
+        commands.entity(body).insert(Cloak {
+            name,
+            drawn,
+            mesh,
+            pins: std::array::from_fn(|i| chest.turn.inverse() * (figure.cape[i] - chest.at)),
+            back: chest.turn.inverse() * Vec3::NEG_Z,
+            depth: (depth - 0.01).clamp(0.08, 0.24),
+            sheet: Sheet::new(shoulders, &cloth.cut, looks.scale()),
+            hem: tatters(cloth.cut.torn),
+            clock: 0.0,
+        });
+    }
+}
+
+/// Moves the cloth.
+pub fn blow(
+    time: Res<Time>,
+    page: Res<State<crate::Page>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut bodies: Query<(&Transform, &Looks, &Rig, &mut Cloak)>,
+) {
+    let dt = time.delta_secs().min(0.05);
+    if dt <= 0.0 || *page.get() != crate::Page::None {
+        return;
+    }
+    for (place, looks, rig, mut cloak) in &mut bodies {
+        let cloak = &mut *cloak;
+        cloak.clock += dt;
+        let scale = looks.scale();
+        let world = |at: Vec3| place.transform_point(at * scale);
+        let bone = |bone: Bone| world(rig.spots[bone as usize].at);
+        let chest = rig.spots[Bone::Chest as usize];
+        let pins = cloak.pins.map(|pin| world(chest.point(pin)));
+        let limb = |from, to, a: f32, b: f32| Limb {
+            from: bone(from),
+            to: bone(to),
+            thick: (a * scale, b * scale),
+        };
+        let clock = cloak.clock;
+        let breeze = Vec3::new(0.55, 0.0, 0.25) * (0.6 + 0.5 * (clock * 0.7).sin());
+        let around = Around {
+            limbs: vec![
+                limb(Bone::Chest, Bone::Hips, cloak.depth, 0.17),
+                limb(Bone::ThighL, Bone::CalfL, 0.12, 0.09),
+                limb(Bone::ThighR, Bone::CalfR, 0.12, 0.09),
+                limb(Bone::CalfL, Bone::FootL, 0.09, 0.08),
+                limb(Bone::CalfR, Bone::FootR, 0.09, 0.08),
+                limb(Bone::ArmL, Bone::ForearmL, 0.08, 0.06),
+                limb(Bone::ArmR, Bone::ForearmR, 0.08, 0.06),
+            ],
+            back: place.rotation * chest.turn * cloak.back,
+            floor: place.translation.y,
+            wind: breeze,
+            clock,
+        };
+        cloak.sheet.advance(&pins, &around, dt);
+        let (places, normals) = cloak.sheet.draw(&cloak.hem);
+        let Some(mut mesh) = meshes.get_mut(&cloak.mesh) else {
+            continue;
+        };
+        // The sheet hangs on the body: its axes are the body's.
+        let home = place.rotation.inverse();
+        let places: Vec<Vec3> = places
+            .into_iter()
+            .map(|at| home * (at - place.translation) / place.scale)
+            .collect();
+        let normals: Vec<Vec3> = normals.into_iter().map(|way| home * way).collect();
+        mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, places);
+        mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, normals);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pins(at: Vec3) -> [Vec3; ACROSS] {
+        std::array::from_fn(|i| at + Vec3::new(i as f32 * 0.05 - 0.2, 1.45, -0.13))
+    }
+
+    fn around() -> Around {
+        let limb = |from: [f32; 3], to: [f32; 3], thick| Limb {
+            from: from.into(),
+            to: to.into(),
+            thick: (thick, thick),
+        };
+        Around {
+            limbs: vec![
+                limb([0.0, 1.3, 0.0], [0.0, 0.95, 0.0], 0.12),
+                limb([0.1, 0.9, 0.0], [0.1, 0.1, -0.2], 0.10),
+            ],
+            back: Vec3::NEG_Z,
+            floor: 0.0,
+            wind: Vec3::ZERO,
+            clock: 0.0,
+        }
+    }
+
+    fn sheet() -> Sheet {
+        let cut = Cut {
+            length: 1.1,
+            hem: 1.8,
+            torn: 0.2,
+            glow: default(),
+        };
+        Sheet::new(0.4, &cut, 1.0)
+    }
+
+    fn walked(speed: f32, seconds: f32) -> (Sheet, Vec3) {
+        let mut sheet = sheet();
+        let (dt, mut at, mut now) = (1.0 / 60.0, Vec3::ZERO, 0.0);
+        while now < seconds {
+            let mut around = around();
+            for limb in &mut around.limbs {
+                limb.from += at;
+                limb.to += at;
+            }
+            around.clock = now;
+            sheet.advance(&pins(at), &around, dt);
+            at.z += speed * dt;
+            now += dt;
+        }
+        (sheet, at)
+    }
+
+    #[test]
+    fn a_cloak_hangs_down_and_is_as_long_as_it_was_cut() {
+        let (sheet, _) = walked(0.0, 2.0);
+        let hem = sheet.now[POINTS - ACROSS / 2 - 1];
+        assert!((1.45 - hem.y - 1.1).abs() < 0.12, "{hem}");
+        assert!(hem.z < -0.05 && hem.z > -0.6, "{hem}");
+    }
+
+    #[test]
+    fn it_flies_behind_a_runner() {
+        let (sheet, at) = walked(7.0, 1.5);
+        let hem = sheet.now[POINTS - ACROSS / 2 - 1] - at;
+        assert!(hem.z < -0.55 && hem.y > 0.5, "{hem}");
+    }
+
+    #[test]
+    fn it_never_enters_the_body() {
+        let (sheet, at) = walked(4.0, 1.0);
+        for limb in around().limbs {
+            for point in &sheet.now[ACROSS..] {
+                let p = *point - at;
+                let long = limb.to - limb.from;
+                let t = ((p - limb.from).dot(long) / long.length_squared()).clamp(0.0, 1.0);
+                assert!(p.distance(limb.from + long * t) > limb.thick.0 * 0.7, "{p}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_drawn_sheet_runs_through_the_points() {
+        let (sheet, _) = walked(3.0, 0.5);
+        let (places, normals) = sheet.draw(&[1.0; WIDE]);
+        for row in 0..DOWN {
+            for column in 0..ACROSS {
+                let drawn = places[row * FINE * WIDE + column * FINE];
+                assert!(drawn.distance(sheet.now[row * ACROSS + column]) < 1e-3);
+            }
+        }
+        // It looks away from the back.
+        assert!(normals[WIDE * 6 + WIDE / 2].z < -0.3);
+        assert_eq!(places.len(), blank().count_vertices());
+    }
+}

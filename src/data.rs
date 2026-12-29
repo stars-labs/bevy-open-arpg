@@ -8,10 +8,17 @@ pub fn load_ron<T: DeserializeOwned>(name: &str) -> T {
     ron::de::from_bytes(&bytes).unwrap_or_else(|error| panic!("assets/data/{name}: {error}"))
 }
 
+/// The folder that holds `assets`: where the program was built, or what the engine's own
+/// variable says.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn home() -> String {
+    std::env::var("BEVY_ASSET_ROOT").unwrap_or_else(|_| env!("CARGO_MANIFEST_DIR").to_string())
+}
+
 /// The bytes of a file under `assets`.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn asset_bytes(path: &str) -> Vec<u8> {
-    let file = format!("{}/assets/{path}", env!("CARGO_MANIFEST_DIR"));
+    let file = format!("{}/assets/{path}", home());
     std::fs::read(&file).unwrap_or_else(|error| panic!("{file}: {error}"))
 }
 
@@ -25,5 +32,37 @@ pub fn asset_bytes(path: &str) -> Vec<u8> {
             }
         };
     }
-    built_in!("models/kit.ron", "maps/reliquary.map")
+    built_in!(
+        "data/chapters.ron",
+        "data/classes.ron",
+        "data/companions.ron",
+        "data/figures.ron",
+        "data/foes.ron",
+        "data/folk.ron",
+        "data/loot.ron",
+        "data/moods.ron",
+        "data/sites.ron",
+        "data/sounds.ron",
+        "data/talents.ron",
+        "models/kit.ron",
+        "maps/reliquary.map",
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_web_has_every_rule_file_built_in() {
+        let root = env!("CARGO_MANIFEST_DIR");
+        for (folder, ending) in [("data", "ron"), ("maps", "map")] {
+            for file in std::fs::read_dir(format!("{root}/assets/{folder}")).unwrap() {
+                let name = file.unwrap().file_name().into_string().unwrap();
+                let entry = format!("\"{folder}/{name}\"");
+                assert!(
+                    !name.ends_with(ending) || include_str!("data.rs").contains(&entry),
+                    "{entry} is not built in"
+                );
+            }
+        }
+    }
 }

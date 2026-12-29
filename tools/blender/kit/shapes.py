@@ -87,6 +87,7 @@ class Mesh:
 
     def add(self, p, n, f, mat, tint=1.0, seed=None, uv=None):
         p, n = np.asarray(p, float), unit(n)
+        n[~n.any(1)] = UP
         count = len(p)
         tint = np.broadcast_to(np.asarray(tint, float), (count, 3)) if np.ndim(tint) else np.full((count, 3), float(tint))
         seed = self.rng.random() if seed is None else seed

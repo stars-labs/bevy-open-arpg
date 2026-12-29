@@ -4,6 +4,7 @@
 use super::blow::{Blow, Gift, Kind, Side, Vitals};
 use super::shape::Shape;
 use super::shot::Shot;
+use super::wave::{Warded, Wave};
 use super::zone::Zone;
 use crate::actor::{Act, Body, Deed, Struck};
 use crate::dice::Dice;
@@ -17,6 +18,20 @@ pub type Word = &'static str;
 
 pub fn name<'de, D: Deserializer<'de>>(from: D) -> Result<Word, D::Error> {
     String::deserialize(from).map(|name| &*name.leak())
+}
+
+/// A name that may be left out.
+pub fn held<'de, D: Deserializer<'de>>(from: D) -> Result<Option<Word>, D::Error> {
+    name(from).map(Some)
+}
+
+/// What a blow comes from. Virtues answer to blows, but never to their own.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Source {
+    #[default]
+    Basic,
+    Skill,
+    Virtue,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -53,9 +68,14 @@ pub struct Attack {
     /// Further blows, and the seconds between them.
     #[serde(default)]
     pub again: (u32, f32),
+    /// Seconds the ground it struck stays harmful.
+    #[serde(default)]
+    pub stay: f32,
     /// The effect that shows it.
     #[serde(default, deserialize_with = "name")]
     pub look: Word,
+    #[serde(skip)]
+    pub source: Source,
 }
 
 fn one() -> f32 {
@@ -90,7 +110,18 @@ pub enum What {
     },
     Shots(Volley),
     Blast(Blast),
-    /// Only its effect counts: a shout, a ward, a call.
+    /// A ring runs outwards from the attacker and hits whom it passes.
+    Wave {
+        range: f32,
+        /// Metres per second.
+        speed: f32,
+    },
+    /// Everyone of the own side around gets a barrier: a share of their life.
+    Ward {
+        radius: f32,
+        share: f32,
+    },
+    /// Only its effect counts: a shout, a call.
     Nothing,
 }
 
@@ -154,7 +185,8 @@ impl What {
             Self::Leap { range, .. } | Self::Blink { range, .. } => *range,
             Self::Shots(volley) => volley.range,
             Self::Blast(blast) => blast.range,
-            Self::Nothing => f32::INFINITY,
+            Self::Wave { range, .. } => *range,
+            Self::Ward { .. } | Self::Nothing => f32::INFINITY,
         }
     }
 }
@@ -198,6 +230,7 @@ pub struct Payload {
     pub shake: f32,
     pub gift: Gift,
     pub look: &'static str,
+    pub source: Source,
 }
 
 impl Payload {
@@ -224,6 +257,7 @@ impl Payload {
             push: way * self.push,
             shake: self.shake * if crit { 1.5 } else { 1.0 },
             gift: self.gift,
+            source: self.source,
         }
     }
 }
@@ -242,8 +276,9 @@ pub struct Active {
     pub prey: Option<Entity>,
     /// Metres it is carried.
     carry: f32,
-    /// Who has been cut on the way.
+    /// Who has been cut on the way, and where the ground was last set alight.
     cut: Vec<Entity>,
+    trail: Option<Vec2>,
     /// Where a blink ends.
     arrive: Option<Vec2>,
 }
@@ -263,6 +298,10 @@ impl Active {
                 self.from,
             )),
             What::Leap { radius, .. } => Some((Shape::Ring { radius }, end)),
+            // It bursts where the attacker leaves.
+            What::Blink { radius, .. } => Some((Shape::Ring { radius }, self.from)),
+            // Where its ring begins.
+            What::Wave { .. } => Some((Shape::Ring { radius: 1.6 }, end)),
             _ => None,
         }
     }
@@ -308,6 +347,7 @@ pub fn start(
         prey,
         carry,
         cut: Vec::new(),
+        trail: None,
         arrive: None,
     });
 }
@@ -398,13 +438,14 @@ pub fn perform(
     mut struck: MessageReader<Struck>,
     mut blows: MessageWriter<Blow>,
     mut performed: MessageWriter<Performed>,
+    mut warded: MessageWriter<Warded>,
     mut dice: ResMut<Dice>,
     ground: Res<Ground>,
-    mut attackers: Query<(&mut Swing, &Power, &Vitals, &Body, &Transform)>,
+    mut attackers: Query<(&mut Swing, &Act, &Power, &Vitals, &Body, &Transform)>,
     targets: Targets,
 ) {
     for Struck(entity) in struck.read() {
-        let Ok((mut swing, power, vitals, body, place)) = attackers.get_mut(*entity) else {
+        let Ok((mut swing, act, power, vitals, body, place)) = attackers.get_mut(*entity) else {
             continue;
         };
         let Some(active) = &mut swing.0 else { continue };
@@ -426,6 +467,7 @@ pub fn perform(
             shake: attack.shake,
             gift: attack.gift,
             look: attack.look,
+            source: attack.source,
         };
         // Where a cast lands: no farther than it reaches, and not behind a wall.
         let within = |range: f32| {
@@ -442,8 +484,17 @@ pub fn perform(
                     let away = (there - at).normalize_or(way).lerp(way, 0.35);
                     blows.write(load.blow(to, there, away.normalize_or(way), &mut dice));
                 }
+                if attack.stay > 0.0 && act.is_last_beat() {
+                    let (spots, radius) = shape.cover(at, way);
+                    for spot in spots {
+                        commands.spawn(Zone::lingering(load, radius, attack.stay, spot));
+                    }
+                }
             }
             What::Leap { radius, .. } => {
+                if attack.stay > 0.0 {
+                    commands.spawn(Zone::lingering(load, radius, attack.stay, at));
+                }
                 aim = at;
                 let ring = Shape::Ring { radius };
                 for (to, there) in touched(&targets, &ground, vitals.side, ring, at, way) {
@@ -469,7 +520,8 @@ pub fn perform(
                     commands.spawn(Shot::new(load, volley, at, way, active.prey, body.radius));
                 }
             }
-            What::Blast(blast) => {
+            What::Blast(mut blast) => {
+                blast.stay = blast.stay.max(attack.stay);
                 aim = within(blast.range);
                 for i in 0..blast.count {
                     let spot = if i == 0 && blast.count < 3 {
@@ -479,6 +531,17 @@ pub fn perform(
                     };
                     commands.spawn(Zone::new(load, blast, spot, i));
                 }
+            }
+            What::Wave { range, speed } => {
+                commands.spawn(Wave::new(load, range, speed, at));
+            }
+            What::Ward { radius, share } => {
+                let friends = targets.iter().filter(|(to, own, _, place)| {
+                    *to != *entity
+                        && own.side == vitals.side
+                        && place.translation.xz().distance(at) < radius
+                });
+                warded.write_batch(friends.map(|(to, ..)| Warded { to, share }));
             }
             What::Rush { .. } | What::Nothing => {}
         }
@@ -495,6 +558,7 @@ pub fn perform(
 
 /// A rush cuts everyone at the moment the attacker passes them.
 pub fn cut_through(
+    mut commands: Commands,
     mut blows: MessageWriter<Blow>,
     mut dice: ResMut<Dice>,
     ground: Res<Ground>,
@@ -522,11 +586,17 @@ pub fn cut_through(
             shake: attack.shake,
             gift: attack.gift,
             look: attack.look,
+            source: attack.source,
         };
         let ahead = Shape::Lane {
             length: body.radius + 0.5,
             width,
         };
+        let far = |last: Vec2| last.distance(at) > width * 0.6;
+        if attack.stay > 0.0 && active.trail.is_none_or(far) {
+            commands.spawn(Zone::lingering(load, width * 0.55, attack.stay, at));
+            active.trail = Some(at);
+        }
         for (to, there) in touched(&targets, &ground, vitals.side, ahead, at, way) {
             if active.cut.contains(&to) {
                 continue;

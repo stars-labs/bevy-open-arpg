@@ -106,7 +106,8 @@ impl Stage {
                     .chain()
                     .before(UiSystems::Focus),
             )
-            .add_systems(PreUpdate, aim_ui_at_image.after(UiSystems::Focus));
+            .add_systems(PreUpdate, aim_ui_at_image.after(UiSystems::Focus))
+            .add_systems(PostStartup, draw_into_image);
         let window = app
             .world_mut()
             .spawn((
@@ -290,6 +291,18 @@ fn aim_ui_at_window(mut targets: Query<&mut RenderTarget, With<Camera3d>>) {
     for mut target in &mut targets {
         *target.bypass_change_detection() = RenderTarget::default();
     }
+}
+
+/// The game's camera fills the picture instead of a window.
+fn draw_into_image(
+    mut commands: Commands,
+    offscreen: Res<Offscreen>,
+    camera: Single<Entity, With<Camera3d>>,
+) {
+    commands.entity(*camera).insert((
+        bevy::camera::RenderTarget::from(offscreen.image.clone()),
+        bevy::camera::ShadowLodOrigin,
+    ));
 }
 
 fn aim_ui_at_image(

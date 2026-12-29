@@ -4,11 +4,14 @@
 mod blows;
 mod canvas;
 mod casts;
+mod finds;
 mod flash;
 mod marks;
 mod motes;
+mod oaths;
 mod props;
 mod ribbon;
+mod waves;
 
 pub use flash::Flashes;
 pub use marks::{Mark, MarkList, Sign};
@@ -25,6 +28,11 @@ use bevy::prelude::*;
 use canvas::Canvas;
 use ribbon::Traces;
 
+/// Effects are made here: after what was shown for one frame is forgotten, before the
+/// rest moves on.
+#[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct FxSet;
+
 pub struct FxPlugin;
 
 impl Plugin for FxPlugin {
@@ -39,9 +47,19 @@ impl Plugin for FxPlugin {
             .add_systems(
                 Update,
                 (
+                    forget.before(FxSet),
+                    (
+                        finds::lay_out,
+                        finds::shimmer,
+                        finds::taken,
+                        oaths::arcs,
+                        oaths::bell,
+                        oaths::curses,
+                    ),
                     (
                         blows::show_blows,
                         casts::performed,
+                        casts::wards,
                         casts::coming,
                         casts::fallen,
                         casts::landed,
@@ -49,11 +67,12 @@ impl Plugin for FxPlugin {
                         casts::still_burning,
                         casts::rushing,
                         casts::evading,
+                        waves::waves,
                         blows::ashes,
                         blows::afflicted,
                         props::move_props,
                     ),
-                    pass,
+                    pass.after(FxSet),
                 )
                     .chain()
                     .after(BlowSet)
@@ -249,6 +268,12 @@ impl Fx<'_, '_> {
     pub fn shake(&mut self, at: Vec3, power: f32) {
         self.view.shake(at, power);
     }
+}
+
+/// What was shown for one frame is shown again only if somebody asks for it again.
+fn forget(mut motes: ResMut<Motes>, mut marks: ResMut<MarkList>) {
+    motes.forget();
+    marks.forget();
 }
 
 fn pass(

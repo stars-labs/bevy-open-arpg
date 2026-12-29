@@ -84,6 +84,35 @@ fn cells(p: vec2<f32>) -> vec2<f32> {
     return vec2(edge, hash21(i + mine));
 }
 
+// Cracks from a blow in the middle: a few long ones that wander, and finer ones that
+// begin farther out. 1 in a crack, 0 beside it.
+fn fracture(p: vec2<f32>, reach: f32, seed: f32) -> f32 {
+    let r = length(p);
+    let turn = atan2(p.y, p.x) / TAU + 0.5;
+    var open = 0.0;
+    for (var level = 0; level < 2; level += 1) {
+        let count = 9.0 + 12.0 * f32(level);
+        let own = seed * 37.0 + f32(level) * 5.0;
+        for (var k = -1; k <= 1; k += 1) {
+            let id = (floor(turn * count) + f32(k) + count) % count;
+            let long = reach * (0.55 + 0.45 * hash21(vec2(id, own + 3.0)));
+            let begin = f32(level) * reach * (0.15 + 0.35 * hash21(vec2(id, own + 7.0)));
+            if r > long || r < begin {
+                continue;
+            }
+            let angle = (id + 0.15 + 0.7 * hash21(vec2(id, own))) / count;
+            var off = turn - angle;
+            off -= round(off);
+            let wander = (noise(vec2(r * 1.5 + id * 13.0, own)) - 0.5) * 0.9 + (noise(vec2(r * 5.5 + id * 7.0, own + 9.0)) - 0.5) * 0.28;
+            let side = abs(off * TAU * r - wander * min(r, 1.4) * 0.7);
+            let share = (r - begin) / (long - begin);
+            let wide = mix(0.085, 0.045, f32(level)) * (1.0 - share) * smoothstep(0.0, 0.12, share + 0.06) + 0.004;
+            open = max(open, smoothstep(wide + 0.012, wide * 0.35, side));
+        }
+    }
+    return open;
+}
+
 fn band(x: f32, at: f32, width: f32) -> f32 {
     let d = (x - at) / width;
     return exp(-d * d);
@@ -233,6 +262,35 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
             return vec4(c * body, body * cover);
         }
 
+        // Lightning between two points; uv.y runs from one to the other.
+        case 12: {
+            let y = in.uv.y;
+            let tick = floor(t * 24.0) + seed * 90.0;
+            let ends = sqrt(max(4.0 * y * (1.0 - y), 0.0));
+            let bend = (noise(vec2(y * 5.0, tick)) - 0.5) * 1.1 + (noise(vec2(y * 17.0, tick + 9.0)) - 0.5) * 0.55;
+            let x = abs(q.x - bend * ends);
+            let core = exp(-x * x * 260.0);
+            let veil = exp(-x * 7.0) * 0.32;
+            let twig = abs(q.x - (noise(vec2(y * 9.0, tick + 31.0)) - 0.5) * 1.9 * ends);
+            let side = exp(-twig * twig * 520.0) * 0.45 * step(0.45, noise(vec2(y * 3.0, tick + 5.0)));
+            return vec4(c * (core * 2.2 + veil + side), 0.0);
+        }
+
+        // A hole into another place: dark, with light that turns down into it.
+        case 13: {
+            if r > 1.0 {
+                return vec4(0.0);
+            }
+            let turn = atan2(q.y, q.x) / TAU;
+            let swirl = turn + 0.35 / (r + 0.25) - t * 0.05;
+            let wind = noise(vec2(fract(swirl) * 9.0, r * 3.0 - t * 0.25)) * 0.6 + noise(vec2(fract(swirl * 2.0) * 13.0, r * 7.0 + t * 0.4)) * 0.4;
+            let thread = smoothstep(0.52, 0.95, wind) * smoothstep(0.10, 0.55, r);
+            let rim = pow(r, 6.0) * smoothstep(1.0, 0.94, r);
+            let mist = r * r * 0.22;
+            let stars = pow(noise(q * 19.0 + vec2(t * 0.05, 0.0)), 18.0) * (1.0 - r) * 9.0;
+            return vec4(c * (thread * 0.75 + rim * 1.9 + mist + stars), cover * smoothstep(1.0, 0.93, r));
+        }
+
         // ---- what lies on the ground; uv in metres, y ahead of the attacker
 
         // Where a blow is about to fall: sweep, ring, lane. `age` is how near it is.
@@ -252,9 +310,9 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
             let crust = cloud(in.world.xz * 2.4 + vec2(t * 0.10, -t * 0.07));
             let vein = smoothstep(0.62, 0.35, crust);
             let inside = smoothstep(-0.02, 0.10, o.x);
-            let glow = line * 2.2 + hem * 0.30 + (filled * (0.13 + 0.34 * vein) + front * 0.9) * inside;
-            let pulse = 1.0 + 0.9 * smoothstep(0.86, 1.0, age);
-            return vec4(c * glow * born * pulse, inside * (0.22 + 0.22 * filled) * born * cover);
+            let glow = line * 1.1 + hem * 0.14 + (filled * (0.05 + 0.13 * vein) + front * 0.5) * inside;
+            let pulse = 1.0 + 0.8 * smoothstep(0.86, 1.0, age);
+            return vec4(c * glow * born * pulse, inside * (0.30 + 0.24 * filled) * born * cover);
         }
         // Burnt ground; embers die in its cracks.
         case 19: {
@@ -272,17 +330,15 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
             if d > 1.0 {
                 return vec4(0.0);
             }
-            let turn = atan2(in.uv.y, in.uv.x);
-            let bent = in.uv + (vec2(noise(in.uv * 1.7 + seed * 9.0), noise(in.uv * 1.7 + 40.0 + seed * 9.0)) - 0.5) * 0.5;
-            let plates = cells(bent * (1.5 + 0.4 * (1.0 - d)) + seed * 30.0);
-            let rays = abs(fract(turn / TAU * 9.0 + noise(vec2(d * 5.0 + seed * 40.0, floor(turn / TAU * 9.0) * 7.0)) * 0.7) - 0.5) * d * in.more.x * 1.2;
             let open = min(age * 14.0, 1.0);
-            let thin = (1.0 - d) * open;
-            let crack = max(smoothstep(0.085 * thin + 0.012, 0.0, plates.x) * smoothstep(1.0, 0.72, d), smoothstep(0.10 * thin + 0.01, 0.0, rays));
-            let shade = crack * smoothstep(1.0, 0.8, age);
-            let tilt = (plates.y - 0.5) * 0.35 * (1.0 - d) * smoothstep(1.0, 0.8, age);
-            let hot = crack * (1.0 - d * 0.7) * exp(-age * 6.0) * warm;
-            return vec4(c * hot * 2.2 + vec3(0.05, 0.055, 0.07) * max(tilt, 0.0), max(shade * 0.92, max(-tilt, 0.0) * 0.8) * cover);
+            let old = smoothstep(1.0, 0.8, age);
+            let gap = fracture(in.uv, in.more.x * open, seed);
+            // The far lip of a crack catches the light.
+            let lip = max(fracture(in.uv + vec2(0.035, -0.045), in.more.x * open, seed) - gap, 0.0);
+            let crater = smoothstep(0.34, 0.0, d + (noise(in.uv * 2.3 + seed * 9.0) - 0.5) * 0.25);
+            let hot = (gap * (1.0 - d * 0.6) + crater * 0.25) * exp(-age * 5.0) * warm;
+            let dark = max(gap, crater * 0.45) * old;
+            return vec4(heat(hot * 1.3, c) + vec3(0.075, 0.085, 0.12) * lip * old, dark * 0.94 * cover);
         }
         // The same along a line.
         case 21: {
@@ -369,6 +425,35 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
             let grain = noise(in.uv * 17.0);
             let a = smoothstep(0.95, 0.25, d + (rag - 0.5) * 1.1) * (0.7 + 0.3 * grain) * smoothstep(1.0, 0.7, age) * smoothstep(0.0, 0.06, age);
             return vec4(c * a * cover, a * cover);
+        }
+        // The broken ring at the feet of somebody marked.
+        case 27: {
+            let radius = in.more.x;
+            let d = length(in.uv) / radius;
+            if d > 1.0 {
+                return vec4(0.0);
+            }
+            let turn = atan2(in.uv.y, in.uv.x) / TAU + t * 0.06 / radius;
+            let w = 0.030 / radius;
+            let gaps = smoothstep(0.10, 0.16, abs(fract(turn * 5.0) - 0.5));
+            let teeth = smoothstep(0.30, 0.22, abs(fract(turn * 30.0) - 0.5));
+            let ink = band(d, 0.90, w) * gaps + band(d, 0.82, w * 1.5) * teeth * 0.55;
+            let pool = smoothstep(1.0, 0.55, d) * 0.10 + band(d, 0.88, 0.12) * 0.12;
+            let life = 0.85 + 0.15 * sin(t * 3.0 + seed * 20.0);
+            return vec4(c * (ink * 1.5 + pool) * life, min(ink, 1.0) * 0.35);
+        }
+        // A ring that runs outwards: a bright crest, and the ground still ringing behind it.
+        case 28: {
+            let behind = in.more.y - length(in.uv);
+            if behind < -0.12 || behind > 2.2 {
+                return vec4(0.0);
+            }
+            let turn = atan2(in.uv.y, in.uv.x) / TAU;
+            let rag = noise(vec2(turn * 60.0, t * 2.0 + seed * 9.0)) * 0.7 + 0.3;
+            let crest = smoothstep(-0.12, 0.02, behind) * smoothstep(0.30, 0.02, behind);
+            let wake = max(1.0 - max(behind, 0.0) / 2.2, 0.0);
+            let ribs = band(fract(behind * 2.1), 0.5, 0.16) * wake * wake * rag;
+            return vec4(c * (crest * 1.8 + ribs * 0.55 + wake * wake * 0.16), max(crest, wake * 0.6) * cover);
         }
         default: {
             return vec4(0.0);

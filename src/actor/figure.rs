@@ -22,7 +22,6 @@ const SIDE: usize = if cfg!(target_arch = "wasm32") {
 pub struct Figure {
     pub mesh: Handle<Mesh>,
     pub bind: Handle<SkinnedMeshInverseBindposes>,
-    /// Colour; shape and glow; openness, roughness and metal.
     pub pictures: [Handle<Image>; 3],
     /// Where each bone begins in its parent's axes.
     pub joints: [Vec3; BONES],
@@ -129,26 +128,6 @@ impl AssetLoader for FigureLoader {
         let mut bytes = Vec::new();
         reader.read_to_end(&mut bytes).await?;
         let (mesh, bind, header) = read_figure(&bytes)?;
-        let path = context.path().path().with_extension("");
-        let stem = path.to_string_lossy().into_owned();
-        let mut pictures = Vec::with_capacity(3);
-        for (part, srgb) in [("c", true), ("n", false), ("s", false)] {
-            let file = context
-                .read_asset_bytes(format!("{stem}_{part}.jpg"))
-                .await?;
-            let picture = Image::from_buffer(
-                &file,
-                ImageType::Extension("jpg"),
-                CompressedImageFormats::NONE,
-                srgb,
-                ImageSampler::Default,
-                RenderAssetUsages::MAIN_WORLD,
-            )?;
-            let side = (picture.width() as usize).min(SIDE);
-            let mut sizes = Vec::new();
-            shrink(&picture, srgb, side, &mut sizes);
-            pictures.push(context.add_labeled_asset(part, texture(sizes, srgb, side, None)));
-        }
         let rest: [Spot; BONES] = std::array::from_fn(|i| Spot {
             at: header.rest[i].0.into(),
             turn: Quat::from_array(header.rest[i].1),
@@ -156,7 +135,7 @@ impl AssetLoader for FigureLoader {
         Ok(Figure {
             mesh: context.add_labeled_asset("mesh", mesh),
             bind: context.add_labeled_asset("bind", SkinnedMeshInverseBindposes::from(bind)),
-            pictures: pictures.try_into().expect("three pictures"),
+            pictures: pictures(context).await?,
             joints: std::array::from_fn(|i| {
                 let parent = rest[PARENT[i]];
                 parent.turn.inverse() * (rest[i].at - parent.at)
@@ -169,6 +148,32 @@ impl AssetLoader for FigureLoader {
     fn extensions(&self) -> &[&str] {
         &["fig"]
     }
+}
+
+/// The three pictures that lie beside a file: colour; shape and glow; openness,
+/// roughness and metal.
+pub async fn pictures(context: &mut LoadContext<'_>) -> Result<[Handle<Image>; 3], BevyError> {
+    let path = context.path().path().with_extension("");
+    let stem = path.to_string_lossy().into_owned();
+    let mut pictures = Vec::with_capacity(3);
+    for (part, srgb) in [("c", true), ("n", false), ("s", false)] {
+        let file = context
+            .read_asset_bytes(format!("{stem}_{part}.jpg"))
+            .await?;
+        let picture = Image::from_buffer(
+            &file,
+            ImageType::Extension("jpg"),
+            CompressedImageFormats::NONE,
+            srgb,
+            ImageSampler::Default,
+            RenderAssetUsages::MAIN_WORLD,
+        )?;
+        let side = (picture.width() as usize).min(SIDE);
+        let mut sizes = Vec::new();
+        shrink(&picture, srgb, side, &mut sizes);
+        pictures.push(context.add_labeled_asset(part, texture(sizes, srgb, side, None)));
+    }
+    Ok(pictures.try_into().expect("three pictures"))
 }
 
 /// One move of the library.

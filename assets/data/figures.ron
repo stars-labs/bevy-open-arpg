@@ -2,20 +2,38 @@
 // grown person; `idle`, `walk` and `run` are moves of the library (tools/cast/moves.py).
 // `tint` lies over the pictures (above 1 lightens), `rim` is the light along the edges,
 // `glow` lights what is marked as glowing, `ember` is the colour in which the body burns away.
+// `cloak` hangs from the shoulders: assets/figures/<cloak>.cloak says how it is cut.
 {
     // ---- heroes
-    "warden": (size: 1.06, idle: "idle_sword", walk: "jog", run: "sprint", tint: (1.5, 1.5, 1.5), rim: 3.0),
-    "stalker": (size: 1.0, idle: "idle", walk: "jog", run: "sprint", tint: (1.5, 1.5, 1.5), rim: 3.0),
-    "embercaller": (size: 1.0, idle: "idle_polearm", walk: "jog", run: "sprint", tint: (1.4, 1.4, 1.4), rim: 2.6, glow: (5.0, 1.4, 0.2)),
-    "soulbinder": (size: 1.0, idle: "idle_polearm", walk: "jog", run: "sprint", tint: (1.5, 1.5, 1.5), rim: 2.8, glow: (0.5, 3.6, 3.2)),
+    "warden": (size: 1.06, idle: "idle_sword", walk: "jog", run: "sprint", tint: (1.72, 1.72, 1.72), rim: 3.9, cloak: "cloak_oath"),
+    "stalker": (size: 1.0, idle: "idle", walk: "jog", run: "sprint", tint: (1.72, 1.72, 1.72), rim: 3.9, cloak: "cloak_hunter"),
+    "embercaller": (size: 1.0, idle: "idle_polearm", walk: "jog", run: "sprint", tint: (1.61, 1.61, 1.61), rim: 3.4, glow: (5.0, 1.4, 0.2)),
+    "soulbinder": (size: 1.0, idle: "idle_polearm", walk: "jog", run: "sprint", tint: (1.72, 1.72, 1.72), rim: 3.6, glow: (0.5, 3.6, 3.2)),
+
+    // ---- who fights at a hero's side
+    "spirit": (size: 1.0, idle: "idle_dead_2", walk: "walk_stealth", run: "run_stealth", tint: (1.30, 1.72, 1.72), rim: 4.2, glow: (0.5, 3.6, 3.2), ember: (0.2, 2.4, 2.2)),
+
+    // ---- those who live
+    "edda": (size: 0.97, idle: "idle", walk: "walk", run: "jog", tint: (1.60, 1.60, 1.60), rim: 3.2),
+    "quartermaster": (size: 1.04, idle: "idle", walk: "walk", run: "jog", tint: (1.60, 1.60, 1.60), rim: 3.2),
+    "guard": (size: 1.02, idle: "idle", walk: "walk", run: "jog", tint: (1.60, 1.60, 1.60), rim: 3.2),
 
     // ---- the Ashen Reliquary
-    "skeleton": (size: 1.0, idle: "idle_shield", walk: "walk", run: "jog", tint: (1.3, 1.3, 1.3)),
-    "acolyte": (size: 1.0, idle: "idle", walk: "walk", run: "jog", tint: (1.4, 1.4, 1.4), glow: (4.0, 1.1, 0.15)),
-    "bonestalker": (size: 1.0, idle: "idle_dead_2", walk: "walk_stealth", run: "run_stealth", tint: (1.3, 1.3, 1.3)),
-    "marksman": (size: 1.02, idle: "idle", walk: "walk", run: "jog", tint: (1.3, 1.3, 1.3)),
-    "brute": (size: 1.42, idle: "idle_heavy", walk: "walk_large", run: "jog", tint: (1.2, 1.2, 1.2)),
-    "imp": (size: 0.72, idle: "idle_arms", walk: "jog", run: "sprint", tint: (1.5, 1.5, 1.5), glow: (4.0, 2.4, 0.4)),
-    "vhal": (size: 1.38, idle: "idle_shield", walk: "walk_large", run: "jog", tint: (1.4, 1.4, 1.4), glow: (5.0, 1.4, 0.2)),
-    "malrec": (size: 1.95, idle: "idle_polearm", walk: "walk_large", run: "jog", tint: (1.3, 1.3, 1.3), glow: (6.0, 1.6, 0.2)),
+    "skeleton": (size: 1.0, idle: "idle_shield", walk: "walk", run: "jog", tint: (1.49, 1.49, 1.49)),
+    "acolyte": (size: 1.0, idle: "idle", walk: "walk", run: "jog", tint: (1.61, 1.61, 1.61), glow: (4.0, 1.1, 0.15)),
+    "bonestalker": (size: 1.0, idle: "idle_dead_2", walk: "walk_stealth", run: "run_stealth", tint: (1.49, 1.49, 1.49)),
+    "marksman": (size: 1.02, idle: "idle", walk: "walk", run: "jog", tint: (1.49, 1.49, 1.49)),
+    "brute": (size: 1.42, idle: "idle_heavy", walk: "walk_large", run: "jog", tint: (1.38, 1.38, 1.38)),
+    "imp": (size: 0.72, idle: "idle_arms", walk: "jog", run: "sprint", tint: (1.72, 1.72, 1.72), glow: (4.0, 2.4, 0.4)),
+    "vhal": (size: 1.38, idle: "idle_shield", walk: "walk_large", run: "jog", tint: (1.61, 1.61, 1.61), glow: (5.0, 1.4, 0.2), cloak: "cloak_seal"),
+    "malrec": (size: 1.95, idle: "idle_polearm", walk: "walk_large", run: "jog", tint: (1.49, 1.49, 1.49), glow: (6.0, 1.6, 0.2), cloak: "cloak_ash"),
+
+    // ---- the Hollow Bastion
+    "thrall": (size: 1.03, idle: "idle_shield", walk: "walk_dead", run: "jog", tint: (1.49, 1.49, 1.49), glow: (0.4, 3.0, 2.7), ember: (0.2, 2.4, 2.2)),
+    "hollowstalker": (size: 1.0, idle: "idle_dead_2", walk: "walk_stealth", run: "run_stealth", tint: (1.49, 1.49, 1.49), glow: (0.4, 3.0, 2.7), ember: (0.2, 2.4, 2.2)),
+    "choiracolyte": (size: 1.0, idle: "idle", walk: "walk", run: "jog", tint: (1.61, 1.61, 1.61), glow: (0.4, 3.0, 2.7), ember: (0.2, 2.4, 2.2)),
+    "cantor": (size: 1.10, idle: "idle_polearm", walk: "walk", run: "jog", tint: (1.61, 1.61, 1.61), glow: (0.4, 3.0, 2.7), ember: (0.2, 2.4, 2.2)),
+    "reaver": (size: 1.34, idle: "idle_heavy", walk: "walk_large", run: "jog", tint: (1.49, 1.49, 1.49), glow: (0.4, 3.0, 2.7), ember: (0.2, 2.4, 2.2)),
+    "vesper": (size: 1.75, idle: "idle_heavy", walk: "walk_large", run: "jog", tint: (1.49, 1.49, 1.49), glow: (0.4, 3.4, 3.0), ember: (0.2, 2.4, 2.2)),
+    "nyxara": (size: 1.80, idle: "idle_float", walk: "walk", run: "jog", tint: (1.61, 1.61, 1.61), glow: (0.4, 3.4, 3.0), ember: (0.2, 2.4, 2.2), cloak: "cloak_matron"),
 }

@@ -15,6 +15,22 @@ pub enum Shape {
 }
 
 impl Shape {
+    /// Circles that cover the outline, for ground that stays harmful: their middles and
+    /// their radius.
+    pub fn cover(self, from: Vec2, way: Vec2) -> (Vec<Vec2>, f32) {
+        match self {
+            Self::Ring { radius } => (vec![from], radius),
+            Self::Sweep { reach, .. } => (vec![from + way * reach * 0.5], reach * 0.5),
+            Self::Lane { length, width } => {
+                let radius = width * 0.6;
+                let count = (length / (radius * 1.5)).ceil().max(1.0) as usize;
+                let step = length / count as f32;
+                let middles = (0..count).map(|i| from + way * step * (i as f32 + 0.5));
+                (middles.collect(), radius)
+            }
+        }
+    }
+
     /// Whether a blow from `from` along `way` touches a round body at `to`.
     pub fn touches(self, from: Vec2, way: Vec2, to: Vec2, radius: f32) -> bool {
         let gap = to - from;

@@ -1,0 +1,131 @@
+// Every sound: how many variants there are and how the game plays them.
+// Written by `tools/audio/build.py`, never by hand.
+{
+    // Fire
+    "fire_cast": (files: 3, gain: 0.422, pitch: 0.06, reach: 28.0, most: 4, gap: 0.04),
+    "fire_hit": (files: 3, gain: 0.6, pitch: 0.06, reach: 28.0, most: 5, gap: 0.03),
+    "fire_blast": (files: 3, gain: 1.0, pitch: 0.05, reach: 44.0, most: 4, gap: 0.05),
+    "fire_ring": (files: 2, gain: 0.511, pitch: 0.04, reach: 36.0, most: 3, gap: 0.08),
+    "pyre": (files: 2, gain: 0.854, pitch: 0.04, reach: 44.0, most: 3, gap: 0.08),
+    "fall": (files: 2, gain: 0.532, pitch: 0.04, reach: 40.0, most: 3, gap: 0.06),
+    "comet": (files: 2, gain: 1.0, pitch: 0.03, reach: 60.0, most: 2, gap: 0.1),
+    "flame": (files: 2, gain: 0.266, pitch: 0.06, reach: 26.0, most: 3, gap: 0.06),
+
+    // Frost
+    "frost_burst": (files: 2, gain: 0.642, pitch: 0.05, reach: 34.0, most: 3, gap: 0.06),
+    "frost_hit": (files: 3, gain: 0.581, pitch: 0.07, reach: 26.0, most: 5, gap: 0.03),
+
+    // Ground
+    "quake": (files: 3, gain: 1.0, pitch: 0.05, reach: 48.0, most: 3, gap: 0.06),
+    "fissure": (files: 2, gain: 0.844, pitch: 0.05, reach: 40.0, most: 3, gap: 0.06),
+    "verdict": (files: 1, gain: 1.0, pitch: 0.02, reach: 60.0, most: 1, gap: 0.3),
+    "bell": (files: 2, gain: 1.0, pitch: 0.02, reach: 60.0, most: 2, gap: 0.15),
+    "roar": (files: 3, gain: 0.923, pitch: 0.05, reach: 60.0, most: 2, gap: 0.3),
+    "warn": (files: 2, gain: 0.196, pitch: 0.04, reach: 30.0, most: 2, gap: 0.12),
+
+    // Soul
+    "soul_cast": (files: 3, gain: 0.334, pitch: 0.06, reach: 26.0, most: 4, gap: 0.05),
+    "soul_hit": (files: 3, gain: 0.563, pitch: 0.07, reach: 26.0, most: 4, gap: 0.04),
+    "seal": (files: 1, gain: 0.805, pitch: 0.02, reach: 40.0, most: 1, gap: 0.3),
+    "spirit": (files: 2, gain: 0.322, pitch: 0.08, reach: 24.0, most: 3, gap: 0.1),
+    "exchange": (files: 1, gain: 0.364, pitch: 0.04, reach: 26.0, most: 2, gap: 0.1),
+    "bolt": (files: 3, gain: 1.0, pitch: 0.06, reach: 30.0, most: 5, gap: 0.03),
+
+    // Voices of foes
+    "skeleton_wake": (files: 3, gain: 0.3, pitch: 0.08, reach: 26.0, most: 2, gap: 0.25),
+    "acolyte_wake": (files: 3, gain: 0.253, pitch: 0.06, reach: 26.0, most: 2, gap: 0.25),
+    "stalker_wake": (files: 3, gain: 0.258, pitch: 0.08, reach: 26.0, most: 2, gap: 0.25),
+    "brute_wake": (files: 3, gain: 0.362, pitch: 0.05, reach: 32.0, most: 2, gap: 0.3),
+    "imp_wake": (files: 3, gain: 0.245, pitch: 0.09, reach: 26.0, most: 2, gap: 0.25),
+    "boss_wake": (files: 2, gain: 0.677, pitch: 0.03, reach: 60.0, most: 1, gap: 0.5),
+
+    // Blades and bodies
+    "swing_light": (files: 4, gain: 0.337, pitch: 0.07, reach: 20.0, most: 4, gap: 0.04),
+    "swing_heavy": (files: 3, gain: 0.377, pitch: 0.06, reach: 24.0, most: 3, gap: 0.05),
+    "claw": (files: 3, gain: 0.336, pitch: 0.07, reach: 20.0, most: 3, gap: 0.04),
+    "hit_bone": (files: 4, gain: 0.69, pitch: 0.06, reach: 26.0, most: 5, gap: 0.03),
+    "hit_cloth": (files: 4, gain: 0.745, pitch: 0.06, reach: 26.0, most: 5, gap: 0.03),
+    "hit_armour": (files: 4, gain: 0.725, pitch: 0.06, reach: 28.0, most: 5, gap: 0.03),
+    "hit_crit": (files: 2, gain: 1.0, pitch: 0.05, reach: 32.0, most: 3, gap: 0.05),
+    "hit_hero": (files: 4, gain: 0.679, pitch: 0.06, reach: 0.0, most: 3, gap: 0.05),
+    "ward_hit": (files: 2, gain: 0.59, pitch: 0.06, reach: 28.0, most: 3, gap: 0.05),
+    "bones_fall": (files: 4, gain: 0.666, pitch: 0.06, reach: 28.0, most: 4, gap: 0.05),
+    "body_fall": (files: 3, gain: 0.437, pitch: 0.06, reach: 26.0, most: 4, gap: 0.05),
+    "ash": (files: 2, gain: 0.298, pitch: 0.06, reach: 20.0, most: 3, gap: 0.08),
+
+    // Bows
+    "bow_draw": (files: 2, gain: 0.168, pitch: 0.05, reach: 16.0, most: 2, gap: 0.08),
+    "bow_shot": (files: 4, gain: 0.706, pitch: 0.06, reach: 26.0, most: 4, gap: 0.03),
+    "arrow_hit": (files: 4, gain: 1.0, pitch: 0.07, reach: 26.0, most: 5, gap: 0.02),
+    "arrow_stone": (files: 3, gain: 0.805, pitch: 0.07, reach: 24.0, most: 4, gap: 0.03),
+    "arrow_rain": (files: 1, gain: 0.586, pitch: 0.04, reach: 36.0, most: 2, gap: 0.3),
+
+    // Moves
+    "dash": (files: 2, gain: 0.336, pitch: 0.05, reach: 24.0, most: 3, gap: 0.06),
+    "evade": (files: 3, gain: 0.266, pitch: 0.06, reach: 22.0, most: 2, gap: 0.08),
+    "blink": (files: 2, gain: 0.394, pitch: 0.05, reach: 26.0, most: 3, gap: 0.06),
+    "land": (files: 2, gain: 0.785, pitch: 0.05, reach: 30.0, most: 3, gap: 0.06),
+    "step_stone": (files: 6, gain: 0.297, pitch: 0.07, reach: 16.0, most: 6, gap: 0.04),
+    "step_dirt": (files: 6, gain: 0.264, pitch: 0.07, reach: 16.0, most: 6, gap: 0.04),
+    "step_water": (files: 4, gain: 0.395, pitch: 0.07, reach: 18.0, most: 6, gap: 0.04),
+    "cloth": (files: 3, gain: 0.12, pitch: 0.08, reach: 12.0, most: 3, gap: 0.08),
+
+    // Loot and places
+    "coins": (files: 3, gain: 0.353, pitch: 0.07, reach: 20.0, most: 3, gap: 0.05),
+    "drop_plain": (files: 2, gain: 0.204, pitch: 0.07, reach: 20.0, most: 4, gap: 0.04),
+    "drop_magic": (files: 1, gain: 0.237, pitch: 0.03, reach: 28.0, most: 3, gap: 0.06),
+    "drop_rare": (files: 1, gain: 0.332, pitch: 0.02, reach: 40.0, most: 2, gap: 0.1),
+    "drop_legend": (files: 1, gain: 0.529, pitch: 0.0, reach: 70.0, most: 1, gap: 0.3),
+    "pick": (files: 2, gain: 0.429, pitch: 0.06, reach: 0.0, most: 2, gap: 0.05),
+    "equip_steel": (files: 2, gain: 0.267, pitch: 0.05, reach: 0.0, most: 2, gap: 0.08),
+    "equip_cloth": (files: 2, gain: 0.189, pitch: 0.05, reach: 0.0, most: 2, gap: 0.08),
+    "chest": (files: 1, gain: 0.375, pitch: 0.03, reach: 30.0, most: 2, gap: 0.2),
+    "shrine": (files: 1, gain: 0.463, pitch: 0.02, reach: 40.0, most: 2, gap: 0.3),
+    "seal_break": (files: 1, gain: 0.944, pitch: 0.02, reach: 60.0, most: 1, gap: 0.3),
+    "gate": (files: 1, gain: 1.0, pitch: 0.0, reach: 70.0, most: 1, gap: 1.0),
+    "page": (files: 2, gain: 0.229, pitch: 0.06, reach: 0.0, most: 2, gap: 0.08),
+
+    // Hero
+    "portal": (files: 1, gain: 0.353, pitch: 0.03, reach: 40.0, most: 2, gap: 0.3),
+    "potion": (files: 1, gain: 0.506, pitch: 0.04, reach: 0.0, most: 1, gap: 0.2),
+    "level_up": (files: 1, gain: 0.511, pitch: 0.0, reach: 0.0, most: 1, gap: 0.5),
+    "low_life": (files: 1, gain: 0.456, pitch: 0.0, reach: 0.0, most: 1, gap: 0.0, turns: true),
+    "empty": (files: 1, gain: 0.213, pitch: 0.03, reach: 0.0, most: 1, gap: 0.25),
+    "fallen": (files: 1, gain: 0.677, pitch: 0.0, reach: 0.0, most: 1, gap: 1.0),
+
+    // Interface
+    "ui_move": (files: 1, gain: 0.315, pitch: 0.04, reach: 0.0, most: 3, gap: 0.02),
+    "ui_press": (files: 1, gain: 0.307, pitch: 0.03, reach: 0.0, most: 2, gap: 0.03),
+    "ui_open": (files: 1, gain: 0.146, pitch: 0.02, reach: 0.0, most: 1, gap: 0.05),
+    "ui_close": (files: 1, gain: 0.202, pitch: 0.02, reach: 0.0, most: 1, gap: 0.05),
+    "ui_no": (files: 1, gain: 0.23, pitch: 0.02, reach: 0.0, most: 1, gap: 0.1),
+    "ui_learn": (files: 1, gain: 0.267, pitch: 0.02, reach: 0.0, most: 2, gap: 0.08),
+    "ui_trade": (files: 1, gain: 0.274, pitch: 0.04, reach: 0.0, most: 2, gap: 0.06),
+
+    // The drowned
+    "thrall_wake": (files: 3, gain: 0.227, pitch: 0.06, reach: 26.0, most: 2, gap: 0.25),
+    "choir_wake": (files: 3, gain: 0.306, pitch: 0.04, reach: 28.0, most: 2, gap: 0.25),
+    "choir_ward": (files: 2, gain: 0.374, pitch: 0.03, reach: 30.0, most: 2, gap: 0.15),
+    "wail": (files: 2, gain: 0.517, pitch: 0.03, reach: 60.0, most: 2, gap: 0.3),
+    "toll": (files: 2, gain: 1.0, pitch: 0.02, reach: 60.0, most: 3, gap: 0.3),
+    "drown": (files: 3, gain: 0.8, pitch: 0.05, reach: 34.0, most: 3, gap: 0.06),
+
+    // Music
+    "music_menu": (files: 1, gain: 0.491, pitch: 0.0, reach: 0.0, most: 1, gap: 0.0, turns: true),
+    "music_reliquary": (files: 1, gain: 0.36, pitch: 0.0, reach: 0.0, most: 1, gap: 0.0, turns: true),
+    "music_fight": (files: 1, gain: 0.547, pitch: 0.0, reach: 0.0, most: 1, gap: 0.0, turns: true),
+    "music_bastion": (files: 1, gain: 0.341, pitch: 0.0, reach: 0.0, most: 1, gap: 0.0, turns: true),
+    "music_boss": (files: 1, gain: 0.725, pitch: 0.0, reach: 0.0, most: 1, gap: 0.0, turns: true),
+    "music_boss_2": (files: 1, gain: 0.694, pitch: 0.0, reach: 0.0, most: 1, gap: 0.0, turns: true),
+    "music_victory": (files: 1, gain: 0.503, pitch: 0.0, reach: 0.0, most: 1, gap: 1.0),
+
+    // Loops with places
+    "fire_loop": (files: 1, gain: 0.431, pitch: 0.02, reach: 18.0, most: 4, gap: 0.0, turns: true),
+    "water_loop": (files: 1, gain: 0.306, pitch: 0.02, reach: 20.0, most: 4, gap: 0.0, turns: true),
+
+    // The air of places
+    "air_ruins": (files: 1, gain: 0.142, pitch: 0.0, reach: 0.0, most: 1, gap: 0.0, turns: true),
+    "air_nave": (files: 1, gain: 0.354, pitch: 0.0, reach: 0.0, most: 1, gap: 0.0, turns: true),
+    "air_wild": (files: 1, gain: 0.147, pitch: 0.0, reach: 0.0, most: 1, gap: 0.0, turns: true),
+    "air_bastion": (files: 1, gain: 0.146, pitch: 0.0, reach: 0.0, most: 1, gap: 0.0, turns: true),
+}

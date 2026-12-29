@@ -11,7 +11,7 @@
 #ifdef PREPASS_PIPELINE
 #import bevy_pbr::prepass_io::{FragmentOutput, VertexOutput}
 #else
-#import "shaders/world.wgsl"::{Scan, Surface, cloud, lit, noise, scan}
+#import "shaders/world.wgsl"::{Scan, Surface, cloud, lit, noise, scan, slate}
 #import bevy_pbr::{forward_io::{FragmentOutput, VertexOutput}, mesh_view_bindings::globals}
 #endif
 
@@ -83,7 +83,7 @@ var<private> HUE: array<vec4<f32>, 17> = array(
     vec4(3.1, 2.8, 2.3, 0.5),
     vec4(15.0, 10.0, 3.6, 0.3),
     vec4(2.6, 2.6, 2.7, 0.2),
-    vec4(1.5, 1.4, 1.2, 0.2),
+    vec4(2.5, 2.15, 1.5, 0.2),
     vec4(8.0, 8.2, 8.8, 0.25),
     vec4(1.0, 1.0, 1.0, 0.1),
 );
@@ -170,6 +170,8 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
 
     let mineral = kind <= 2 || kind == 5 || kind == 13;
     if mineral {
+        colour = slate(colour, 0.62) * 0.92;
+
         // Edges: rubbed pale where they catch the sky, dirty in the joints.
         let edge = smoothstep(7.0, 24.0, bend);
         colour *= mix(1.0, mix(0.55, 1.55, smoothstep(-0.05, 0.45, form.y)), edge);
@@ -185,7 +187,7 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
         colour = mix(colour, mood.ledge.rgb * (0.75 + 0.5 * height), ledge * 0.8);
         rough = mix(rough, 0.95, ledge);
         let foot = smoothstep(0.85, 0.0, local.y * size - grain * 0.45);
-        colour *= mix(vec3(1.0), vec3(0.56, 0.53, 0.50), foot);
+        colour *= mix(vec3(1.0), vec3(0.52, 0.53, 0.54), foot);
         rough = mix(rough, 0.62, foot * mood.focus.z);
     } else if kind == COALS {
         let beat = cloud(local.xz * 3.0 + vec2(globals.time * 0.21, seed * 9.0));

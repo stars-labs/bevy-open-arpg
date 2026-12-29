@@ -76,10 +76,40 @@ def stump(m):
     scan(m, "stump" if k == 1 else "stump_b", BARK, 1.35, None, 0.03, tint=0.75)
 
 
+def root(m, at, a, length, radius, tint, forks):
+    """One root that creeps over the ground, dips into it and splits."""
+    r = m.rng
+    count = 7
+    points, size = [np.asarray(at, float)], [radius]
+    for i in range(1, count + 1):
+        t = i / count
+        a += r.normal(0, 0.24)
+        step = length / count
+        ground = 0.035 * math.sin(i * 1.7 + a) - 0.02 - (0.12 if i == count else 0)
+        high = points[0][1] * max(1 - 2.6 * t, 0) ** 1.6 + ground * min(3 * t, 1)
+        points.append(np.array([points[-1][0] + step * math.cos(a), high, points[-1][2] + step * math.sin(a)]))
+        size.append(radius * (1 - t) ** 0.75 + 0.012)
+        if forks and i in (3, 4) and r.random() < 0.8:
+            root(m, points[-1] + UP * 0.01, a + r.choice([-1, 1]) * r.uniform(0.5, 0.9), length * r.uniform(0.35, 0.55), size[-1] * 0.8, tint, 0)
+    m.rod(points, size, BARK, 7 if forks else 5, tint, cap=False)
+
+
 @piece("roots", variants=2)
 def roots(m):
+    """What a felled tree leaves: a torn foot whose roots still hold on to the ground."""
+    r = m.rng
     k = int(m.name[-1])
-    scan(m, "roots" if k == 1 else "roots_b", BARK, 3.2 if k == 1 else 2.5, None, 0.12, tint=0.75)
+    tint = np.array([0.72, 0.66, 0.62])
+    m.rod([(0, -0.1, 0), (0.02, 0.20, 0.01), (0.05, 0.44, 0.03)], [0.44, 0.31, 0.26], BARK, 11, tint)
+    for i in range(12):
+        # Splinters of the break.
+        a = i * 0.524 + r.uniform(-0.2, 0.2)
+        foot = np.array([0.19 * math.cos(a) + 0.05, 0.36, 0.19 * math.sin(a) + 0.03])
+        lean = np.array([math.cos(a), 0, math.sin(a)]) * r.uniform(-0.04, 0.06)
+        m.rod([foot, foot + UP * r.uniform(0.12, 0.42) + lean], [0.06, 0.008], BARK, 5, tint * 1.3, cap=False)
+    for i in range(6):
+        a = i * 1.047 + r.uniform(-0.25, 0.25)
+        root(m, (0.16 * math.cos(a), 0.24, 0.16 * math.sin(a)), a, r.uniform(1.0, 2.0 if k == 1 else 1.5), r.uniform(0.13, 0.19), tint, 1)
 
 
 def branch(m, at, way, radius, length, depth, bend, tint):
@@ -148,30 +178,48 @@ def bush(m):
             m.rod([p[j], p[j] + e * 0.13, p[j] + unit(e + r.normal(0, 0.3, 3)) * 0.27], [0.014, 0.010, 0.002], BARK, 3, tint, cap=False)
 
 
-@piece("grass", variants=4, soft=True)
-def grass(m):
-    """A tuft of dead grass."""
+def blades(m, count, spread, high, reach, width, tint):
+    """Dry grass: bent blades that lean away from the middle."""
     r = m.rng
-    count = 30
     p, n, f, tints = [], [], [], []
     for i in range(count):
-        a, q = r.uniform(0, 6.3), 0.26 * math.sqrt(r.random())
+        a, q = r.uniform(0, 6.3), spread * math.sqrt(r.random())
         foot = np.array([q * math.cos(a), -0.03, q * math.sin(a)])
         out = unit(foot * [1, 0, 1] + r.normal(0, 0.12, 3) * [1, 0, 1])
         side = np.array([-out[2], 0, out[0]])
-        high, reach, w = r.uniform(0.22, 0.52), r.uniform(0.08, 0.30), r.uniform(0.010, 0.018)
-        mid = foot + UP * high * 0.62 + out * reach * 0.35
-        tip = foot + UP * high * r.uniform(0.75, 1.0) + out * reach
+        h, far, w = r.uniform(*high), r.uniform(*reach), r.uniform(*width)
+        mid = foot + UP * h * 0.62 + out * far * 0.35
+        tip = foot + UP * h * r.uniform(0.75, 1.0) + out * far
         b = len(p)
         p += [foot - side * w, foot + side * w, mid - side * w * 0.8, mid + side * w * 0.8, tip]
-        up = unit(UP + out * 0.25)
-        n += [up] * 5
-        shade = r.uniform(0.75, 1.25)
-        tints += [np.full(3, shade * 0.45)] * 2 + [np.full(3, shade * 0.9)] * 2 + [np.full(3, shade * 1.25)]
+        n += [unit(UP + out * 0.25)] * 5
+        shade = r.uniform(0.75, 1.25) * np.asarray(tint, float)
+        tints += [shade * 0.45] * 2 + [shade * 0.95] * 2 + [shade * 1.35]
         f += [(b, b + 1, b + 3), (b, b + 3, b + 2), (b + 2, b + 3, b + 4)]
     p, n, f = np.array(p), np.array(n), np.array(f)
-    uv = p[:, [0, 1]] * 1.0
-    m.add(p, n, np.vstack([f, f[:, ::-1]]), STRAW, np.array(tints), uv=uv)
+    m.add(p, n, np.vstack([f, f[:, ::-1]]), STRAW, np.array(tints), uv=p[:, [0, 1]] * 1.0)
+
+
+@piece("grass", variants=4, soft=True)
+def grass(m):
+    """A tuft of dead grass."""
+    k = int(m.name[-1])
+    blades(m, [30, 38, 46, 34][k - 1], [0.26, 0.34, 0.42, 0.24][k - 1], [(0.22, 0.52), (0.16, 0.40), (0.20, 0.46), (0.34, 0.66)][k - 1], (0.08, 0.30), (0.010, 0.018), (1.0, 1.0, 1.0))
+
+
+@piece("sedge", variants=3, soft=True)
+def sedge(m):
+    """High grass where nobody walks: at the foot of walls, between graves, by the water."""
+    k = int(m.name[-1])
+    blades(m, 58, [0.46, 0.58, 0.40][k - 1], (0.42, 0.95), (0.14, 0.46), (0.012, 0.020), (1.15, 1.05, 0.85))
+    r = m.rng
+    for i in range(7):
+        a, q = r.uniform(0, 6.3), 0.3 * math.sqrt(r.random())
+        foot = np.array([q * math.cos(a), 0, q * math.sin(a)])
+        lean = np.array([math.cos(a), 0, math.sin(a)]) * r.uniform(0.05, 0.25)
+        h = r.uniform(0.8, 1.15)
+        m.rod([foot, foot + UP * h * 0.6 + lean * 0.4, foot + UP * h + lean], [0.005, 0.004, 0.003], STRAW, 3, 0.9, cap=False)
+        m.rod([foot + UP * h + lean, foot + UP * (h + 0.06) + lean * 1.1, foot + UP * (h + 0.15) + lean * 1.3], [0.006, 0.013, 0.003], STRAW, 4, (1.2, 0.95, 0.7), cap=False)
 
 
 def bone(m, a, b, radius, tint):

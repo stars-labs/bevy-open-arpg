@@ -1,5 +1,6 @@
 //! Who can be hurt, and what a blow does to them.
 
+use super::attack::Source;
 use crate::actor::{Act, Body, Deed, Fall, Marks};
 use crate::dice::Dice;
 use bevy::prelude::*;
@@ -91,6 +92,8 @@ pub struct Vitals {
     poise_left: f32,
     /// Seconds in which nothing touches the body.
     pub elusive: f32,
+    /// The share of life that comes back, once, instead of death.
+    pub spare: Option<f32>,
     pub dead: bool,
     pub chill: f32,
     pub expose: f32,
@@ -109,6 +112,7 @@ impl Vitals {
             poise,
             poise_left: poise,
             elusive: 0.0,
+            spare: None,
             dead: false,
             chill: 0.0,
             expose: 0.0,
@@ -148,20 +152,37 @@ impl Vitals {
         self.bleed = Drain::default();
     }
 
-    /// Takes damage; says how much of it reached life and whether that was the end.
-    fn suffer(&mut self, damage: f32) -> (f32, bool) {
+    /// Takes damage; says how much of it reached life and what came of it.
+    fn suffer(&mut self, damage: f32) -> (f32, End) {
         let caught = damage.min(self.barrier);
         self.barrier -= caught;
         let hurt = damage - caught;
         self.life -= hurt;
-        let end = self.life <= 0.0 && !self.dead;
-        if end {
-            self.life = 0.0;
-            self.dead = true;
+        if self.life > 0.0 || self.dead {
+            return (hurt, End::Alive);
         }
-        (hurt, end)
+        if let Some(share) = self.spare.take() {
+            self.life = self.most * share;
+            self.elusive = self.elusive.max(SPARED);
+            self.cleanse();
+            return (hurt, End::Spared);
+        }
+        self.life = 0.0;
+        self.dead = true;
+        (hurt, End::Dead)
     }
 }
+
+/// What a wound led to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum End {
+    Alive,
+    Spared,
+    Dead,
+}
+
+/// Seconds in which nothing touches a body that has just come back.
+const SPARED: f32 = 1.2;
 
 /// Something hits a body.
 #[derive(Message, Clone, Copy, Debug)]
@@ -176,6 +197,7 @@ pub struct Blow {
     /// How hard it shakes.
     pub shake: f32,
     pub gift: Gift,
+    pub source: Source,
 }
 
 /// A blow has landed; for everything that shows, sounds or counts it.
@@ -191,8 +213,11 @@ pub struct Hurt {
     pub crit: bool,
     pub killed: bool,
     pub staggered: bool,
+    /// It would have been the end, but life came back.
+    pub spared: bool,
     /// Burning or bleeding, not a blow.
     pub drain: bool,
+    pub source: Source,
     /// How hard it hit, 0 to 1 and beyond: a scratch, a cut, a hammer.
     pub weight: f32,
     pub at: Vec3,
@@ -229,7 +254,8 @@ pub fn land(
         let expose = if vitals.expose > 0.0 { EXPOSED } else { 1.0 };
         let damage = blow.damage * (1.0 - vitals.armour) * expose;
         let before = vitals.barrier;
-        let (life, killed) = vitals.suffer(damage);
+        let (life, end) = vitals.suffer(damage);
+        let killed = end == End::Dead;
         let barrier = before - vitals.barrier;
         let gift = blow.gift;
         vitals.chill = vitals.chill.max(gift.chill);
@@ -284,7 +310,9 @@ pub fn land(
             crit: blow.crit,
             killed,
             staggered,
+            spared: end == End::Spared,
             drain: false,
+            source: blow.source,
             weight,
             at,
             way,
@@ -329,7 +357,8 @@ pub fn endure(
                 continue;
             }
             let before = vitals.barrier;
-            let (life, killed) = vitals.suffer(due);
+            let (life, end) = vitals.suffer(due);
+            let killed = end == End::Dead;
             if killed {
                 act.stop();
                 act.posture = None;
@@ -350,7 +379,9 @@ pub fn endure(
                 crit: false,
                 killed,
                 staggered: false,
+                spared: end == End::Spared,
                 drain: true,
+                source: Source::Virtue,
                 weight: 0.1,
                 at: place.translation + Vec3::Y * 1.2,
                 way: Vec2::ZERO,
@@ -367,11 +398,20 @@ mod tests {
     fn a_barrier_is_used_up_before_life() {
         let mut vitals = Vitals::new(Side::Hero, 100.0, 20.0);
         vitals.barrier = 30.0;
-        assert_eq!(vitals.suffer(20.0), (0.0, false));
-        assert_eq!(vitals.suffer(20.0), (10.0, false));
+        assert_eq!(vitals.suffer(20.0), (0.0, End::Alive));
+        assert_eq!(vitals.suffer(20.0), (10.0, End::Alive));
         assert_eq!((vitals.life, vitals.barrier), (90.0, 0.0));
-        assert_eq!(vitals.suffer(200.0), (200.0, true));
+        assert_eq!(vitals.suffer(200.0), (200.0, End::Dead));
         assert_eq!(vitals.life, 0.0);
+    }
+
+    #[test]
+    fn who_is_spared_comes_back_once() {
+        let mut vitals = Vitals::new(Side::Hero, 100.0, 20.0);
+        vitals.spare = Some(0.3);
+        assert_eq!(vitals.suffer(200.0).1, End::Spared);
+        assert!((vitals.life - 30.0).abs() < 1e-3);
+        assert_eq!(vitals.suffer(200.0).1, End::Dead);
     }
 
     #[test]

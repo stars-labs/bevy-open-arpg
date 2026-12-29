@@ -50,6 +50,8 @@ impl GroundChunk {
 #[derive(Resource, Default)]
 pub struct Ground {
     chunks: HashMap<IVec2, GroundChunk>,
+    /// Doors that are closed: their names and the cells from corner to corner.
+    doors: Vec<(&'static str, IVec2, IVec2)>,
 }
 
 pub fn chunk_of(at: Vec2) -> IVec2 {
@@ -75,6 +77,16 @@ impl Ground {
 
     pub fn clear(&mut self) {
         self.chunks.clear();
+        self.doors.clear();
+    }
+
+    /// Closes a way: nobody passes or sees through until it is opened.
+    pub fn close(&mut self, door: &'static str, low: Vec2, high: Vec2) {
+        self.doors.push((door, cell_of(low), cell_of(high)));
+    }
+
+    pub fn open(&mut self, door: &str) {
+        self.doors.retain(|(name, ..)| *name != door);
     }
 
     /// Level ground, `half` squares to every side of the middle.
@@ -137,6 +149,11 @@ impl Ground {
     }
 
     fn cell(&self, cell: IVec2) -> u8 {
+        for (_, low, high) in &self.doors {
+            if cell.cmpge(*low).all() && cell.cmple(*high).all() {
+                return TALL;
+            }
+        }
         let side = CELLS as i32;
         let chunk = cell.div_euclid(IVec2::splat(side));
         self.chunks.get(&chunk).map_or(0, |data| {
@@ -492,6 +509,20 @@ impl Default for Trail {
     }
 }
 
+/// Direction of the next step on the way to a goal; the trail knows the way to the hero.
+pub fn way_to(ground: &Ground, trail: Option<&Trail>, at: Vec2, goal: Vec2, radius: f32) -> Vec2 {
+    if at.distance(goal) < 12.0 && ground.clear_way(at, goal, radius * 0.9) {
+        return (goal - at).normalize_or_zero();
+    }
+    match trail {
+        Some(trail) => trail.way(at).unwrap_or((goal - at).normalize_or_zero()),
+        None => ground
+            .path(at, goal, radius)
+            .first()
+            .map_or(Vec2::ZERO, |corner| (*corner - at).normalize_or_zero()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -619,5 +650,16 @@ mod tests {
         assert!((ground.height(Vec2::new(0.5, 0.5)) - 1.0).abs() < 1e-5);
         assert!((ground.height(Vec2::new(0.25, 0.25))).abs() < 1e-5);
         assert!((ground.height(Vec2::new(0.375, 0.375)) - 0.5).abs() < 1e-5);
+    }
+
+    #[test]
+    fn a_door_stops_feet_and_eyes_until_it_opens() {
+        let mut ground = Ground::flat(1);
+        let (here, there) = (Vec2::new(0.0, 3.0), Vec2::new(0.0, -3.0));
+        ground.close("gate", Vec2::new(-20.0, -0.3), Vec2::new(20.0, 0.3));
+        assert!(!ground.sees(here, there));
+        assert!(!ground.clear_way(here, there, 0.4));
+        ground.open("gate");
+        assert!(ground.sees(here, there) && ground.clear_way(here, there, 0.4));
     }
 }

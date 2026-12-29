@@ -1,0 +1,98 @@
+// The talents: for every class three branches, each a row of five that open one after the
+// other. The fifth is the crown of its branch, and only one crown can be worn.
+// `gives` raises numbers, `twist` changes a skill, `virtue` brings a rule of its own.
+#![enable(implicit_some)]
+{
+    Warden: [
+        (name: ("怒火", "Wrath"), talents: [
+            (id: "heavy_edge", name: ("沉重之刃", "Heavy Edge"), gives: [(Basic, 0.14)]),
+            (id: "deep_fissure", name: ("深裂", "Deep Fissure"), twist: ("rupture", Wider(0.35))),
+            (id: "battle_eye", name: ("战眼", "Battle Eye"), gives: [(Crit, 0.05), (CritSize, 0.20)]),
+            (id: "three_waves", name: ("三重剑气", "Three Waves"), twist: ("sunder", More(2))),
+            (id: "unending_fury", name: ("狂怒不息", "Unending Fury"), virtue: Hunger),
+        ]),
+        (name: ("壁垒", "Bulwark"), talents: [
+            (id: "iron_bones", name: ("铁骨", "Iron Bones"), gives: [(Bulk, 0.10)]),
+            (id: "earthshaker", name: ("震地", "Earthshaker"), twist: ("leap", Wider(0.30))),
+            (id: "stand_fast", name: ("寸步不让", "Stand Fast"), gives: [(Guard, 0.05), (Flask, 0.20)]),
+            (id: "long_breath", name: ("长息怒吼", "Long Breath"), twist: ("roar", Quicker(0.35))),
+            (id: "shelter", name: ("圣匣护佑", "Reliquary's Shelter"), virtue: Aegis),
+        ]),
+        (name: ("余烬", "Ember"), talents: [
+            (id: "hot_blood", name: ("热血", "Hot Blood"), gives: [(Flow, 0.18)]),
+            (id: "scorched_earth", name: ("焦土", "Scorched Earth"), twist: ("nova", Lasting(3.0))),
+            (id: "momentum", name: ("烬势", "Cinder Momentum"), gives: [(Skill, 0.10), (Speed, 0.05)]),
+            (id: "trail_of_fire", name: ("燃途", "Trail of Fire"), twist: ("dash", Lasting(2.5))),
+            (id: "saints_fire", name: ("圣徒之火", "Saint's Fire"), virtue: ThirdStrike),
+        ]),
+    ],
+    Stalker: [
+        (name: ("猎杀", "Hunt"), talents: [
+            (id: "hunters_eye", name: ("猎手之眼", "Hunter's Eye"), gives: [(Crit, 0.05)]),
+            (id: "heavy_string", name: ("重弦", "Heavy String"), twist: ("soulpiercer", Harder(0.35))),
+            (id: "vital_spot", name: ("要害", "Vital Spot"), gives: [(CritSize, 0.30)]),
+            (id: "splinters", name: ("碎骨四溅", "Splinters"), twist: ("burst", Wider(0.40))),
+            (id: "last_arrow", name: ("最后一箭", "The Last Arrow"), virtue: Executioner),
+        ]),
+        (name: ("影步", "Shadow"), talents: [
+            (id: "light_feet", name: ("轻足", "Light Feet"), gives: [(Speed, 0.06), (Evade, 0.15)]),
+            (id: "parting_shot", name: ("临别之矢", "Parting Shot"), twist: ("vault", More(4))),
+            (id: "quick_string", name: ("疾弦", "Quick String"), gives: [(Haste, 0.09)]),
+            (id: "at_your_heels", name: ("如影随形", "At Your Heels"), twist: ("lunge", Quicker(0.35))),
+            (id: "winter_shade", name: ("寒冬之影", "Winter's Shade"), virtue: FrostCrit),
+        ]),
+        (name: ("骨雨", "Bone"), talents: [
+            (id: "bonewright", name: ("骨匠", "Bonewright"), gives: [(Skill, 0.10)]),
+            (id: "endless_rain", name: ("连绵骨雨", "Endless Rain"), twist: ("rain", More(8))),
+            (id: "rising_malice", name: ("杀意翻涌", "Rising Malice"), gives: [(Flow, 0.22)]),
+            (id: "thirteen", name: ("十三骨", "Thirteen Bones"), twist: ("fan", More(4))),
+            (id: "thunder_feather", name: ("雷羽", "Thunder Feather"), virtue: Chain),
+        ]),
+    ],
+    Embercaller: [
+        (name: ("薪火", "Pyre"), talents: [
+            (id: "kindled", name: ("燃心", "Kindled Heart"), gives: [(Damage, 0.07)]),
+            (id: "lingering", name: ("余烬不灭", "Lingering Embers"), twist: ("cinderfall", Lasting(3.0))),
+            (id: "white_heat", name: ("白热", "White Heat"), gives: [(Crit, 0.05), (CritSize, 0.20)]),
+            (id: "fire_rain", name: ("火雨", "Rain of Fire"), twist: ("cinderfall", More(2))),
+            (id: "third_flame", name: ("第三道火", "The Third Flame"), virtue: ThirdStrike),
+        ]),
+        (name: ("霜寒", "Rime"), talents: [
+            (id: "frost_coat", name: ("霜衣", "Coat of Frost"), gives: [(Guard, 0.05)]),
+            (id: "ice_field", name: ("冰原", "Field of Ice"), twist: ("frostring", Wider(0.30))),
+            (id: "cool_head", name: ("沉着", "Cool Head"), gives: [(Cooling, 0.09)]),
+            (id: "permafrost", name: ("永冻", "Permafrost"), twist: ("frostring", Lasting(3.5))),
+            (id: "shatter", name: ("碎冰", "Shatter"), virtue: FrostCrit),
+        ]),
+        (name: ("奥能", "Arcana"), talents: [
+            (id: "draw_power", name: ("汲能", "Draw Power"), gives: [(Flow, 0.18)]),
+            (id: "trident", name: ("三叉灰矛", "Trident of Ash"), twist: ("ashlance", More(2))),
+            (id: "grimoire", name: ("秘典", "Grimoire"), gives: [(Skill, 0.12)]),
+            (id: "wall_of_flame", name: ("火墙", "Wall of Flame"), twist: ("flamefan", More(4))),
+            (id: "echoing_chant", name: ("回响咏唱", "Echoing Chant"), virtue: Echo),
+        ]),
+    ],
+    Soulbinder: [
+        (name: ("契灵", "Spirit"), talents: [
+            (id: "deeper_bond", name: ("灵契加深", "Deeper Bond"), gives: [(Damage, 0.07)]),
+            (id: "crushing_leap", name: ("重跃", "Crushing Leap"), twist: ("volley", Wider(0.35))),
+            (id: "restless", name: ("躁动之魂", "Restless Soul"), gives: [(Haste, 0.09)]),
+            (id: "unchained", name: ("挣脱枷锁", "Unchained"), twist: ("covenant", Quicker(0.35))),
+            (id: "soul_hunger", name: ("噬魂", "Soul Hunger"), virtue: SoulHunt),
+        ]),
+        (name: ("守护", "Ward"), talents: [
+            (id: "soul_armour", name: ("魂甲", "Soul Armour"), gives: [(Bulk, 0.10)]),
+            (id: "far_call", name: ("远召", "Far Call"), twist: ("recall", Wider(0.35))),
+            (id: "stillness", name: ("静默", "Stillness"), gives: [(Guard, 0.05), (Flask, 0.20)]),
+            (id: "standing_guard", name: ("常备之盾", "Standing Guard"), twist: ("bulwark", Quicker(0.35))),
+            (id: "soul_double", name: ("以魂代死", "Soul for a Soul"), virtue: Unburnt),
+        ]),
+        (name: ("合唱", "Choir"), talents: [
+            (id: "murmur", name: ("低吟", "Murmur"), gives: [(Flow, 0.18)]),
+            (id: "resonance", name: ("共鸣", "Resonance"), twist: ("sacrifice", Wider(0.35))),
+            (id: "hymn", name: ("亡者圣歌", "Hymn of the Dead"), gives: [(Skill, 0.12)]),
+            (id: "sextet", name: ("六重唱", "Sextet"), twist: ("choir", More(2))),
+            (id: "death_knell", name: ("丧钟", "Death Knell"), virtue: Bell),
+        ]),
+    ],
+}

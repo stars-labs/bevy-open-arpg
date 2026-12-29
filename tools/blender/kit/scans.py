@@ -129,4 +129,5 @@ def main():
     print("scans.npz", (HERE / "scans.npz").stat().st_size // 1024, "KB")
 
 
-main()
+if __name__ == "__main__":
+    main()

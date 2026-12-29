@@ -7,7 +7,7 @@
     mesh_types::MESH_FLAGS_SHADOW_RECEIVER_BIT,
     view_transformations::position_world_to_clip,
 }
-#import "shaders/world.wgsl"::{Mood, Scan, Surface, cloud, lit, noise, scan}
+#import "shaders/world.wgsl"::{Mood, Scan, Surface, cloud, lit, noise, scan, slate}
 
 @group(#{MATERIAL_BIND_GROUP}) @binding(0) var<uniform> mood: Mood;
 @group(#{MATERIAL_BIND_GROUP}) @binding(1) var colours: texture_2d_array<f32>;
@@ -58,9 +58,9 @@ var<private> KIND: array<vec4<f32>, 9> = array(
     vec4(6.0, 0.40, 0.70, 1.0),   // mud
     vec4(7.0, 0.38, 0.90, 1.0),   // moss
     vec4(15.0, 0.42, 0.92, 1.0),  // straw
-    vec4(2.0, 0.27, 0.66, 1.1),   // flags
-    vec4(3.0, 0.30, 0.70, 1.1),   // crazed
-    vec4(4.0, 0.36, 0.68, 1.2),   // cobbles
+    vec4(2.0, 0.27, 0.44, 1.1),   // flags
+    vec4(3.0, 0.30, 0.48, 1.1),   // crazed
+    vec4(4.0, 0.36, 0.42, 1.2),   // cobbles
     vec4(5.0, 0.40, 0.85, 1.2),   // rubble
 );
 
@@ -154,8 +154,11 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
         normal = normalize(mix(normal, form + side * 1.3, steep));
     }
 
+    let green = in.soft.w + in.hard.x;
+    colour = slate(colour, 0.62 - 0.40 * clamp(green, 0.0, 1.0));
     colour *= mix(0.80, 1.18, broad) * mix(0.92, 1.06, fine);
-    colour = mix(colour, colour * vec3(1.05, 1.0, 0.93), smoothstep(0.45, 0.75, broad));
+    // The night has wetted some stretches more than others.
+    rough = mix(rough + 0.14, rough - 0.06, smoothstep(0.35, 0.65, broad));
 
     // Soot of the great fire.
     colour *= mix(1.0, 0.36, in.more.z * smoothstep(0.15, 0.75, in.more.z + (fine - 0.5) * 0.5));

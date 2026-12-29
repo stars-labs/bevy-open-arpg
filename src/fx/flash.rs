@@ -49,7 +49,7 @@ pub fn hang_lamps(mut commands: Commands) {
             Lamp,
             PointLight {
                 intensity: 0.0,
-                radius: 0.3,
+                radius: 0.12,
                 shadow_maps_enabled: false,
                 ..default()
             },
@@ -61,6 +61,7 @@ pub fn hang_lamps(mut commands: Commands) {
 
 pub fn shine(
     time: Res<Time>,
+    page: Res<State<crate::Page>>,
     mut flashes: ResMut<Flashes>,
     mut lamps: Query<(&mut PointLight, &mut Transform, &mut Visibility), With<Lamp>>,
 ) {
@@ -91,6 +92,9 @@ pub fn shine(
                 sight.set_if_neq(Visibility::Hidden);
             }
         }
+    }
+    if *page.get() != crate::Page::None {
+        return;
     }
     let dt = time.delta_secs();
     flashes.0.retain_mut(|flash| {

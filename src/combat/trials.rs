@@ -166,3 +166,26 @@ fn a_whirl_strikes_as_often_as_it_turns() {
     arena.run(1.5);
     assert_eq!(arena.struck(targets[0]), 3);
 }
+
+#[test]
+fn a_wave_hits_when_it_passes_and_a_pillar_throws_a_shadow() {
+    let mut ground = Ground::flat(1);
+    ground.block(Vec2::new(-0.6, 1.6), Vec2::new(0.6, 2.4), TALL);
+    let (mut arena, targets) = field(ground, &[(3.0, 0.0), (-6.0, 0.0), (0.0, 4.0), (9.0, 1.0)]);
+    let begin = arena.time;
+    strike(
+        &mut arena,
+        r#"(clip: "slam", windup: 0.2, recovery: 0.3, what: Wave(range: 8, speed: 6))"#,
+        Vec2::new(0.0, 5.0),
+    );
+    arena.run(2.5);
+    let struck: Vec<usize> = targets.iter().map(|target| arena.struck(*target)).collect();
+    assert_eq!(
+        struck,
+        [1, 1, 0, 0],
+        "near, far, behind the pillar, too far"
+    );
+    let times: Vec<f32> = arena.hurts.iter().map(|(time, _)| time - begin).collect();
+    assert!((times[0] - 0.7).abs() < 0.05, "at 3 m after {} s", times[0]);
+    assert!((times[1] - 1.2).abs() < 0.05, "at 6 m after {} s", times[1]);
+}
