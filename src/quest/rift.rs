@@ -1,6 +1,6 @@
-//! The ember rift: hunters in waves, against the clock.
+//! The ember rift: hunters in waves, against the clock. The soul font calls the same way,
+//! but it waits until all have fallen.
 
-use super::BOSS_PACK;
 use super::things::{Hoard, Usable};
 use crate::combat::Vitals;
 use crate::dice::Dice;
@@ -8,6 +8,7 @@ use crate::foe::{self, Foe, Rank};
 use crate::hero::{Arsenal, Hero};
 use crate::loot::{Luck, Rarity};
 use crate::world::Ground;
+use super::{BOSS_PACK, Journey, Thing, note};
 use bevy::prelude::*;
 
 /// Those who come out of a rift fight together.
@@ -36,13 +37,13 @@ pub enum RiftNews {
 }
 
 impl Torn {
-    pub fn new(call: &'static [String], level: u32) -> Self {
+    pub fn new(call: &'static [String], level: u32, hurries: bool) -> Self {
         Self {
             call,
             level,
             wave: 0,
             wait: BREATH,
-            left: TIME,
+            left: if hurries { TIME } else { f32::INFINITY },
         }
     }
 
@@ -58,13 +59,14 @@ pub fn pour(
     mut luck: ResMut<Luck>,
     ground: Res<Ground>,
     mut news: MessageWriter<RiftNews>,
-    mut rifts: Query<(Entity, &mut Torn, &Transform), With<Usable>>,
+    mut journey: ResMut<Journey>,
+    mut rifts: Query<(Entity, &Usable, &mut Torn, &Transform)>,
     foes: Query<(Entity, &Foe, &Vitals)>,
     hero: Query<&Arsenal, With<Hero>>,
 ) {
     let Ok(arsenal) = hero.single() else { return };
     let dt = time.delta_secs();
-    for (entity, mut rift, place) in &mut rifts {
+    for (entity, thing, mut rift, place) in &mut rifts {
         let living = || {
             foes.iter()
                 .filter(|(_, foe, v)| foe.pack == PACK && !v.dead)
@@ -96,6 +98,9 @@ pub fn pour(
             let class = arsenal.class.id;
             hoard.throw(&mut commands, &mut dice, &mut luck, &ground, class);
             commands.entity(entity).remove::<Torn>();
+            if let Thing::Font { .. } = thing.placing.what {
+                note(&mut journey.cleared, thing.placing.at);
+            }
             news.write(RiftNews::Won);
             continue;
         }

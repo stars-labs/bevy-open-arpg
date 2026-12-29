@@ -19,6 +19,8 @@ pub struct Tale {
     /// Levels of those who haunt the wilderness.
     pub wilds: (u32, u32),
     pub things: Vec<Placing>,
+    #[serde(default)]
+    pub sights: Vec<Sight>,
     pub steps: Vec<Step>,
     pub pages: Vec<Page>,
 }
@@ -41,6 +43,9 @@ pub struct Placing {
     /// Metres beside the anchor: to its right, and ahead of it.
     #[serde(default)]
     pub side: (f32, f32),
+    /// Its name in this chapter, and what one does with it, if not the usual ones.
+    #[serde(default)]
+    pub called: Option<(Both, Both)>,
     pub what: Thing,
 }
 
@@ -51,9 +56,12 @@ pub enum Thing {
     Well,
     Shrine(Gift),
     Page(usize),
-    /// A seal; those who guard it must fall first.
+    /// A seal; the pack, the boss or the font that guards it must be overcome first.
     Seal {
         guard: String,
+        /// Metres around it in which every flame goes out when it is taken.
+        #[serde(default)]
+        darkens: f32,
     },
     Chest {
         #[serde(default)]
@@ -70,9 +78,20 @@ pub enum Thing {
         boss: String,
         stands: String,
         level: (u32, u32),
+        /// Gives way only to a hero with this many seals.
+        #[serde(default)]
+        seals: usize,
+        /// What is heard when it is used.
+        #[serde(default = "pyre", deserialize_with = "name")]
+        sound: Word,
     },
     /// A torn place that calls hunters in waves.
     Rift {
+        call: Vec<String>,
+    },
+    /// A basin of last breaths: it goes out once all those it calls have fallen. It lets
+    /// a hero try again, and frees the seal it guards.
+    Font {
         call: Vec<String>,
     },
     /// Leads into the other chapter, once somebody has fallen.
@@ -80,6 +99,25 @@ pub enum Thing {
         to: ChapterId,
         after: String,
     },
+}
+
+/// Something worth seeing: the view goes there when the hero first comes into a zone.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Sight {
+    pub zone: String,
+    #[serde(deserialize_with = "name")]
+    pub at: Word,
+    /// Metres above the ground that the eye looks at.
+    pub high: f32,
+    /// Metres it stands away, degrees it looks down, seconds it stays.
+    pub far: f32,
+    pub pitch: f32,
+    pub hold: f32,
+}
+
+fn pyre() -> Word {
+    "pyre"
 }
 
 /// What a shrine gives for a while.
@@ -109,13 +147,16 @@ pub struct Step {
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub enum Want {
-    Talk(String),
+    /// All of these people, in any order.
+    Talk(Vec<String>),
     Clear(Vec<String>),
     Seals(usize),
     /// The thing at an anchor.
     Use(String),
     Slay(String),
     Leave,
+    /// The last words have been said.
+    End,
 }
 
 #[derive(Debug, Deserialize)]
@@ -128,7 +169,7 @@ pub struct Page {
 pub fn tale(chapter: ChapterId) -> &'static Tale {
     static TALES: OnceLock<HashMap<ChapterId, Tale>> = OnceLock::new();
     let tales = TALES.get_or_init(|| load_ron("chapters.ron"));
-    tales.get(&chapter).unwrap_or(&tales[&ChapterId::default()])
+    &tales[&chapter]
 }
 
 impl Tale {
@@ -161,7 +202,7 @@ mod tests {
 
     fn guards(thing: &Thing) -> Option<&str> {
         match thing {
-            Thing::Seal { guard } | Thing::Altar { guard, .. } => Some(guard),
+            Thing::Seal { guard, .. } | Thing::Altar { guard, .. } => Some(guard),
             Thing::Chest { guard, .. } => guard.as_deref(),
             _ => None,
         }
@@ -182,11 +223,21 @@ mod tests {
             for placing in &tale.things {
                 map.anchor(placing.at);
                 if let Some(guard) = guards(&placing.what) {
-                    assert!(packs.contains(&guard), "{guard} guards nothing");
+                    let known = packs.contains(&guard)
+                        || tale.things.iter().any(|placing| match &placing.what {
+                            Thing::Altar { boss, .. } => boss == guard,
+                            Thing::Font { .. } => placing.at == guard,
+                            _ => false,
+                        });
+                    assert!(known, "{guard} guards nothing");
                 }
                 if let Thing::Page(number) = placing.what {
                     assert!(number < tale.pages.len());
                 }
+            }
+            for sight in &tale.sights {
+                map.anchor(sight.at);
+                assert!(map.has_zone(&sight.zone), "no zone {}", sight.zone);
             }
         }
     }
@@ -199,9 +250,9 @@ mod tests {
             let has = |test: &dyn Fn(&Placing) -> bool| tale.things.iter().any(test);
             for step in &tale.steps {
                 let can = match &step.want {
-                    Want::Talk(who) => {
+                    Want::Talk(all) => all.iter().all(|who| {
                         has(&|p| matches!(&p.what, Thing::Folk(name) if name == who))
-                    }
+                    }),
                     Want::Clear(all) => all.iter().all(|pack| packs.contains(&pack)),
                     Want::Seals(count) => {
                         let seals = |p: &&Placing| matches!(p.what, Thing::Seal { .. });
@@ -213,6 +264,7 @@ mod tests {
                         has(&|p| matches!(&p.what, Thing::Altar { boss, .. } if boss == who))
                     }
                     Want::Leave => has(&|p| matches!(p.what, Thing::Way { .. })),
+                    Want::End => true,
                 };
                 assert!(can, "{chapter:?}: {}", step.goal.1);
             }

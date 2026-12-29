@@ -19,7 +19,7 @@ use crate::foe::{self, Foe, Packs, Rank, Slain};
 use crate::fx::FxSet;
 use crate::hero::Hero;
 use crate::record::{Record, WriteDown};
-use crate::world::{Map, WorldBuilt, place};
+use crate::world::{Ground, Map, ViewRig, WorldBuilt, place};
 use crate::{GameState, Page, running};
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -35,6 +35,9 @@ pub struct Journey {
     cleared: Vec<String>,
     slain: Vec<String>,
     used: Vec<String>,
+    /// Zones whose sight has been shown.
+    #[serde(default)]
+    seen: Vec<String>,
     /// The anchor at which a fallen hero comes back.
     rest: Option<String>,
 }
@@ -50,12 +53,24 @@ fn note(list: &mut Vec<String>, name: &str) {
 }
 
 impl Journey {
+    #[cfg(feature = "harness")]
+    pub fn see_all(&mut self, tale: &tale::Tale) {
+        for sight in &tale.sights {
+            note(&mut self.seen, &sight.zone);
+        }
+    }
+
     pub fn has_cleared(&self, pack: &str) -> bool {
         self.cleared.iter().any(|own| own == pack)
     }
 
     pub fn has_slain(&self, boss: &str) -> bool {
         self.slain.iter().any(|own| own == boss)
+    }
+
+    /// Whatever guards something: a pack, a boss or a font.
+    pub fn has_overcome(&self, guard: &str) -> bool {
+        self.has_cleared(guard) || self.has_slain(guard)
     }
 
     pub fn has_used(&self, thing: &str) -> bool {
@@ -66,12 +81,16 @@ impl Journey {
         note(&mut self.used, thing);
     }
 
-    /// A boss that still stands has to be called again, a rift stays closed for good.
+    /// A boss that still stands has to be called again and a font put out again, a rift
+    /// stays closed for good.
     pub fn leave_unfinished(&mut self, tale: &Tale) {
         for placing in &tale.things {
-            if let Thing::Altar { boss, .. } = &placing.what
-                && !self.has_slain(boss)
-            {
+            let done = match &placing.what {
+                Thing::Altar { boss, .. } => self.has_slain(boss),
+                Thing::Font { .. } => self.has_cleared(placing.at),
+                _ => true,
+            };
+            if !done {
                 self.used.retain(|used| used != placing.at);
             }
         }
@@ -93,7 +112,10 @@ impl Journey {
 
     fn wants_to_talk(&self, tale: &Tale, who: &str) -> bool {
         let step = tale.steps.get(self.step);
-        step.is_some_and(|step| step.want == Want::Talk(who.to_string()))
+        step.is_some_and(|step| match &step.want {
+            Want::Talk(all) => all.iter().any(|own| own == who) && !self.has_used(who),
+            _ => false,
+        })
     }
 
     /// As if everything before a step had been done.
@@ -102,33 +124,45 @@ impl Journey {
         let mut journey = Self { step, ..default() };
         for step in &tale.steps[..step.min(tale.steps.len())] {
             match &step.want {
-                Want::Talk(name) | Want::Use(name) => journey.note_use(name),
+                Want::Talk(all) => all.iter().for_each(|name| journey.note_use(name)),
+                Want::Use(name) => {
+                    journey.note_use(name);
+                    journey.take_seals(tale, |at| at == name);
+                }
                 Want::Clear(packs) => {
                     for pack in packs {
                         note(&mut journey.cleared, pack);
                     }
                 }
-                Want::Seals(count) => {
-                    journey.seals = *count;
-                    for placing in &tale.things {
-                        if let Thing::Seal { guard } = &placing.what {
-                            note(&mut journey.used, placing.at);
-                            note(&mut journey.cleared, guard);
-                        }
-                    }
-                }
+                Want::Seals(_) => journey.take_seals(tale, |_| true),
                 Want::Slay(boss) => note(&mut journey.slain, boss),
-                Want::Leave => {}
+                Want::Leave | Want::End => {}
             }
         }
         journey
+    }
+
+    /// As if these seals had been taken from those who guard them.
+    #[cfg(feature = "harness")]
+    fn take_seals(&mut self, tale: &Tale, wanted: impl Fn(&str) -> bool) {
+        for placing in tale.things.iter().filter(|placing| wanted(placing.at)) {
+            if let Thing::Seal { guard, .. } = &placing.what {
+                self.seals += 1;
+                self.note_use(placing.at);
+                self.note_use(guard);
+                note(&mut self.cleared, guard);
+            }
+        }
     }
 
     /// How much of a wish is fulfilled, and how much there is to do.
     pub fn progress(&self, want: &Want) -> (usize, usize) {
         let one = |done: bool| (done as usize, 1);
         match want {
-            Want::Talk(who) => one(self.has_used(who)),
+            Want::Talk(all) => {
+                let done = all.iter().filter(|who| self.has_used(who)).count();
+                (done, all.len())
+            }
             Want::Clear(packs) => {
                 let done = packs.iter().filter(|pack| self.has_cleared(pack)).count();
                 (done, packs.len())
@@ -136,7 +170,7 @@ impl Journey {
             Want::Seals(count) => (self.seals.min(*count), *count),
             Want::Use(thing) => one(self.has_used(thing)),
             Want::Slay(boss) => one(self.has_slain(boss)),
-            Want::Leave => one(false),
+            Want::Leave | Want::End => one(false),
         }
     }
 }
@@ -154,7 +188,9 @@ pub fn goals(journey: &Journey, tale: &Tale, map: &Map) -> Vec<Vec2> {
         open.map(|placing| placing.spot(map).0).collect()
     };
     match &step.want {
-        Want::Talk(who) => things(&|thing| matches!(thing, Thing::Folk(id) if id == who)),
+        Want::Talk(all) => things(
+            &|thing| matches!(thing, Thing::Folk(id) if all.contains(id) && !journey.has_used(id)),
+        ),
         Want::Clear(packs) => {
             let open = map.packs.iter().filter(|pack| {
                 packs.iter().any(|own| own == pack.name()) && !journey.has_cleared(pack.name())
@@ -163,7 +199,7 @@ pub fn goals(journey: &Journey, tale: &Tale, map: &Map) -> Vec<Vec2> {
         }
         Want::Seals(_) => things(&|thing| matches!(thing, Thing::Seal { .. })),
         Want::Use(at) => vec![map.anchor(at).at()],
-        Want::Slay(_) => Vec::new(),
+        Want::Slay(_) | Want::End => Vec::new(),
         Want::Leave => things(&|thing| matches!(thing, Thing::Way { .. })),
     }
 }
@@ -178,7 +214,13 @@ impl Plugin for QuestRenderPlugin {
             (
                 scene::furnish,
                 scene::play,
-                (scene::glimmer, scene::answer, scene::stir).in_set(FxSet),
+                (
+                    scene::pass_by,
+                    scene::glimmer,
+                    scene::answer,
+                    scene::stir,
+                )
+                    .in_set(FxSet),
                 scene::quench,
             )
                 .run_if(running),
@@ -220,6 +262,7 @@ impl Plugin for QuestPlugin {
                     rift::pour,
                     count_the_fallen.after(BlowSet),
                     advance,
+                    behold,
                     has_fallen,
                     speech::talk,
                 )
@@ -263,6 +306,37 @@ fn count_the_fallen(
     }
 }
 
+/// Metres around the hero in which no enemy may stand while they look somewhere else.
+const QUIET: f32 = 18.0;
+
+/// Shows the hero what is worth seeing where they come for the first time.
+fn behold(
+    chapter: Res<ActiveChapter>,
+    ground: Res<Ground>,
+    mut journey: ResMut<Journey>,
+    mut rig: ResMut<ViewRig>,
+    hero: Query<&Transform, With<Hero>>,
+    foes: Query<(&Transform, &Vitals), With<Foe>>,
+) {
+    let sights = &tale(chapter.0).sights;
+    let Ok(hero) = hero.single() else { return };
+    let map = place(chapter.0);
+    let zone = map.zone(hero.translation.xz());
+    let Some(sight) = sights.iter().find(|sight| {
+        zone == Some(sight.zone.as_str()) && !journey.seen.iter().any(|seen| *seen == sight.zone)
+    }) else {
+        return;
+    };
+    let near = |foe: &Transform| foe.translation.distance(hero.translation) < QUIET;
+    if foes.iter().any(|(foe, vitals)| !vitals.dead && near(foe)) {
+        return;
+    }
+    note(&mut journey.seen, &sight.zone);
+    let at = map.anchor(sight.at).at();
+    let at = Vec3::new(at.x, ground.height(at) + sight.high, at.y);
+    rig.glance(at, sight.far, sight.pitch, sight.hold);
+}
+
 /// Seconds between the fall of the hero and the page that says so.
 const LIES: f32 = 2.0;
 
@@ -291,6 +365,7 @@ fn advance(
     mut record: ResMut<Record>,
     mut advanced: MessageWriter<Advanced>,
     mut write: MessageWriter<WriteDown>,
+    mut page: ResMut<NextState<Page>>,
     mut said: Local<(usize, usize)>,
 ) {
     let tale = tale(chapter.0);
@@ -307,7 +382,11 @@ fn advance(
         }
         *said = (journey.step, done);
     }
-    if done >= all {
+    let told = step.want == Want::End && speech.current().is_none();
+    if told {
+        page.set(Page::End);
+    }
+    if told || done >= all {
         speech.tell(&step.after);
         journey.step += 1;
         advanced.write(Advanced);

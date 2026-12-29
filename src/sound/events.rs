@@ -408,8 +408,8 @@ pub fn fortunes(
                 cues.write(Cue::at("gate", used.at).after(0.8));
                 continue;
             }
-            Thing::Altar { .. } => "pyre",
-            Thing::Rift { .. } | Thing::Way { .. } => "portal",
+            Thing::Altar { sound, .. } => sound,
+            Thing::Rift { .. } | Thing::Font { .. } | Thing::Way { .. } => "portal",
         };
         cues.write(Cue::at(name, used.at));
     }

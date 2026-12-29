@@ -138,7 +138,7 @@ pub fn place(chapter: ChapterId) -> &'static Map {
     static BASTION: OnceLock<Map> = OnceLock::new();
     match chapter {
         ChapterId::AshenReliquary => RELIQUARY.get_or_init(|| Map::load("reliquary")),
-        ChapterId::HollowBastion => BASTION.get_or_init(|| Map::load("reliquary")),
+        ChapterId::HollowBastion => BASTION.get_or_init(|| Map::load("bastion")),
     }
 }
 

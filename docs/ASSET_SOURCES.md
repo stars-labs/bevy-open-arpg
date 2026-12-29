@@ -8,7 +8,7 @@ Generated files are never edited by hand: change the program and run it again.
 | `textures/` | `tools/textures/surfaces.py` | Poly Haven scans, CC0 (list below) |
 | `models/` | `tools/blender/kit/build.py` | own forms; rocks, roots and trunks from Poly Haven scans, CC0 (`tools/blender/kit/scans.py`) |
 | `figures/` | `tools/cast/` (`rig.py`, `finish.py`, `pack.py`; moves: `clips.py`, `moves.py`) | own pictures made with FLUX.2 klein (Apache-2.0), turned into models with TRELLIS.2 (MIT) and fitted to a skeleton here; skeleton and moves from Mesh2Motion, CC0 |
-| `maps/` | `tools/world/reliquary.py` | own design |
+| `maps/` | `tools/world/reliquary.py`, `tools/world/bastion.py` | own design |
 | `shaders/` | by hand | own |
 | `data/` | by hand | own |
 | `fonts/` | – | Cinzel, Crimson Pro and Noto Sans SC, SIL Open Font License (texts beside the files) |

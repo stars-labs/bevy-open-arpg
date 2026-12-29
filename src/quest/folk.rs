@@ -1,6 +1,6 @@
 //! The people one can talk to: `assets/data/folk.ron`.
 
-use crate::combat::{Word, name};
+use crate::combat::{Word, held, name};
 use crate::data::load_ron;
 use crate::foe::foe_kind;
 use crate::lang::Both;
@@ -17,6 +17,9 @@ pub struct Person {
     /// How they stand about.
     #[serde(deserialize_with = "name")]
     pub idle: Word,
+    /// How they are found, until somebody has spoken to them.
+    #[serde(default, deserialize_with = "held")]
+    pub bound: Option<Word>,
     /// Buys and sells.
     #[serde(default)]
     pub trades: bool,

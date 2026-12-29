@@ -390,3 +390,46 @@ impl SmallMesh {
         .with_inserted_indices(Indices::U32(self.indices))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::chapter::ChapterId;
+    use crate::world::ground::{Ground, chunk_of};
+    use crate::world::{kit, place};
+    use bevy::platform::collections::HashSet;
+
+    #[test]
+    fn feet_reach_every_place_of_a_chapter() {
+        const PACE: f32 = 0.5;
+        const BODY: f32 = 0.4;
+        let small: Vec<Option<SmallMesh>> = (0..kit().len()).map(|_| None).collect();
+        for chapter in ChapterId::ALL {
+            let map = place(chapter);
+            let land = Land::new(kit().clone(), map, 1);
+            let mut ground = Ground::default();
+            let node = |at: Vec2| (at / PACE).round().as_ivec2();
+            let mut open = vec![node(map.anchor("spawn").at())];
+            let mut reached = HashSet::new();
+            while let Some(here) = open.pop() {
+                let at = here.as_vec2() * PACE;
+                for corner in [Vec2::ONE, Vec2::NEG_ONE, Vec2::new(1.0, -1.0), Vec2::new(-1.0, 1.0)] {
+                    let chunk = chunk_of(at + corner * BODY);
+                    if !ground.there(at + corner * BODY) {
+                        ground.insert(chunk, build(&land, &small, chunk).ground);
+                    }
+                }
+                if map.covers(at) && ground.fits(at, BODY) && reached.insert(here) {
+                    let steps = [IVec2::X, IVec2::Y, IVec2::NEG_X, IVec2::NEG_Y];
+                    open.extend(steps.map(|step| here + step));
+                }
+            }
+            for (name, at) in map.named() {
+                // As far as a hand reaches: people and wells stand where nobody else can.
+                let near = (-4..=4).flat_map(|x| (-4..=4).map(move |y| IVec2::new(x, y)));
+                let found = near.map(|by| node(at) + by).any(|by| reached.contains(&by));
+                assert!(found, "nobody gets to {name} of {}", map.name);
+            }
+        }
+    }
+}

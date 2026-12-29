@@ -72,19 +72,21 @@ pub struct Awakened(pub Entity);
 impl Usable {
     pub fn bar(&self, journey: &Journey) -> Option<Bar> {
         let guard = match &self.placing.what {
-            Thing::Seal { guard } | Thing::Altar { guard, .. } => Some(guard),
+            Thing::Seal { guard, .. } | Thing::Altar { guard, .. } => Some(guard),
             Thing::Chest { guard, .. } => guard.as_ref(),
-            Thing::Gate { seals } if journey.seals < *seals => {
-                return Some(Bar::Sealed(seals - journey.seals));
-            }
             Thing::Way { after, .. } if !journey.has_slain(after) => return Some(Bar::Spent),
             _ => None,
         };
         if self.used.is_some() {
             return Some(Bar::Spent);
         }
+        if let Thing::Gate { seals } | Thing::Altar { seals, .. } = &self.placing.what
+            && journey.seals < *seals
+        {
+            return Some(Bar::Sealed(seals - journey.seals));
+        }
         match guard {
-            Some(guard) if !journey.has_cleared(guard) => Some(Bar::Guarded),
+            Some(guard) if !journey.has_overcome(guard) => Some(Bar::Guarded),
             _ => None,
         }
     }
@@ -110,8 +112,11 @@ impl Gift {
     }
 }
 
-fn label(thing: &Thing, chapter: crate::chapter::ChapterId) -> (String, L) {
-    let (name, verb) = match thing {
+fn label(placing: &'static Placing, chapter: crate::chapter::ChapterId) -> (String, L) {
+    if let Some((name, verb)) = &placing.called {
+        return (name.get().to_string(), L(&verb.0, &verb.1));
+    }
+    let (name, verb) = match &placing.what {
         Thing::Folk(id) => {
             let person = person(id).expect("somebody of the camp");
             let verb = if person.trades {
@@ -132,6 +137,7 @@ fn label(thing: &Thing, chapter: crate::chapter::ChapterId) -> (String, L) {
         Thing::Gate { .. } => (L("封印圆门", "The Sealed Door"), L("开启", "Open")),
         Thing::Altar { .. } => (L("余烬祭坛", "Ember Altar"), L("熄灭", "Extinguish")),
         Thing::Rift { .. } => (L("余烬裂隙", "Ember Rift"), L("撕开", "Tear open")),
+        Thing::Font { .. } => (L("灵魂之泉", "The Soul Font"), L("熄灭", "Extinguish")),
         Thing::Way { .. } => (L("空寂之路", "The Hollow Road"), L("启程", "Set out")),
     };
     (name.get().to_string(), verb)
@@ -167,9 +173,11 @@ pub fn set_out(
                 let mut body = Body::new(0.42, 900.0);
                 body.facing = ahead.x.atan2(ahead.y);
                 body.look = body.facing;
+                let free = journey.has_used(id);
+                let pose = person.bound.filter(|_| !free).unwrap_or(person.idle);
                 thing.insert((
                     body,
-                    Act::standing(person.idle),
+                    Act::standing(pose),
                     Looks::new(person.figure),
                     Marks::default(),
                     Transform::from_translation(ground.place(at)),
@@ -189,6 +197,7 @@ pub fn set_out(
 static STRAY: Placing = Placing {
     at: "wild",
     side: (0.0, 0.0),
+    called: None,
     what: Thing::Chest {
         guard: None,
         best: Rarity::Magic,
@@ -252,7 +261,7 @@ pub fn look_around(
     *near = match best {
         None => Near::default(),
         Some((_, entity, thing)) => {
-            let (name, verb) = label(&thing.placing.what, chapter.0);
+            let (name, verb) = label(thing.placing, chapter.0);
             Near {
                 thing: Some(entity),
                 name,
@@ -266,7 +275,7 @@ pub fn look_around(
 fn reach(thing: &Thing) -> f32 {
     match thing {
         Thing::Gate { .. } => 5.0,
-        Thing::Altar { .. } => 3.6,
+        Thing::Altar { .. } | Thing::Font { .. } => 3.6,
         _ => REACH,
     }
 }
@@ -305,7 +314,15 @@ pub fn make_use(
     mut speech: ResMut<Speech>,
     mut world: Hands,
     mut hero: Query<Pilgrim, With<Hero>>,
-    mut things: Query<(Entity, &mut Usable, &Transform, Option<&mut Body>), Without<Hero>>,
+    mut things: Query<
+        (
+            Entity,
+            &mut Usable,
+            &Transform,
+            Option<(&mut Body, &mut Act)>,
+        ),
+        Without<Hero>,
+    >,
 ) {
     let arrived = hero.single_mut().is_ok_and(|mut hero| hero.7.arrive());
     if !(intent.interact || arrived) || near.bar.is_some() {
@@ -333,10 +350,11 @@ pub fn make_use(
     let level = growth.level;
     match what {
         Thing::Folk(id) => {
-            if let Some(mut folk) = folk {
-                folk.look_along(-way);
-            }
             let person = person(id).expect("somebody of the camp");
+            if let Some((mut folk, mut own)) = folk {
+                folk.look_along(-way);
+                own.stand(person.idle);
+            }
             if journey.wants_to_talk(tale(chapter.0), id) {
                 journey.note_use(id);
             } else if speech.current().is_none() {
@@ -422,11 +440,12 @@ pub fn make_use(
             thing.used = Some(0.0);
             journey.note_use(placing.at);
         }
-        Thing::Rift { call } => {
+        Thing::Rift { call } | Thing::Font { call } => {
+            let hurries = matches!(what, Thing::Rift { .. });
             world
                 .commands
                 .entity(entity)
-                .insert(super::rift::Torn::new(call, level));
+                .insert(super::rift::Torn::new(call, level, hurries));
             thing.used = Some(0.0);
             journey.note_use(placing.at);
         }

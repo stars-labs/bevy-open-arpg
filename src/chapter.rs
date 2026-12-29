@@ -18,7 +18,7 @@ impl ChapterId {
     pub fn title(self) -> L {
         match self {
             Self::AshenReliquary => L("灰烬圣匣", "The Ashen Reliquary"),
-            Self::HollowBastion => L("空洞堡垒", "The Hollow Bastion"),
+            Self::HollowBastion => L("空寂堡垒", "The Hollow Bastion"),
         }
     }
 

@@ -22,4 +22,30 @@
             ("我守门，你守我们。这很公平。", "I guard the gate, you guard us. That seems fair."),
         ],
     ),
+    "captain": (
+        name: ("守夜队长奥尔贝", "Captain Orbe of the Watch"), figure: "guard", idle: "idle_polearm",
+        greets: [
+            ("我把死者的名字一个个念出声。念过的名字，她拿不走。", "I say the names of the dead aloud. A name that was spoken, she cannot keep."),
+            ("要是听见我唱歌，就别再回来找我。", "If you hear me sing, do not come back for me."),
+        ],
+    ),
+    "sutler": (
+        name: ("随军商贩伊莎", "Isa the Sutler"), figure: "quartermaster", idle: "idle_arms", trades: true,
+        greets: [
+            ("往耳朵里塞点蜡。头一晚最难熬。", "Put wax in your ears. The first night is the worst."),
+            ("我卖铁，不卖铃铛。进去以后你就明白了。", "I sell iron. I do not sell bells. You will understand once you are inside."),
+        ],
+    ),
+    "bound_1": (
+        name: ("被缚的守夜人", "Bound Watchman"), figure: "guard", idle: "idle", bound: "kneel",
+        greets: [("手还麻着。等它听使唤了，我就回去守桥。", "My hands are still numb. When they obey me, I will hold the bridge.")],
+    ),
+    "bound_2": (
+        name: ("被缚的守夜人", "Bound Watchman"), figure: "guard", idle: "idle", bound: "sit",
+        greets: [("我跟着唱了三天，歌词却一个字也不懂。", "I sang with them for three days. I did not know a word of it.")],
+    ),
+    "bound_3": (
+        name: ("被缚的守夜人", "Bound Watchman"), figure: "guard", idle: "idle", bound: "kneel",
+        greets: [("水底下有灯亮着。别往下看。", "There are lamps burning under the water. Do not look down.")],
+    ),
 }

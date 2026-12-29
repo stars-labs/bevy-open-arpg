@@ -45,6 +45,7 @@ pub fn asset_bytes(path: &str) -> Vec<u8> {
         "data/sounds.ron",
         "data/talents.ron",
         "models/kit.ron",
+        "maps/bastion.map",
         "maps/reliquary.map",
     )
 }

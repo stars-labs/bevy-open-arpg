@@ -204,4 +204,16 @@ impl Map {
             .find(|zone| zone.holds(at))
             .map(|zone| zone.0.as_str())
     }
+
+    #[cfg(test)]
+    pub fn has_zone(&self, name: &str) -> bool {
+        self.zones.iter().any(|zone| zone.0 == name)
+    }
+
+    /// Everything on the map that has a name.
+    #[cfg(test)]
+    pub fn named(&self) -> impl Iterator<Item = (&str, Vec2)> {
+        let anchors = self.anchors.iter().map(|(name, own)| (&**name, own.at()));
+        anchors.chain(self.packs.iter().map(|pack| (pack.name(), pack.at())))
+    }
 }

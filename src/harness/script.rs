@@ -17,6 +17,7 @@
 //! | `site chapel` | put the hero into the nearest place of the wilderness built after that plan |
 //! | `foe KIND X Z [LEVEL] [champion\|elite]` | an enemy, X to the right and Z towards the camera of the hero |
 //! | `god` | the hero cannot fall and never lacks anything |
+//! | `calm` | no enemy of the map comes, and the view stays with the hero |
 //! | `eye DISTANCE PITCH` | bring the camera closer; no words: back to normal |
 //! | `strip FIGURE CLIP COUNT [TURN]` | one figure many times: a clip from its beginning to its end |
 
@@ -66,6 +67,7 @@ pub enum WorldChange {
     Site(String),
     Foe(String, Vec2, u32, Rank),
     God,
+    Calm,
     Eye(f32, f32),
     Strip {
         figure: String,
@@ -120,6 +122,11 @@ impl WorldChange {
                     arsenal.most = 1e6;
                     arsenal.resource = 1e6;
                 }
+            }
+            Self::Calm => {
+                world.resource_mut::<foe::Packs>().dismiss();
+                let tale = tale(world.resource::<ActiveChapter>().0);
+                world.resource_mut::<Journey>().see_all(tale);
             }
             Self::Teleport(to) => {
                 let to = world.resource::<Ground>().place(to);
@@ -270,6 +277,7 @@ fn parse_command(command: &str) -> Option<Command> {
         )),
         "story" => Command::World(WorldChange::Story(number(0)? as usize)),
         "god" => Command::World(WorldChange::God),
+        "calm" => Command::World(WorldChange::Calm),
         _ => return None,
     })
 }
