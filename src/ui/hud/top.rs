@@ -487,11 +487,20 @@ fn herald(
     chapter: Res<ActiveChapter>,
     hud: Single<Entity, With<Hud>>,
     mut heralds: ResMut<Heralds>,
+    bosses: Query<(), With<BossBar>>,
     mut old: Query<(Entity, &mut Banner, &mut Fade, &mut UiTransform)>,
 ) {
-    let mut busy = false;
+    // Over the head of a boss nothing else is told. What can wait comes after the fight.
+    let fight = !bosses.is_empty();
+    let mut busy = fight;
+    if fight {
+        heralds.0.retain(|news| !matches!(news, News::Place(_)));
+    }
     for (entity, mut banner, mut fade, mut place) in &mut old {
         banner.age += time.delta_secs();
+        if fight {
+            banner.stays = banner.stays.min(banner.age + 0.35);
+        }
         // Something else waits: what has been read makes room.
         let stays = if heralds.0.is_empty() {
             banner.stays
