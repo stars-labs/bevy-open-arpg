@@ -12,9 +12,9 @@ Writes into out_folder:
 
 The fine model is measured from its front view (landmarks.py), a lighter copy with a fresh
 layout takes over its surface, and weights come from distances through the solid body
-(weights.py). All figures share bone axes and hip height, so one library of clips
-(clips.py) fits everyone; only the lengths of the bones differ. The skeleton is the CC0
-one of Mesh2Motion.
+(weights.py). All figures share bone axes and hip height, so one set of moves (moves.py)
+fits everyone; only the lengths of the bones differ. The skeleton is the CC0 one of
+Mesh2Motion. pictures.tsv tells how the pictures were made that the models come from.
 """
 
 import argparse

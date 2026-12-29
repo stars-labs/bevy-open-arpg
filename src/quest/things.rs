@@ -325,10 +325,14 @@ pub fn make_use(
     }
     let way = (stand.translation - hero.translation).xz();
     body.look_along(way);
-    act.begin(Deed::new("interact", 0.22, 0.30));
     let at = stand.translation;
     let placing = thing.placing;
     let what = &placing.what;
+    act.begin(if matches!(what, Thing::Chest { .. }) {
+        Deed::new("open", 0.0, 0.70)
+    } else {
+        Deed::new("interact", 0.22, 0.30)
+    });
     let class = arsenal.class.id;
     let level = growth.level;
     match what {

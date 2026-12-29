@@ -85,6 +85,9 @@ pub struct Marks {
     pub fire: f32,
 }
 
+/// What is carried is never without a mark, else it would be a part of the world.
+pub const CARRIED: u32 = 1 << 24;
+
 impl Marks {
     pub fn packed(self) -> u32 {
         [self.flash, self.ash, self.frost, self.fire]

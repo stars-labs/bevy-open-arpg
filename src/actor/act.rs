@@ -11,10 +11,10 @@ pub struct Deed {
     pub clip: &'static str,
     /// Seconds until the moment that counts.
     pub windup: f32,
-    /// Seconds after it until the body is free again.
-    pub recovery: f32,
     /// Further moments that count, and the seconds between them.
     pub again: (u32, f32),
+    /// Seconds after the last of them until the body is free again.
+    pub recovery: f32,
     /// Seconds since it began.
     pub time: f32,
 }
@@ -24,14 +24,19 @@ impl Deed {
         Self {
             clip,
             windup,
-            recovery,
             again: (0, 1.0),
+            recovery,
             time: 0.0,
         }
     }
 
     pub fn over(&self) -> bool {
-        self.time >= self.windup + self.recovery
+        self.time >= self.last_beat() + self.recovery
+    }
+
+    /// Seconds until the last moment that counts.
+    pub fn last_beat(&self) -> f32 {
+        self.windup + self.again.0 as f32 * self.again.1
     }
 
     /// How many of its moments have come.
@@ -71,8 +76,6 @@ pub struct Act {
     pub posture: Option<Posture>,
     /// A shove of the upper body in the world, spent by the picture.
     pub jolt: Vec2,
-    /// Seconds the body cannot act: struck off balance.
-    pub dazed: f32,
 }
 
 impl Act {
@@ -103,13 +106,13 @@ impl Act {
 
     /// The last blow of the deed is falling, or has fallen.
     pub fn is_last_beat(&self) -> bool {
-        self.deed.as_ref().is_some_and(|deed| {
-            deed.time + 1e-3 >= deed.windup + deed.again.0 as f32 * deed.again.1
-        })
+        self.deed
+            .as_ref()
+            .is_some_and(|deed| deed.time + 1e-3 >= deed.last_beat())
     }
 
     pub fn busy(&self) -> bool {
-        self.deed.is_some() || self.fall.is_some() || self.dazed > 0.0
+        self.deed.is_some() || self.fall.is_some()
     }
 
     pub fn holding(&self) -> bool {
@@ -128,7 +131,6 @@ impl Act {
             self.hold -= held;
             dt -= held;
         }
-        self.dazed = (self.dazed - dt).max(0.0);
         if let Some(fall) = &mut self.fall {
             fall.time += dt;
         }
@@ -208,14 +210,15 @@ mod tests {
     }
 
     #[test]
-    fn a_whirl_counts_again_and_again() {
+    fn a_whirl_counts_again_and_again_before_it_ends() {
         let mut act = Act::default();
         act.begin(Deed {
             again: (3, 0.2),
-            ..Deed::new("staff_spin", 0.1, 0.9)
+            ..Deed::new("whirl", 0.1, 0.3)
         });
         let moments = moments(&mut act);
         assert_eq!(moments.len(), 4);
         assert!((moments[3] - 0.7).abs() < 2.0 * STEP);
+        assert!(!act.busy());
     }
 }

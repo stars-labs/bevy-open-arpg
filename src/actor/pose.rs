@@ -82,6 +82,13 @@ impl Pose {
         }
     }
 
+    /// Only the arm on the left, from the collar to the hand.
+    pub fn mix_left_arm(&mut self, other: &Self, share: f32) {
+        for bone in Bone::ArmL as usize - 1..=Bone::HandL as usize {
+            self.turns[bone] = self.turns[bone].lerp(other.turns[bone], share);
+        }
+    }
+
     /// What has to be added to this pose to look like the other.
     pub fn gap_to(&self, other: &Self) -> Self {
         Self {

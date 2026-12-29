@@ -1,7 +1,7 @@
 //! Figures and moves as files: `figures/<name>.fig` with its pictures beside it, and
 //! `figures/moves.bin`, the library everyone shares. `tools/cast` makes both.
 
-use super::pose::{BONES, PARENT, Pose, Spot};
+use super::pose::{BONES, Bone, PARENT, Pose, Spot};
 use crate::pictures::{shrink, texture};
 use bevy::asset::{AssetLoader, LoadContext, RenderAssetUsages, io::Reader};
 use bevy::image::{CompressedImageFormats, ImageSampler, ImageType};
@@ -29,7 +29,11 @@ pub struct Figure {
     pub rest: [Spot; BONES],
     /// Where a cloak hangs, from the right shoulder to the left.
     pub cape: Vec<Vec3>,
+    /// How far the back stands out behind the line from the chest to the hips, in equal steps.
+    pub back: [f32; TRUNK],
 }
+
+pub const TRUNK: usize = 5;
 
 type Triple = [f32; 3];
 type Turn = [f32; 4];
@@ -56,7 +60,28 @@ fn open<'a, T: Deserialize<'a>>(bytes: &'a [u8], magic: &[u8; 4]) -> Result<(T, 
 
 const ROW: usize = 28;
 
-fn read_figure(bytes: &[u8]) -> Result<(Mesh, Vec<Mat4>, FigureHeader), String> {
+/// What stands out behind the line from the chest to the hips. `parts` are the places of the
+/// mesh, each with the bone that pulls it strongest.
+fn back_of(parts: impl Iterator<Item = (Vec3, u16)>, chest: Vec3, hips: Vec3) -> [f32; TRUNK] {
+    let line = hips - chest;
+    let last = (TRUNK - 1) as f32;
+    let mut back = [0.0f32; TRUNK];
+    for (place, _) in parts.filter(|(_, bone)| *bone <= Bone::Chest as u16) {
+        let share = (place - chest).dot(line) / line.length_squared();
+        if (-0.3..=1.1).contains(&share) {
+            let behind = chest.z + line.z * share - place.z;
+            // It counts for the steps above and below it.
+            let step = share.clamp(0.0, 1.0) * last;
+            for near in [step.floor(), step.ceil()] {
+                let thick = &mut back[near as usize];
+                *thick = thick.max(behind);
+            }
+        }
+    }
+    back
+}
+
+fn read_figure(bytes: &[u8]) -> Result<(Mesh, Vec<Mat4>, FigureHeader, [f32; TRUNK]), String> {
     let (header, body): (FigureHeader, _) = open(bytes, b"FIGR")?;
     let (count, corners) = (header.vertices, header.triangles * 3);
     if body.len() != count * ROW + corners * 2 || header.rest.len() != BONES {
@@ -84,6 +109,17 @@ fn read_figure(bytes: &[u8]) -> Result<(Mesh, Vec<Mat4>, FigureHeader), String> 
             f32::from(row[24 + i]) / 255.0
         }));
     }
+    let parts = places.iter().zip(&joints).zip(&weights);
+    let back = back_of(
+        parts.map(
+            |((place, joints), weights): ((&Triple, &[u16; 4]), &[f32; 4])| {
+                let strongest = (0..4).max_by(|a, b| weights[*a].total_cmp(&weights[*b]));
+                (Vec3::from(*place), joints[strongest.unwrap_or(0)])
+            },
+        ),
+        header.rest[Bone::Chest as usize].0.into(),
+        header.rest[Bone::Hips as usize].0.into(),
+    );
     let corners = corners
         .chunks_exact(2)
         .map(|c| u16::from_le_bytes([c[0], c[1]]))
@@ -108,7 +144,7 @@ fn read_figure(bytes: &[u8]) -> Result<(Mesh, Vec<Mat4>, FigureHeader), String> 
             Mat4::from_rotation_translation(Quat::from_array(turn), at.into()).inverse()
         })
         .collect();
-    Ok((mesh, bind, header))
+    Ok((mesh, bind, header, back))
 }
 
 #[derive(Default, TypePath)]
@@ -127,7 +163,7 @@ impl AssetLoader for FigureLoader {
     ) -> Result<Figure, BevyError> {
         let mut bytes = Vec::new();
         reader.read_to_end(&mut bytes).await?;
-        let (mesh, bind, header) = read_figure(&bytes)?;
+        let (mesh, bind, header, back) = read_figure(&bytes)?;
         let rest: [Spot; BONES] = std::array::from_fn(|i| Spot {
             at: header.rest[i].0.into(),
             turn: Quat::from_array(header.rest[i].1),
@@ -142,6 +178,7 @@ impl AssetLoader for FigureLoader {
             }),
             rest,
             cape: header.cape.iter().map(|&at| at.into()).collect(),
+            back,
         })
     }
 
@@ -182,8 +219,8 @@ pub struct Clip {
     name: String,
     first: usize,
     frames: usize,
-    /// Moment of contact as a share of the clip.
-    pub hit: f32,
+    /// Moments of contact as shares of the clip.
+    pub hits: Vec<f32>,
     /// Metres per second the ground passes under the feet.
     pub stride: f32,
     /// Share of the clip at which the left foot is farthest ahead.
@@ -292,5 +329,28 @@ impl AssetLoader for MovesLoader {
 
     fn extensions(&self) -> &[&str] {
         &["bin"]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_back_is_as_thick_as_what_is_worn_on_it() {
+        let trunk = Bone::Chest as u16;
+        let parts = [
+            (Vec3::new(0.0, 1.5, -0.10), trunk),
+            (Vec3::new(0.1, 1.25, -0.24), trunk),
+            (Vec3::new(0.0, 1.0, -0.12), trunk),
+            // An arm and the breast do not count.
+            (Vec3::new(0.3, 1.25, -0.60), Bone::ArmL as u16),
+            (Vec3::new(0.0, 1.25, 0.30), trunk),
+        ];
+        let back = back_of(parts.into_iter(), Vec3::Y * 1.5, Vec3::Y);
+        assert_eq!(
+            back.map(|out| (out * 100.0).round()),
+            [10.0, 0.0, 24.0, 0.0, 12.0]
+        );
     }
 }

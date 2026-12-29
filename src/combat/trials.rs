@@ -156,11 +156,28 @@ fn nobody_leaps_or_blinks_through_a_wall() {
 }
 
 #[test]
+fn a_mighty_blow_throws_the_unbalanced_on_their_backs() {
+    for (push, falls) in [(1, false), (9, true)] {
+        let (mut arena, targets) = field(Ground::flat(1), &[(0.0, 2.0)]);
+        let attack = format!(
+            r#"(clip: "slam", windup: 0.2, recovery: 0.2, shake: 500, push: {push},
+                what: Strike(Ring(radius: 4)))"#
+        );
+        strike(&mut arena, &attack, Vec2::Y);
+        arena.run(0.4);
+        let clip = arena.get::<Act>(targets[0]).deed().map(|deed| deed.clip);
+        assert_eq!(clip == Some("knocked"), falls, "{clip:?}");
+        arena.run(1.2);
+        assert!(!arena.get::<Act>(targets[0]).busy(), "up again");
+    }
+}
+
+#[test]
 fn a_whirl_strikes_as_often_as_it_turns() {
     let (mut arena, targets) = field(Ground::flat(1), &[(1.5, 0.0)]);
     strike(
         &mut arena,
-        r#"(clip: "staff_spin", windup: 0.2, recovery: 0.8, push: 0, again: (2, 0.22), what: Strike(Ring(radius: 3)))"#,
+        r#"(clip: "whirl", windup: 0.2, recovery: 0.3, push: 0, again: (2, 0.22), what: Strike(Ring(radius: 3)))"#,
         Vec2::new(0.0, 5.0),
     );
     arena.run(1.5);

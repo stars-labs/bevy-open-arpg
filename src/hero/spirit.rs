@@ -363,7 +363,7 @@ pub fn lead(
                 wish = way_to(&ground, None, at, *spot, body.radius) * kin.run;
             } else if spirit.pause <= 0.0 {
                 spirit.link += 1;
-                spirit.pause = (attack.windup + attack.recovery + kin.pause) / pace;
+                spirit.pause = (attack.secs() + kin.pause) / pace;
                 start(
                     attack.clone(),
                     &mut act,
