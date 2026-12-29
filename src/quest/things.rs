@@ -318,7 +318,7 @@ pub struct Hands<'w, 's> {
 pub fn make_use(
     intent: Res<Intent>,
     near: Res<Near>,
-    mut chapter: ResMut<ActiveChapter>,
+    chapter: Res<ActiveChapter>,
     mut journey: ResMut<Journey>,
     mut speech: ResMut<Speech>,
     mut world: Hands,
@@ -468,14 +468,7 @@ pub fn make_use(
         Thing::Way { to, .. } => {
             let luck = *world.luck;
             world.record.take_down(growth, gear, &arsenal, luck);
-            set_out_for(
-                *to,
-                &mut chapter,
-                &mut world.record,
-                &mut journey,
-                &mut world.bound,
-                &mut world.state,
-            );
+            set_out_for(*to, &mut world.record, &mut world.bound, &mut world.state);
         }
     }
     world.used.write(Used { thing: what, at });

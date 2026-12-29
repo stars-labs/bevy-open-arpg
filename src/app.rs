@@ -312,7 +312,7 @@ fn run_smoke(mut app: App, smoke: Smoke) -> AppExit {
         app.update();
     }
     let chapter = smoke.chapter.unwrap_or(ChapterId::AshenReliquary);
-    app.world_mut().resource_mut::<ActiveChapter>().0 = chapter;
+    app.world_mut().resource_mut::<record::Record>().chapter = chapter;
     door::enter_chapter(app.world_mut());
     for _ in 0..smoke.frames {
         app.update();

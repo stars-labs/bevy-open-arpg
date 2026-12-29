@@ -91,7 +91,7 @@ mod page {
     use super::*;
     use crate::GameState;
     use crate::chapter::ActiveChapter;
-    use crate::door::{Arrived, Bound};
+    use crate::door::{Arrived, Bound, open_chapter};
     use crate::lang::Lang;
     use crate::settings::Settings;
     use bevy::asset::io::{AssetSourceBuilder, AssetSourceId, wasm::HttpWasmAssetReader};
@@ -123,7 +123,10 @@ mod page {
         fn build(&self, app: &mut App) {
             app.add_systems(Startup, take_language)
                 .add_systems(PreUpdate, fit_canvas)
-                .add_systems(OnEnter(GameState::Loading), ask_for_pack)
+                .add_systems(
+                    OnEnter(GameState::Loading),
+                    ask_for_pack.after(open_chapter),
+                )
                 .add_systems(OnEnter(GameState::Menu), || call("arpgReleaseChapter", &[]))
                 .add_systems(
                     Update,

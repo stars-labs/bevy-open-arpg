@@ -132,15 +132,17 @@ impl WorldChange {
     pub fn apply(self, world: &mut World) {
         match self {
             Self::Play(chapter) => {
-                world.resource_mut::<ActiveChapter>().0 = chapter;
+                let mut record = world.resource_mut::<Record>();
+                if record.chapter != chapter {
+                    record.chapter = chapter;
+                    record.journey = Journey::default();
+                }
                 enter_chapter(world);
             }
             Self::Hero(class, level) => world.insert_resource(Record::new(class, level)),
             Self::Story(step) => {
-                let chapter = world.resource::<ActiveChapter>().0;
-                let journey = Journey::at_step(tale(chapter), step);
                 let mut record = world.resource_mut::<Record>();
-                record.chapter = chapter;
+                let journey = Journey::at_step(tale(record.chapter), step);
                 record.journey = journey.clone();
                 // The running journey is written into the record whenever it changes.
                 world.insert_resource(journey);

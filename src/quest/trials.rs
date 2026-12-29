@@ -37,6 +37,12 @@ fn go_and_use(arena: &mut Arena, thing: &str) {
     arena.run(0.2);
     arena.intent().interact = true;
     arena.step();
+    // Whatever stands around is looked for on the map of the running chapter.
+    let world = arena.app.world_mut();
+    let map = place(world.resource::<ActiveChapter>().0);
+    for own in world.query::<&Usable>().iter(world) {
+        own.placing.spot(map);
+    }
     arena.intent().interact = false;
     arena.run(0.3);
 }
