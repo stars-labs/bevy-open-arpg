@@ -201,10 +201,10 @@ pub fn haul(
     finds.extend((0..drops).map(|_| Find::Life));
     let things = match foe.rank {
         Rank::Common if foe.kind.role == Role::Thief => 3,
-        Rank::Common => dice.chance(0.115) as u32,
+        Rank::Common => dice.chance(0.07) as u32,
         Rank::Champion => 1,
-        Rank::Elite => 2 + dice.chance(0.5) as u32,
-        Rank::Boss => 4,
+        Rank::Elite => 2,
+        Rank::Boss => 3,
     };
     for i in 0..things {
         let rank = match foe.rank {
@@ -406,7 +406,7 @@ mod tests {
             let boss = slain("vhal", 5, Rank::Boss);
             let finds = haul(&mut dice, &mut luck, &boss, ClassId::Stalker, false);
             let things = things(&finds);
-            assert_eq!(things.len(), 4);
+            assert_eq!(things.len(), 3);
             assert!(things[0] >= Rarity::Rare);
         }
     }

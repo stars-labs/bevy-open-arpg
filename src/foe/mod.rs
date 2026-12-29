@@ -134,7 +134,7 @@ impl Plugin for FoePlugin {
 /// How much stronger an enemy of a level is than one of the first.
 pub fn growth(level: u32) -> (f32, f32) {
     let steps = level.saturating_sub(1) as f32;
-    (1.17f32.powf(steps), 1.10f32.powf(steps))
+    (1.18f32.powf(steps), 1.12f32.powf(steps))
 }
 
 /// Where and as what an enemy comes into the world.
@@ -152,8 +152,8 @@ pub struct Place {
 fn stature(rank: Rank) -> (f32, f32, f32) {
     match rank {
         Rank::Common | Rank::Boss => (1.0, 1.0, 1.0),
-        Rank::Champion => (2.3, 1.12, 1.08),
-        Rank::Elite => (4.2, 1.25, 1.18),
+        Rank::Champion => (5.8, 1.15, 1.08),
+        Rank::Elite => (3.3, 1.25, 1.18),
     }
 }
 
