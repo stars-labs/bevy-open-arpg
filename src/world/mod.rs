@@ -385,8 +385,10 @@ fn stream(
     let realm = &mut *realm;
     let at = hero.translation.xz();
     let middle = chunk_of(at);
+    let mut begun = Vec::new();
     for chunk in around(middle) {
         if !realm.roots.contains_key(&chunk) && !realm.coming.contains_key(&chunk) {
+            begun.push(chunk);
             let (land, small) = (realm.land.clone(), realm.small.clone());
             let task = async move { chunk::build(&land, &small, chunk) };
             realm
@@ -395,10 +397,13 @@ fn stream(
         }
     }
     // One square a frame is enough; the nearest first if the hero is about to enter it.
+    // Those begun just now have to wait, or it would be chance which of them is there.
     let mut ready = None;
     for (chunk, task) in &mut realm.coming {
         let built = if *chunk == middle {
             Some(block_on(task))
+        } else if begun.contains(chunk) {
+            None
         } else {
             block_on(poll_once(task))
         };
