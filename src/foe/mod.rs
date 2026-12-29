@@ -19,7 +19,7 @@ use crate::hero::{Growth, Hero};
 use crate::lang::L;
 use crate::quest::{Journey, Orders, Speech, tale};
 use crate::running;
-use crate::world::{Ground, NEAR, Reached, WorldBuilt, place};
+use crate::world::{Ground, NEAR, Reached, Trail, WorldBuilt, place};
 use bevy::prelude::*;
 use kind::Turn;
 
@@ -407,6 +407,7 @@ fn answer(
     mut dice: ResMut<Dice>,
     mut speech: ResMut<Speech>,
     ground: Res<Ground>,
+    trail: Res<Trail>,
     callers: Query<(&Foe, &Transform)>,
 ) {
     for call in called.read() {
@@ -419,9 +420,9 @@ fn answer(
         let begin = dice.between(0.0, std::f32::consts::TAU);
         for (i, id) in call.turn.call.iter().enumerate() {
             let angle = begin + i as f32 / call.turn.call.len() as f32 * std::f32::consts::TAU;
-            let spot = ground.free_near(middle + Vec2::from_angle(angle) * 6.5, 0.5);
+            let spot = middle + Vec2::from_angle(angle) * 6.5;
             let place = Place {
-                at: spot,
+                at: trail.free_near(&ground, spot, 0.5),
                 level: call.level,
                 pack: call.pack,
                 facing: angle,

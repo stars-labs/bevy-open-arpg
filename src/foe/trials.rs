@@ -203,6 +203,37 @@ fn a_great_one_is_heard_when_it_changes_its_way_of_fighting() {
 }
 
 #[test]
+fn whoever_is_called_comes_out_on_the_heros_side_of_the_walls() {
+    // The edge of the fight lies outside this room.
+    let mut ground = Ground::flat(2);
+    for (low, high) in [
+        ((-6.0, -6.0), (6.0, -5.0)),
+        ((-6.0, 5.0), (6.0, 6.0)),
+        ((-6.0, -6.0), (-5.0, 6.0)),
+        ((5.0, -6.0), (6.0, 6.0)),
+    ] {
+        ground.block(Vec2::from(low), Vec2::from(high), TALL);
+    }
+    let mut arena = patient(ground);
+    let boss = arena.foe("vhal", Vec2::new(0.0, 2.0), 1);
+    arena.run(2.0);
+    let there = |arena: &mut Arena| -> Vec<Entity> {
+        let world = arena.app.world_mut();
+        let mut foes = world.query_filtered::<Entity, With<Foe>>();
+        foes.iter(world).collect()
+    };
+    let before = there(&mut arena);
+    arena.change::<Vitals>(boss, |vitals| vitals.life = vitals.most * 0.5);
+    arena.run(0.5);
+    let mut called = there(&mut arena);
+    called.retain(|foe| !before.contains(foe));
+    let spots: Vec<Vec2> = called.iter().map(|foe| arena.at(*foe)).collect();
+    assert_eq!(spots.len(), 3);
+    let inside = |at: &Vec2| at.abs().max_element() < 5.0;
+    assert!(spots.iter().all(inside), "behind the walls: {spots:?}");
+}
+
+#[test]
 fn whoever_was_lured_too_far_goes_home_and_does_not_stand_about() {
     let mut arena = Arena::new(ClassId::Stalker, 5, Ground::flat(3), 3);
     let foe = arena.foe("skeleton", Vec2::new(0.0, 6.0), 5);

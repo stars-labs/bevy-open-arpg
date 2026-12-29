@@ -4,7 +4,7 @@ use super::{Foe, Place, Rank, Slain, spawn};
 use crate::combat::{Attack, Blast, Gift, Kind, Payload, Power, Side, Source, Vitals, Zone};
 use crate::dice::Dice;
 use crate::lang::L;
-use crate::world::Ground;
+use crate::world::{Ground, Trail};
 use bevy::prelude::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -134,6 +134,7 @@ pub fn work(
     time: Res<Time>,
     mut dice: ResMut<Dice>,
     ground: Res<Ground>,
+    trail: Res<Trail>,
     mut cursed: Query<Cursed>,
 ) {
     let dt = time.delta_secs();
@@ -162,7 +163,7 @@ pub fn work(
             for i in 0..3 {
                 let way = Vec2::from_angle(begin + i as f32 * std::f32::consts::TAU / 3.0);
                 let place = Place {
-                    at: ground.free_near(at + way * 2.4, 0.4),
+                    at: trail.free_near(&ground, at + way * 2.4, 0.4),
                     level: foe.level,
                     pack: foe.pack,
                     facing: way.x.atan2(way.y),

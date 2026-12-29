@@ -8,7 +8,7 @@ use crate::dice::Dice;
 use crate::foe::{self, Foe, Rank};
 use crate::hero::{Arsenal, Hero};
 use crate::loot::{Luck, Rarity};
-use crate::world::Ground;
+use crate::world::{Ground, Trail};
 use bevy::prelude::*;
 
 /// Those who come out of a rift fight together.
@@ -58,6 +58,7 @@ pub fn pour(
     mut dice: ResMut<Dice>,
     mut luck: ResMut<Luck>,
     ground: Res<Ground>,
+    trail: Res<Trail>,
     mut news: MessageWriter<RiftNews>,
     mut journey: ResMut<Journey>,
     mut rifts: Query<(Entity, &Usable, &mut Torn, &Transform)>,
@@ -111,8 +112,9 @@ pub fn pour(
         for i in 0..count {
             let way = Vec2::from_angle(i as f32 / count as f32 * std::f32::consts::TAU);
             let id = &rift.call[dice.below(rift.call.len())];
+            let spot = middle.xz() + way * dice.between(4.0, 6.5);
             let place = foe::Place {
-                at: ground.free_near(middle.xz() + way * dice.between(4.0, 6.5), 0.5),
+                at: trail.free_near(&ground, spot, 0.5),
                 level: rift.level,
                 pack: RIFT_PACK,
                 facing: (-way.x).atan2(-way.y),
