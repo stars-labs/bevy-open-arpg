@@ -118,8 +118,9 @@ pub fn balance(mut args: impl Iterator<Item = String>) {
         foes.extend(names.split(',').map(str::to_string));
     }
     let order = Order::read(args);
-    // One builder for the land: what is asked for first is there first, every time.
-    AsyncComputeTaskPool::get_or_init(|| TaskPoolBuilder::new().num_threads(1).build());
+    // Every hero waits for their own land.
+    let builders = TaskPoolBuilder::new().num_threads(order.threads);
+    AsyncComputeTaskPool::get_or_init(|| builders.build());
     match what.as_str() {
         "chapter" => chapter(&order),
         "pack" => pack(&order, foes),

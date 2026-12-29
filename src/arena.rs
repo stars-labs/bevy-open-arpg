@@ -18,13 +18,10 @@ use crate::{GameState, Page};
 use bevy::ecs::schedule::SingleThreadedExecutor;
 use bevy::prelude::*;
 use bevy::state::app::StatesPlugin;
-use bevy::tasks::{AsyncComputeTaskPool, block_on};
 use bevy::time::TimeUpdateStrategy;
 use std::time::Duration;
 
 pub const STEP: f32 = 1.0 / 60.0;
-/// Side of the squares in which the land is built.
-const SQUARE: f32 = 32.0;
 /// Frames in which a chapter has arrived for certain: without a picture there is not much to load.
 const LOADING: u32 = 50;
 
@@ -35,8 +32,6 @@ pub struct Arena {
     pub hurts: Vec<(f32, Hurt)>,
     reader: bevy::ecs::message::MessageCursor<Hurt>,
     pub time: f32,
-    /// There is a land that is built square by square.
-    has_land: bool,
 }
 
 impl Arena {
@@ -92,14 +87,12 @@ impl Arena {
             .resource_mut::<NextState<GameState>>()
             .set(GameState::Playing);
         app.update();
-        let has_land = app.is_plugin_added::<world::WorldPlugin>();
         let mut arena = Self {
             app,
             hero: Entity::PLACEHOLDER,
             hurts: Vec::new(),
             reader: default(),
             time: 0.0,
-            has_land,
         };
         arena.find_hero();
         arena
@@ -125,13 +118,8 @@ impl Arena {
     /// The land is built beside the game, as fast as the machine can. Here the game waits
     /// for it, so that it arrives after the same step every time.
     fn await_land(&self) {
-        let ground = self.app.world().resource::<Ground>();
-        let at = self.at(self.hero);
-        let mut around =
-            (-1..=1).flat_map(|x| (-1..=1).map(move |z| Vec2::new(x as f32, z as f32)));
-        if !around.all(|way| ground.there(at + way * SQUARE)) {
-            // What was asked for before is done before.
-            block_on(AsyncComputeTaskPool::get().spawn(async {}));
+        while !world::is_built(self.app.world()) {
+            std::thread::sleep(Duration::from_micros(100));
         }
     }
 
@@ -147,12 +135,11 @@ impl Arena {
                 .flat_map(|x| near.map(|z| at + Vec2::new(*x, z)));
             spots.all(|spot| ground.there(spot))
         };
-        for _ in 0..2000 {
+        for _ in 0..200 {
             if there(self) {
                 break;
             }
             self.step();
-            std::thread::sleep(Duration::from_millis(1));
         }
         assert!(there(self), "the land around {at} is not built");
         let place = self.app.world().resource::<Ground>().place(at);
@@ -163,9 +150,7 @@ impl Arena {
         self.app.update();
         self.time += STEP;
         self.find_hero();
-        if self.has_land {
-            self.await_land();
-        }
+        self.await_land();
         let hurts = self.app.world().resource::<Messages<Hurt>>();
         for hurt in self.reader.read(hurts) {
             self.hurts.push((self.time, *hurt));

@@ -267,6 +267,13 @@ pub fn find_site(world: &World, plan: &str, from: Vec2) -> Option<Site> {
         .min_by(|a, b| a.at.distance(from).total_cmp(&b.at.distance(from)))
 }
 
+/// Whether every square of the land that was asked for is built.
+#[cfg(any(test, feature = "harness"))]
+pub fn is_built(world: &World) -> bool {
+    let realm = world.get_resource::<Realm>();
+    realm.is_none_or(|realm| realm.coming.values().all(Task::is_finished))
+}
+
 /// The roads that begin within some metres: the points each leads through, and the place at
 /// its end.
 #[cfg(feature = "harness")]
