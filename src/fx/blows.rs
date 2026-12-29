@@ -212,9 +212,10 @@ pub fn afflicted(time: Res<Time>, mut fx: Fx, bodies: Query<(&Vitals, &Body, &Tr
         };
         if vitals.burning() {
             let hue = hue_of(Kind::Ember);
-            if fx.motes.dice.chance(dt * 22.0) {
-                let at = spot(&mut fx.motes.dice, 1.3);
-                fx.flames(at, 0.05, 1, 0.22, hue);
+            if fx.motes.dice.chance(dt * 16.0) {
+                let at = spot(&mut fx.motes.dice, 1.5);
+                let size = fx.motes.dice.between(0.11, 0.24);
+                fx.flames(at, 0.05, 1, size, hue);
             }
             if fx.motes.dice.chance(dt * 9.0) {
                 let at = spot(&mut fx.motes.dice, 1.7);

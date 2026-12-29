@@ -5,7 +5,7 @@ use super::casts::shock;
 use super::{Form, Fx, Mark, Mote, Sign, hue_of};
 use crate::combat::{Kind, Vitals};
 use crate::foe::{Curse, Foe, Rank};
-use crate::hero::{Arced, Tolled};
+use crate::hero::{Arced, Hero, Tolled};
 use bevy::prelude::*;
 
 pub fn arcs(mut arced: MessageReader<Arced>, mut fx: Fx) {
@@ -46,6 +46,36 @@ pub fn bell(mut tolled: MessageReader<Tolled>, mut fx: Fx) {
             .add(*at + Vec3::Y * 1.5, hue.lamp, 700_000.0, 10.0, 0.5);
         fx.shake(*at, 0.35);
     }
+}
+
+/// The night on the ground around the hero.
+const FAINT: Vec3 = Vec3::new(0.62, 0.74, 0.95);
+
+/// A hair of light where the hero stands: faint on an empty road, strong in a crowd, so that
+/// the eye finds its own body again.
+pub fn stands(
+    time: Res<Time>,
+    mut fx: Fx,
+    mut crowd: Local<f32>,
+    heroes: Query<(&Vitals, &Transform), With<Hero>>,
+    others: Query<(&Vitals, &Transform), Without<Hero>>,
+) {
+    let Ok((own, place)) = heroes.single() else {
+        return;
+    };
+    if own.dead {
+        return;
+    }
+    let at = place.translation;
+    let near = others
+        .iter()
+        .filter(|(vitals, other)| !vitals.dead && other.translation.distance(at) < 5.0)
+        .count();
+    let wish = (near as f32 / 4.0).min(1.0);
+    *crowd += (wish - *crowd) * (1.0 - (-5.0 * time.delta_secs()).exp());
+    let light = FAINT * (0.14 + 0.60 * *crowd);
+    fx.marks
+        .show(Mark::round(Sign::Stand, at.xz(), 0.62).light(light));
 }
 
 /// Champions and elites stand in the light of what they bear.

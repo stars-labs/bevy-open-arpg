@@ -23,6 +23,7 @@ pub enum Sign {
     Stain = 26,
     Halo = 27,
     Wave = 28,
+    Stand = 29,
 }
 
 #[derive(Clone, Debug)]
