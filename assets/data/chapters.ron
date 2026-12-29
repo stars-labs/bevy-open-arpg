@@ -22,7 +22,7 @@
         },
         wilds: (2, 11),
         things: [
-            (at: "spawn", side: (-1.0, 4.2), what: Folk("edda")),
+            (at: "spawn", side: (-1.54, 3.15), what: Folk("edda")),
             (at: "merchant", what: Folk("vey")),
             (at: "watch", what: Folk("watchman")),
             (at: "well", what: Well),

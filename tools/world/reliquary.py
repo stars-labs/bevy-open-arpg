@@ -45,7 +45,26 @@ camp = L.rect(0, 62, 27, 23, 0, 3)
 L.level(L.mask(camp - 1.5, 4), 0.35)
 L.cover(DIRT, L.mask(camp - 0.5, 2.5, 1.2) * 0.85)
 L.cover(STRAW, L.mask(L.disc(-6.5, 59.5, 6.5), 3, 2) * smooth(L.noise(3) + 0.4) * 0.8)
-L.cover(MUD, L.mask(L.disc(-4.0, 61.5, 3.6), 2, 1) * 0.7)
+# Many feet have trodden the same ways: from the road to the fire, to the beds, to the
+# trader and to the well. Wheels have cut in where the cart was pushed aside.
+for way, wide in (
+    ([(0.2, 66.5), (-2.9, 65.4), (-3.7, 63.4), (-4.0, 61.5)], 1.9),
+    ([(-4.0, 61.5), (-6.8, 59.4), (-9.0, 57.6)], 1.2),
+    ([(-4.0, 61.5), (-4.9, 58.8), (-5.0, 56.6)], 1.2),
+    ([(-4.0, 61.5), (-6.6, 63.6), (-7.6, 65.4)], 1.1),
+    ([(-0.4, 60.6), (3.6, 59.6), (6.4, 58.2)], 1.6),
+    ([(0.6, 63.6), (4.2, 65.4), (6.6, 66.6)], 1.4),
+):
+    L.cover(MUD, L.mask(L.line(way) - wide / 2, 0.9, 0.4) * 0.92)
+for off in (-0.62, 0.62):
+    track = L.line([(0.9 + off, 49.5), (2.2 + off, 51.8), (5.6, 53.6 + off), (9.0, 54.6 + off)])
+    L.h -= smooth(1 - track / 0.30) * 0.05
+    L.cover(MUD, L.mask(track - 0.14, 0.25, 0.1))
+    L.wet(L.mask(track - 0.12, 0.3, 0.1), 0.8)
+hearth = L.disc(-4.0, 61.5, 2.3)
+L.cover(MUD, L.mask(hearth, 1.2, 0.6))
+L.cover(ASH, L.mask(hearth + 1.2, 0.5, 0.3) * 0.85)
+L.burn(L.mask(hearth + 0.9, 1.0, 0.4), 0.9)
 L.cover(FLAGS, L.mask(L.disc(7.6, 67.0, 2.9), 0.7, 0.5) * 0.95)
 
 plaza = L.disc(0, 1, 11.5)
@@ -128,15 +147,19 @@ for x in (-4.2, 4.2):
 FX, FZ = -4.0, 61.5
 L.put("campfire", FX, FZ)
 L.put("pot", FX, FZ, 20)
-L.put("log_1", FX + 1.9, FZ + 1.7, 48, 0.72)
-L.put("log_1", FX - 2.0, FZ + 1.9, -40, 0.66)
+L.put("log_1", FX - 1.7, FZ + 2.0, 322, 0.62)
+L.put("log_2", FX + 1.7, FZ - 1.9, 316, 0.52)
 L.put("bench", FX - 2.5, FZ - 0.9, 68)
-L.put("sacks_2", FX + 1.4, FZ - 2.4, 20, 0.9)
-for x, z, t, roll in ((-5.2, 55.7, 12, 1), (-9.7, 58.0, 55, 2), (-10.2, 63.6, 104, 1)):
+L.put("sacks_2", -2.5, 57.4, 20, 0.9)
+# The tents stand beyond the fire and open towards it: nobody looks at their backs.
+for x, z, t, roll in ((-5.0, 55.2, 6, 1), (-9.6, 57.2, 40, 2)):
     L.put("tent", x, z, t)
     L.put(f"bedroll_{roll}", x, z, t)
-L.put("bedroll_2", -7.6, 65.2, 40)
-L.put("bedroll_1", -5.0, 66.4, 12)
+L.put("bedroll_2", -8.2, 64.6, 62)
+L.put("bedroll_1", -6.4, 66.3, 28)
+L.put("woodpile", -11.3, 63.4, 48)
+L.put("lanterns", -7.4, 54.0, 8)
+L.put("lanterns", 7.4, 62.0, 336)
 L.put("stores_3", -2.7, 55.4, 30)
 L.put("sacks_1", -7.6, 55.2, 20)
 L.put("rack", -8.6, 68.2, 332)
@@ -211,7 +234,6 @@ L.put("candles_1", 1.2, 38.7)
 L.put("candles_2", 2.9, 38.5, 40, 0.8)
 L.put("rubble_2", 3.6, 20.6, 130)
 L.put("rubble_3", 3.9, 26.0, 88)
-L.put("tomb_1", 2.6, 44.4, 80)
 L.put("grave", 1.8, 27.4, 262)
 L.put("grave", 2.2, 24.2, 275, 1.1)
 L.put("grave", 2.4, 22.6, 268, 0.95)
@@ -379,7 +401,7 @@ for z in (-1.0, 3.4):
 for x, z in ((22, -8), (51.2, -8), (51.2, 10), (22, 4), (22, -2)):
     L.put("wall_block", x, z, 0, 0.95)
 for i, x in enumerate((28, 34, 40, 46)):
-    L.put(["pier", "pier_broken_1", "pier", "pier_broken_2"][i], x, -3.4, 0, 0.72)
+    L.put(["pier", "pier_broken_1", "pier_stump", "pier_broken_2"][i], x, -3.4, 0, 0.72)
     L.put(["pier_stump", "pier_broken_3", "pier_stump", "pier_broken_1"][i], x, 5.4, 0, 0.72)
 L.put("dais", 47.6, 1, 0, 0.62, 0.0, keep=2.5)
 L.put("candles", 45.6, -0.8)
@@ -394,6 +416,8 @@ L.put("banner_1", 26, -7.45)
 L.put("banner_2", 42, -7.45)
 L.anchor("fortune", 47.6, 1, 270)
 L.put("chest", 41, -5.6, 340)
+L.put("candles_1", 39.7, -6.3, 20, 0.9)
+L.put("candles_2", 42.6, -6.6, 140, 1.0)
 L.anchor("vault", 41, -5.6, 340)
 L.put("lectern", 33, -5.9, 330)
 L.anchor("lore_2", 33, -5.9, 330)
