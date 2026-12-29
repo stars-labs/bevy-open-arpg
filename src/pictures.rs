@@ -9,6 +9,21 @@ use bevy::render::render_resource::{
     TextureViewDescriptor, TextureViewDimension,
 };
 
+/// The side of a picture that was halved until it is not larger than `most`.
+pub fn halved(mut side: usize, most: usize) -> usize {
+    while side > most {
+        side /= 2;
+    }
+    side
+}
+
+/// Bytes of a picture of this side with all its smaller versions.
+fn weight(side: usize) -> usize {
+    (0..=side.ilog2())
+        .map(|half| (side >> half).pow(2) * 4)
+        .sum()
+}
+
 /// Appends all sizes of a square picture, from `top` down to one pixel.
 pub fn shrink(image: &Image, srgb: bool, top: usize, out: &mut Vec<u8>) {
     let mut side = image.width() as usize;
@@ -75,6 +90,7 @@ pub fn shrink(image: &Image, srgb: bool, top: usize, out: &mut Vec<u8>) {
 
 /// A texture (or a stack of them) from the bytes `shrink` made.
 pub fn texture(bytes: Vec<u8>, srgb: bool, side: usize, layers: Option<usize>) -> Image {
+    assert_eq!(bytes.len(), weight(side) * layers.unwrap_or(1), "{side} px");
     let format = if srgb {
         TextureFormat::Rgba8UnormSrgb
     } else {
@@ -118,6 +134,31 @@ pub fn texture(bytes: Vec<u8>, srgb: bool, side: usize, layers: Option<usize>) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn plain(side: usize) -> Image {
+        Image::new_fill(
+            Extent3d {
+                width: side as u32,
+                height: side as u32,
+                depth_or_array_layers: 1,
+            },
+            TextureDimension::D2,
+            &[90, 120, 150, 255],
+            TextureFormat::Rgba8UnormSrgb,
+            RenderAssetUsages::MAIN_WORLD,
+        )
+    }
+
+    #[test]
+    fn a_picture_of_any_side_can_be_made_smaller() {
+        for (side, most, left) in [(96, 64, 48), (128, 64, 64), (96, 128, 96)] {
+            assert_eq!(halved(side, most), left);
+            let mut bytes = Vec::new();
+            shrink(&plain(side), true, left, &mut bytes);
+            let image = texture(bytes, true, left, None);
+            assert_eq!(image.width() as usize, left);
+        }
+    }
 
     #[test]
     fn smaller_versions_keep_the_brightness() {
