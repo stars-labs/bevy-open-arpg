@@ -250,23 +250,13 @@ fn one(
             let solid = if pick == Pick::Skill(index) { 1.0 } else { 0.0 };
             // A breath of light behind what is looked at.
             s.spawn((
-                kit.frame("slot"),
+                kit.faint("slot", solid, 0.5),
                 Glows {
                     number: 0,
                     from: solid,
                     to: 1.0,
                 },
-            ))
-            .insert(Feed([
-                solid,
-                kit.index("slot"),
-                0.0,
-                1.0,
-                1.0,
-                1.0,
-                1.0,
-                0.5,
-            ]));
+            ));
             medallion(
                 s,
                 kit,

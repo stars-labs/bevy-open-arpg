@@ -6,7 +6,6 @@ use crate::lang::{L, Lang};
 use crate::loot::{Item, Place, ROOM, Rarity, Stock};
 use crate::quest::person;
 use crate::ui::look::{BLOOD, DIM, FACES, FAINT, GOLD, LEAF, column, row, spot};
-use crate::ui::paint::Feed;
 use crate::ui::parts::{Kit, gilded};
 use crate::ui::press::{Act, Glows, Off, Pick};
 use crate::ui::tip::{self, Tip, Use};
@@ -171,16 +170,7 @@ fn good(
     });
     let Some(item) = offer else {
         place.with_children(|g| {
-            g.spawn(kit.frame("slot")).insert(Feed([
-                0.3,
-                kit.index("slot"),
-                0.0,
-                1.0,
-                1.0,
-                1.0,
-                1.0,
-                0.3,
-            ]));
+            g.spawn(kit.faint("slot", 0.3, 0.3));
             g.spawn(kit.write(
                 kit.text(16.0).of(FAINT).one_line(),
                 L("已售出", "Sold").get(),
@@ -200,23 +190,13 @@ fn good(
     }
     place.with_children(|g| {
         g.spawn((
-            kit.frame("slot"),
+            kit.faint("slot", 0.45, 0.45),
             Glows {
                 number: 0,
                 from: 0.45,
                 to: 1.0,
             },
-        ))
-        .insert(Feed([
-            0.45,
-            kit.index("slot"),
-            0.0,
-            1.0,
-            1.0,
-            1.0,
-            1.0,
-            0.45,
-        ]));
+        ));
         let shows = tip::shows(item);
         kit.place(g, Some(&shows), high - kit.of(12.0, 10.0), 0.0, ());
         g.spawn(Node {

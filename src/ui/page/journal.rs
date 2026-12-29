@@ -341,23 +341,13 @@ fn line(
         ))
         .with_children(|l| {
             l.spawn((
-                kit.frame("slot"),
+                kit.faint("slot", 0.35, 0.4),
                 Glows {
                     number: 0,
                     from: 0.35,
                     to: 1.0,
                 },
-            ))
-            .insert(Feed([
-                0.35,
-                kit.index("slot"),
-                0.0,
-                1.0,
-                1.0,
-                1.0,
-                1.0,
-                0.4,
-            ]));
+            ));
             l.spawn(kit.sign(sign, kit.of(21.0, 18.0), colour));
             l.spawn(kit.write(kit.text(17.0).of(BONE).one_line(), words));
         });

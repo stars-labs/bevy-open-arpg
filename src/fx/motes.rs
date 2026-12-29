@@ -197,6 +197,10 @@ impl Motes {
         }
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.all.is_empty()
+    }
+
     pub fn clear(&mut self) {
         self.all.clear();
         self.now.clear();

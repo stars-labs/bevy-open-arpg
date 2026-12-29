@@ -70,6 +70,7 @@ impl Arena {
                 record::plugin,
                 crate::settings::plugin,
                 wish::plugin,
+                crate::door::plugin,
             ))
             .insert_resource(Record::new(class, level))
             .insert_resource(Dice::new(seed));

@@ -8,6 +8,7 @@ mod chapter;
 mod combat;
 mod data;
 mod dice;
+mod door;
 mod foe;
 mod fx;
 #[cfg(feature = "harness")]
@@ -23,6 +24,8 @@ mod record;
 mod settings;
 mod sound;
 mod ui;
+#[cfg(any(target_arch = "wasm32", test))]
+mod web;
 mod wish;
 mod world;
 
@@ -59,7 +62,11 @@ pub enum Page {
     End,
 }
 
-/// The world moves: the hero is in it and no page is open.
-pub fn running(state: Res<State<GameState>>, page: Res<State<Page>>) -> bool {
-    *state.get() == GameState::Playing && *page.get() == Page::None
+/// The world moves: the hero is in it, it can be seen, and no page is open.
+pub fn running(
+    state: Res<State<GameState>>,
+    page: Res<State<Page>>,
+    curtain: Option<Res<door::Curtain>>,
+) -> bool {
+    *state.get() == GameState::Playing && *page.get() == Page::None && curtain.is_none()
 }

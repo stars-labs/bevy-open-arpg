@@ -15,9 +15,9 @@ mod title;
 
 #[cfg(feature = "harness")]
 pub use press::find;
-pub use title::Ready;
 
 use crate::chapter::ActiveChapter;
+use crate::door::Curtain;
 use crate::input::key;
 use crate::lang::L;
 use crate::quest::Journey;
@@ -59,7 +59,8 @@ impl Plugin for InterfacePlugin {
                 Update,
                 (
                     look::refine,
-                    keys.run_if(not(in_state(GameState::Loading))),
+                    keys.run_if(not(in_state(GameState::Loading)))
+                        .run_if(not(resource_exists::<Curtain>)),
                     carry_out,
                 )
                     .chain()

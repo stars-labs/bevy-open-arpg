@@ -10,6 +10,8 @@
 
 mod script;
 
+use crate::actor::{Looks, Rig};
+use crate::door::Curtain;
 use crate::options::Options;
 use crate::world::Ground;
 use crate::{GameState, app, ui};
@@ -23,15 +25,19 @@ use bevy::{
     },
     prelude::*,
     render::{
-        render_resource::{TextureFormat, TextureUsages},
+        render_resource::{PollType, TextureFormat, TextureUsages},
+        renderer::RenderDevice,
         view::screenshot::{Screenshot, save_to_disk},
     },
     time::TimeUpdateStrategy,
     ui::UiSystems,
     window::PrimaryWindow,
 };
-use script::{Command, parse};
-use std::{path::PathBuf, time::Duration};
+use script::{Command, Safe, keep_safe, parse};
+use std::{
+    path::PathBuf,
+    time::{Duration, Instant},
+};
 
 /// Simulated frames per second.
 const STEPS: f32 = 60.0;
@@ -107,6 +113,7 @@ impl Stage {
                     .before(UiSystems::Focus),
             )
             .add_systems(PreUpdate, aim_ui_at_image.after(UiSystems::Focus))
+            .add_systems(PreUpdate, keep_safe.run_if(resource_exists::<Safe>))
             .add_systems(PostStartup, draw_into_image);
         let window = app
             .world_mut()
@@ -130,14 +137,23 @@ impl Stage {
         stage
     }
 
-    /// Lets the loading screen finish in real time without running its clock out.
+    /// Lets everything arrive in real time without running the clock out.
     fn load(&mut self) {
         self.step_by(Duration::from_millis(1));
-        while *self.app.world().resource::<State<GameState>>().get() == GameState::Loading {
+        while self.waits() {
             std::thread::sleep(Duration::from_millis(10));
             self.app.update();
         }
         self.step_by(Duration::from_secs_f32(1.0 / STEPS));
+    }
+
+    /// The door is shut, the curtain is down, or somebody has no figure yet.
+    fn waits(&mut self) -> bool {
+        let world = self.app.world_mut();
+        let mut bare = world.query_filtered::<(), (With<Looks>, Without<Rig>)>();
+        *world.resource::<State<GameState>>().get() == GameState::Loading
+            || world.contains_resource::<Curtain>()
+            || bare.iter(world).next().is_some()
     }
 
     fn step_by(&mut self, step: Duration) {
@@ -162,6 +178,31 @@ impl Stage {
             std::thread::sleep(Duration::from_millis(5));
         }
         panic!("the last pictures never came back");
+    }
+
+    /// Milliseconds for each frame: all of it, and the part before the graphics card has the word.
+    fn measure(&mut self, seconds: f32) {
+        let device = self.app.world().resource::<RenderDevice>().clone();
+        let frames = (0..(seconds * STEPS).round() as u32).map(|_| {
+            let begin = Instant::now();
+            self.app.update();
+            let own = begin.elapsed();
+            device
+                .poll(PollType::wait_indefinitely())
+                .expect("the graphics card answers");
+            [begin.elapsed(), own].map(|time| time.as_secs_f32() * 1e3)
+        });
+        let (mut whole, mut own): (Vec<f32>, Vec<f32>) = frames.map(|[a, b]| (a, b)).unzip();
+        for (name, times) in [("frame", &mut whole), ("processor", &mut own)] {
+            times.sort_by(f32::total_cmp);
+            let at = |share: f32| times[(times.len() as f32 * share) as usize];
+            println!(
+                "{name}: middle {:.1} ms, 95 of 100 below {:.1} ms, longest {:.1} ms",
+                at(0.5),
+                at(0.95),
+                times[times.len() - 1]
+            );
+        }
     }
 
     fn save_frame(&mut self, path: PathBuf) {
@@ -206,6 +247,7 @@ impl Stage {
     fn run(&mut self, command: Command) {
         match command {
             Command::Wait(seconds) => self.advance(seconds),
+            Command::Bench(seconds) => self.measure(seconds),
             Command::Shot(name) => {
                 let path = self.out.join(format!("{name}.jpg"));
                 self.save_frame(path);
@@ -270,6 +312,7 @@ impl Stage {
             Command::World(change) => {
                 change.apply(self.app.world_mut());
                 self.app.update();
+                self.load();
             }
         }
     }

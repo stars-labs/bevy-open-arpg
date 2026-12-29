@@ -53,9 +53,16 @@ struct Stay {
     at: Vec3,
     distance: f32,
     pitch: f32,
-    /// How far the eye has come there, 0 to 1.
-    share: f32,
+    /// How much of the way there the eye has spent, 0 to 1.
+    spent: f32,
     ends: bool,
+}
+
+impl Stay {
+    /// How far the eye has come there, 0 to 1.
+    fn share(&self) -> f32 {
+        self.spent * self.spent * (3.0 - 2.0 * self.spent)
+    }
 }
 
 /// Seconds the eye takes to come close, and to leave again.
@@ -87,8 +94,16 @@ impl Default for ViewRig {
 }
 
 impl ViewRig {
+    /// Metres from the eye to what it looks at.
     pub fn distance(&self) -> f32 {
-        self.reach().0
+        let mut distance = self.reach().0;
+        if let Some(glance) = &self.glance {
+            distance = distance.lerp(glance.distance, glance.share());
+        }
+        if let Some(stay) = &self.stay {
+            distance = distance.lerp(stay.distance, stay.share());
+        }
+        distance
     }
 
     /// Metres to the hero and degrees it looks down.
@@ -114,12 +129,12 @@ impl ViewRig {
             }
             return;
         };
-        let share = self.stay.as_ref().map_or(0.0, |stay| stay.share);
+        let spent = self.stay.as_ref().map_or(0.0, |stay| stay.spent);
         self.stay = Some(Stay {
             at,
             distance,
             pitch,
-            share,
+            spent,
             ends: false,
         });
     }
@@ -133,6 +148,15 @@ impl ViewRig {
             hold,
             time: 0.0,
         });
+    }
+
+    /// Begins close to something; then the eye rises to its place.
+    pub fn open(&mut self, at: Vec3, distance: f32, pitch: f32, hold: f32) {
+        self.jump();
+        self.glance(at, distance, pitch, hold);
+        if let Some(glance) = &mut self.glance {
+            glance.time = SWING;
+        }
     }
 
     /// Stands somewhere else than the player may go.
@@ -162,18 +186,16 @@ impl ViewRig {
 
     fn stand(&self) -> Transform {
         let mut focus = self.focus;
-        let (mut distance, mut pitch) = self.reach();
+        let distance = self.distance();
+        let mut pitch = self.reach().1;
         if let Some(glance) = &self.glance {
             let share = glance.share();
             focus = focus.lerp(glance.at, share);
-            distance = distance.lerp(glance.distance, share);
             pitch = pitch.lerp(glance.pitch, share);
         }
         if let Some(stay) = &self.stay {
-            let share = stay.share * stay.share * (3.0 - 2.0 * stay.share);
-            focus = focus.lerp(stay.at, share);
-            distance = distance.lerp(stay.distance, share);
-            pitch = pitch.lerp(stay.pitch, share);
+            focus = focus.lerp(stay.at, stay.share());
+            pitch = pitch.lerp(stay.pitch, stay.share());
         }
         let (sin, cos) = pitch.to_radians().sin_cos();
         let back = Vec3::new(-HEADING.x * cos, sin, -HEADING.y * cos) * distance;
@@ -218,8 +240,8 @@ pub fn follow_hero(
     }
     if let Some(stay) = &mut rig.stay {
         let way = if stay.ends { -1.0 } else { 1.0 };
-        stay.share = (stay.share + way * time.delta_secs() / NEARING).clamp(0.0, 1.0);
-        if stay.ends && stay.share == 0.0 {
+        stay.spent = (stay.spent + way * time.delta_secs() / NEARING).clamp(0.0, 1.0);
+        if stay.ends && stay.spent == 0.0 {
             rig.stay = None;
         }
     }
@@ -260,7 +282,7 @@ mod tests {
         let home = rig.stand();
         rig.stay(Some((Vec3::Y, 4.0, 10.0)));
         assert_eq!(rig.stand(), home);
-        rig.stay.as_mut().unwrap().share = 1.0;
+        rig.stay.as_mut().unwrap().spent = 1.0;
         rig.stay(Some((Vec3::Y, 4.5, 10.0)));
         assert!((rig.stand().translation.distance(Vec3::Y) - 4.5).abs() < 1e-3);
         rig.stay(None);

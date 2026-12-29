@@ -3,6 +3,7 @@
 //! | Command | Effect |
 //! | --- | --- |
 //! | `wait SECS` | let the game run |
+//! | `bench SECS` | let it run and print how long the frames take |
 //! | `shot NAME` | save one frame |
 //! | `rec NAME SECS [EVERY]` | save every EVERY-th step of a stretch (default 2 = 30 fps) |
 //! | `key CODE`, `down CODE`, `up CODE` | tap, press, release a key (`KeyQ`, `Escape`, `F3`) |
@@ -16,7 +17,9 @@
 //! | `tp X Z` | put the hero somewhere |
 //! | `site chapel` | put the hero into the nearest place of the wilderness built after that plan |
 //! | `foe KIND X Z [LEVEL] [champion\|elite]` | an enemy, X to the right and Z towards the camera of the hero |
+//! | `lamps` | print every lamp that burns within 16 m of the hero: place, lumens, range |
 //! | `god` | the hero cannot fall and never lacks anything |
+//! | `skill NAME` | choose a skill for its key |
 //! | `eye DISTANCE PITCH` | bring the camera closer; no words: back to normal |
 //! | `over WORDS` | move the cursor to what bears these words, whose explanation does, or that does this (`Bag(3`) |
 //! | `press WORDS` | the same, and click it |
@@ -24,13 +27,13 @@
 //! | `bag COUNT` | dress the hero and put COUNT things and some gold into the bag |
 //! | `lang zh\|en` | the language of everything |
 //! | `life SHARE` | how much life the hero has left |
-//! | `loading` | the loading screen, for less than a second |
-//! | `strip FIGURE CLIP COUNT [TURN]` | one figure many times: a clip from its beginning to its end |
+//! | `strip FIGURE CLIP COUNT [TURN [RIGHT [LEFT]]]` | one figure many times: a clip from its beginning to its end, with weapons in the hands (`-`: none) |
 
 use crate::actor::{Act, Body, Looks, Marks, Posture};
 use crate::chapter::{ActiveChapter, ChapterId};
 use crate::combat::Vitals;
 use crate::dice::Dice;
+use crate::door::enter_chapter;
 use crate::foe::{self, Rank};
 use crate::hero::{Arsenal, ClassId, Growth, Hero};
 use crate::lang::Lang;
@@ -38,12 +41,14 @@ use crate::loot::Gear;
 use crate::quest::{Journey, tale};
 use crate::record::Record;
 use crate::settings::Settings;
+use crate::wish::Wish;
 use crate::world::{Ground, ViewRig, find_site, from_screen};
 use crate::{GameState, Page};
 use bevy::{ecs::system::RunSystemOnce, input::touch::TouchPhase, prelude::*};
 
 pub enum Command {
     Wait(f32),
+    Bench(f32),
     Shot(String),
     Record {
         name: String,
@@ -77,19 +82,33 @@ pub enum WorldChange {
     /// To the nearest place of the wilderness with this plan.
     Site(String),
     Foe(String, Vec2, u32, Rank),
+    Lamps,
     God,
     Page(Page),
     Bag(usize),
     Lang(Lang),
     Life(f32),
-    Loading,
+    Skill(String),
     Eye(f32, f32),
     Strip {
         figure: String,
         clip: String,
         count: usize,
         turn: f32,
+        hands: [Option<String>; 2],
     },
+}
+
+/// From here on the hero cannot fall.
+#[derive(Resource)]
+pub struct Safe;
+
+pub fn keep_safe(mut hero: Query<(&mut Vitals, &mut Arsenal), With<Hero>>) {
+    for (mut vitals, mut arsenal) in &mut hero {
+        vitals.life = vitals.most;
+        vitals.armour = 0.98;
+        arsenal.resource = arsenal.most;
+    }
 }
 
 /// Figures of a `strip`; the next one takes their place.
@@ -101,9 +120,7 @@ impl WorldChange {
         match self {
             Self::Play(chapter) => {
                 world.resource_mut::<ActiveChapter>().0 = chapter;
-                world
-                    .resource_mut::<NextState<GameState>>()
-                    .set(GameState::Playing);
+                enter_chapter(world);
             }
             Self::Hero(class, level) => world.insert_resource(Record::new(class, level)),
             Self::Story(step) => {
@@ -129,13 +146,16 @@ impl WorldChange {
                 );
                 placed.expect("the enemy stands");
             }
-            Self::God => {
-                let mut hero = world.query_filtered::<(&mut Vitals, &mut Arsenal), With<Hero>>();
-                for (mut vitals, mut arsenal) in hero.iter_mut(world) {
-                    vitals.most = 1e6;
-                    vitals.life = 1e6;
-                    arsenal.most = 1e6;
-                    arsenal.resource = 1e6;
+            Self::Lamps => {
+                let mut hero = world.query_filtered::<&Transform, With<Hero>>();
+                let Ok(hero) = hero.single(world) else { return };
+                let hero = hero.translation;
+                let mut lamps = world.query::<(&PointLight, &GlobalTransform, &ViewVisibility)>();
+                for (light, place, sight) in lamps.iter(world) {
+                    let at = place.translation();
+                    if sight.get() && light.intensity > 0.0 && at.distance(hero) < 16.0 {
+                        println!("{at:.1} {:.0} lm {:.1} m", light.intensity, light.range);
+                    }
                 }
             }
             Self::Page(page) => world.resource_mut::<NextState<Page>>().set(page),
@@ -146,20 +166,29 @@ impl WorldChange {
                     vitals.life = vitals.most * share;
                 }
             }
-            Self::Loading => world
-                .resource_mut::<NextState<GameState>>()
-                .set(GameState::Loading),
             Self::Bag(count) => {
                 let mut hero = world.query::<(&mut Gear, &Arsenal, &Growth)>();
                 for (mut gear, arsenal, growth) in hero.iter_mut(world) {
                     gear.fill(arsenal.class.id, growth.level, count);
                 }
             }
+            Self::God => {
+                world.insert_resource(Safe);
+            }
+            Self::Skill(id) => {
+                let mut hero = world.query_filtered::<&Arsenal, With<Hero>>();
+                let Ok(arsenal) = hero.single(world) else {
+                    return;
+                };
+                let place = arsenal.class.skills.iter().position(|skill| skill.id == id);
+                world.write_message(Wish::Skill(place.expect("a skill of this class")));
+            }
             Self::Teleport(to) => {
                 let to = world.resource::<Ground>().place(to);
-                let mut hero = world.query_filtered::<&mut Transform, With<Hero>>();
-                for mut place in hero.iter_mut(world) {
+                let mut hero = world.query_filtered::<(&mut Transform, &mut Act), With<Hero>>();
+                for (mut place, mut act) in hero.iter_mut(world) {
                     place.translation = to;
+                    act.stop();
                 }
                 world.resource_mut::<ViewRig>().jump();
             }
@@ -178,6 +207,7 @@ impl WorldChange {
                 clip,
                 count,
                 turn,
+                hands,
             } => {
                 let mut old = world.query_filtered::<Entity, With<Dummy>>();
                 for old in old.iter(world).collect::<Vec<_>>() {
@@ -185,9 +215,10 @@ impl WorldChange {
                 }
                 let mut hero = world.query_filtered::<&Transform, With<Hero>>();
                 let Ok(hero) = hero.single(world) else { return };
-                let middle = hero.translation.xz();
+                let middle = (hero.translation + from_screen(Vec3::Z) * 1.6).xz();
                 let right = from_screen(Vec3::X).xz();
-                let looks = Looks::new(&figure);
+                let mut looks = Looks::new(&figure);
+                [looks.right, looks.left] = hands.map(|name| name.map(|name| &*name.leak()));
                 let clip: &'static str = clip.leak();
                 for i in 0..count {
                     let share = i as f32 / count.max(2) as f32;
@@ -247,6 +278,7 @@ fn parse_command(command: &str) -> Option<Command> {
     };
     Some(match *name {
         "wait" => Command::Wait(number(0)?),
+        "bench" => Command::Bench(number(0)?),
         "shot" => Command::Shot(rest.first()?.to_string()),
         "rec" => Command::Record {
             name: rest.first()?.to_string(),
@@ -287,6 +319,10 @@ fn parse_command(command: &str) -> Option<Command> {
             clip: rest.get(1)?.to_string(),
             count: number(2)? as usize,
             turn: number(3).unwrap_or(0.0),
+            hands: [4, 5].map(|i| {
+                let name = rest.get(i).filter(|name| **name != "-");
+                name.map(|name| name.to_string())
+            }),
         }),
         "tp" => Command::World(WorldChange::Teleport(point()?)),
         "site" => Command::World(WorldChange::Site(rest.first()?.to_string())),
@@ -305,6 +341,7 @@ fn parse_command(command: &str) -> Option<Command> {
             },
         )),
         "story" => Command::World(WorldChange::Story(number(0)? as usize)),
+        "lamps" => Command::World(WorldChange::Lamps),
         "god" => Command::World(WorldChange::God),
         "page" => Command::World(WorldChange::Page(match *rest.first()? {
             "none" => Page::None,
@@ -324,7 +361,7 @@ fn parse_command(command: &str) -> Option<Command> {
             _ => return None,
         })),
         "life" => Command::World(WorldChange::Life(number(0)?)),
-        "loading" => Command::World(WorldChange::Loading),
+        "skill" => Command::World(WorldChange::Skill(rest.first()?.to_string())),
         _ => return None,
     })
 }

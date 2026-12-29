@@ -39,7 +39,7 @@ pub fn plugin(app: &mut App) {
         .add_systems(
             Update,
             (
-                turn.run_if(not(in_state(GameState::Loading))),
+                turn,
                 (remember, slide).run_if(any_with_component::<Sheeted>),
             )
                 .chain()
@@ -188,7 +188,11 @@ fn turn(
     mut drawn: Local<Option<Drawn>>,
 ) {
     // Before the play stands the title, which is no page of the game.
-    let page = (*state.get() == GameState::Playing).then_some(*page.get());
+    let page = match state.get() {
+        GameState::Loading => Some(Page::None),
+        GameState::Menu => None,
+        GameState::Playing => Some(*page.get()),
+    };
     if page == Some(Page::None) {
         if drawn.take().is_some() {
             for old in &old {

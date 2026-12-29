@@ -26,7 +26,12 @@ pub fn plugin(app: &mut App) {
             Update,
             (
                 listen.before(Shown),
-                (bosses, aimed, rift, herald)
+                (
+                    bosses,
+                    aimed,
+                    rift,
+                    herald.run_if(not(resource_exists::<crate::door::Curtain>)),
+                )
                     .after(Shown)
                     .run_if(any_with_component::<Hud>),
             )
@@ -556,11 +561,7 @@ fn herald(
             };
             match &news {
                 News::Chapter => {
-                    let number = match chapter.0 {
-                        crate::chapter::ChapterId::AshenReliquary => L("第一章", "Chapter One"),
-                        crate::chapter::ChapterId::HollowBastion => L("第二章", "Chapter Two"),
-                    };
-                    b.spawn(small(number.get(), DIM));
+                    b.spawn(small(chapter.0.number().get(), DIM));
                     b.spawn(large(tale(chapter.0).title.get(), 62.0));
                     flourish(b, &look, k);
                     b.spawn(small(tale(chapter.0).tale.get(), BONE));

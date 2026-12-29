@@ -196,12 +196,7 @@ mod tests {
         for id in ClassId::ALL {
             let class = id.class();
             let blows = class.basic.len() as f32;
-            let secs = class
-                .basic
-                .iter()
-                .map(|a| a.windup + a.recovery)
-                .sum::<f32>()
-                / blows;
+            let secs = class.basic.iter().map(Attack::secs).sum::<f32>() / blows;
             let each = class.resource.gain / secs + class.resource.regen;
             let first = class.skills.iter().find(|s| s.level == 1).unwrap();
             let back = each * first.cooldown;

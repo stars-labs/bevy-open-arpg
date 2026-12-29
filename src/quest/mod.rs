@@ -62,6 +62,11 @@ impl Journey {
         self.used.iter().any(|own| own == thing)
     }
 
+    /// Whether anything has been done in it yet.
+    pub fn has_begun(&self) -> bool {
+        self.step > 0 || self.rest.is_some() || !self.used.is_empty()
+    }
+
     fn note_use(&mut self, thing: &str) {
         note(&mut self.used, thing);
     }
@@ -82,13 +87,15 @@ impl Journey {
         self.rest = Some(anchor.to_string());
     }
 
-    /// Where the hero comes into the world.
-    pub fn rest(&self, map: &Map) -> Vec2 {
-        let spawn = map.anchor("spawn").at();
-        let Some(rest) = &self.rest else { return spawn };
+    /// Where the hero comes into the world, and the way they look.
+    pub fn rest(&self, map: &Map) -> (Vec2, Vec2) {
+        let anchor = map.anchor(self.rest.as_deref().unwrap_or("spawn"));
+        let ahead = (anchor.turn() * Vec3::Z).xz();
+        if self.rest.is_none() {
+            return (anchor.at(), ahead);
+        }
         // A step aside: nobody stands in a well.
-        let anchor = map.anchor(rest);
-        anchor.at() + (anchor.turn() * Vec3::new(0.0, 0.0, 2.2)).xz()
+        (anchor.at() + ahead * 2.2, -ahead)
     }
 
     fn wants_to_talk(&self, tale: &Tale, who: &str) -> bool {
@@ -174,6 +181,10 @@ pub struct QuestRenderPlugin;
 impl Plugin for QuestRenderPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
+            OnEnter(GameState::Playing),
+            scene::open_on_hero.after(WorldBuilt),
+        )
+        .add_systems(
             Update,
             (
                 scene::furnish,

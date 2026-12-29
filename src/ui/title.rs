@@ -5,41 +5,54 @@ use super::hud::bar::centred;
 use super::look::{BONE, DIM, EMBER, FAINT, Fill, Form, GOLD, Ink, Look, column, row, spot};
 use super::motion::{Comes, Goes, smooth};
 use super::page::Open;
-use super::paint::{Feed, Scene};
+use super::paint::{Fade, Feed, Scene};
 use super::parts::{Kit, gilded};
-use super::press::{Act, Front, Glows, Pick, Warms};
+use super::press::{Act, Front, Glows, Pick, Stops, Warms};
 use crate::GameState;
-use crate::chapter::ChapterId;
+use crate::chapter::{ActiveChapter, ChapterId};
+use crate::door::{Arrived, Bound, Curtain, Needed};
 use crate::hero::ClassId;
 use crate::lang::{L, Lang};
 use crate::quest::tale;
 use crate::record::Record;
 use crate::ui::tip::level_words;
 use crate::wish::Wish;
-use crate::world;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
 pub fn plugin(app: &mut App) {
-    app.init_resource::<Ready>()
-        .init_resource::<Paintings>()
+    app.init_resource::<Paintings>()
         .init_resource::<Books>()
-        .add_systems(OnEnter(GameState::Loading), (hang, wait_page).chain())
-        .add_systems(OnExit(GameState::Loading), clear_away::<Waiting>)
-        .add_systems(OnEnter(GameState::Menu), (open_books, hang))
-        .add_systems(OnExit(GameState::Menu), clear_away::<Scenery>)
+        .add_systems(Startup, send_for_pictures)
+        .add_systems(OnEnter(GameState::Loading), (hang, wait_page))
+        .add_systems(
+            OnEnter(GameState::Menu),
+            (open_books, hang, clear_away::<Waiting>),
+        )
         .add_systems(
             Update,
             (
-                measure.run_if(in_state(GameState::Loading)),
+                tell.run_if(any_with_component::<Waiting>),
                 live.run_if(any_with_component::<Scenery>),
+                (clear_away::<Waiting>, clear_away::<Gate>)
+                    .run_if(in_state(GameState::Playing).and_then(not(resource_exists::<Curtain>))),
             ),
         );
 }
 
-/// Share of what the interface needs that has arrived.
-#[derive(Resource, Default)]
-pub struct Ready(pub f32);
+/// The title is not shown without its own pictures, and no chapter without those of the pages.
+fn send_for_pictures(look: Res<Look>, paintings: Res<Paintings>, mut needed: ResMut<Needed>) {
+    let parts = |painting: &Painting| painting.parts.clone().map(Handle::untyped);
+    needed.title.extend(look.for_title());
+    needed.title.extend(parts(&paintings.gate));
+    needed.chapter.extend(look.for_pages());
+    needed.chapter.extend(parts(&paintings.dawn));
+}
+
+/// What the game calls itself: after the place where it begins.
+fn name_of_game() -> &'static str {
+    ChapterId::default().title().get()
+}
 
 /// The heroes that are written down, the last one first.
 #[derive(Resource, Default)]
@@ -131,9 +144,17 @@ fn wall(painting: &Painting, dusk: Option<f32>) -> impl Bundle + use<> {
     )
 }
 
-fn hang(mut commands: Commands, paintings: Res<Paintings>, old: Query<(), With<Scenery>>) {
+/// The painting before the play, over everything that belongs to it.
+#[derive(Component)]
+struct Gate;
+
+fn hang(
+    mut commands: Commands,
+    paintings: Res<Paintings>,
+    old: Query<(), (With<Gate>, Without<Goes>)>,
+) {
     if old.is_empty() {
-        commands.spawn((wall(&paintings.gate, None), GlobalZIndex(-5)));
+        commands.spawn((Gate, wall(&paintings.gate, None), GlobalZIndex(15)));
     }
 }
 
@@ -142,10 +163,14 @@ pub fn dawn(parent: &mut ChildSpawnerCommands, paintings: &Paintings) {
     parent.spawn(wall(&paintings.dawn, Some(0.40)));
 }
 
-fn clear_away<T: Component>(mut commands: Commands, old: Query<Entity, With<T>>) {
+fn clear_away<T: Component>(
+    mut commands: Commands,
+    old: Query<Entity, (With<T>, Without<Goes>)>,
+) {
     for old in &old {
         commands
             .entity(old)
+            .try_remove::<Stops>()
             .try_insert(Goes::to(0.0, 0.0).within(0.7));
     }
 }
@@ -172,7 +197,7 @@ fn live(
         }
     }
     let dt = time.delta_secs().min(0.1);
-    let menu = *state.get() != GameState::Loading;
+    let menu = *state.get() == GameState::Menu;
     let point = windows
         .single()
         .ok()
@@ -216,26 +241,40 @@ fn live(
 
 // ---- loading
 
-#[derive(Component)]
-struct Waiting;
+/// The page that is seen while something arrives. It shows itself once it can be read.
+#[derive(Component, Default)]
+struct Waiting(f32);
 
-/// The light in the bar, and the words under it.
-#[derive(Component)]
-struct Bar;
+/// The light in the bar, and how far it has come.
+#[derive(Component, Default)]
+struct Bar(f32);
 
+/// The words under it.
 #[derive(Component)]
 struct Percent;
 
-fn wait_page(mut commands: Commands, look: Res<Look>, form: Res<Form>) {
+fn wait_page(
+    mut commands: Commands,
+    look: Res<Look>,
+    form: Res<Form>,
+    bound: Res<Bound>,
+    chapter: Res<ActiveChapter>,
+) {
     let kit = Kit {
         look: &look,
         form: *form,
     };
     let wide = kit.of(560.0, 300.0);
+    let (number, name) = match *bound {
+        Bound::Title => (None, name_of_game()),
+        Bound::Chapter => (Some(chapter.0.number().get()), chapter.0.title().get()),
+    };
     commands
         .spawn((
             Name::new("Loading"),
-            Waiting,
+            Waiting::default(),
+            Fade(0.0),
+            Stops,
             Node {
                 position_type: PositionType::Absolute,
                 width: Val::Percent(100.0),
@@ -245,14 +284,14 @@ fn wait_page(mut commands: Commands, look: Res<Look>, form: Res<Form>) {
                 padding: UiRect::axes(Val::Px(16.0), Val::Px(kit.of(76.0, 30.0))),
                 ..column(kit.of(16.0, 9.0))
             },
-            GlobalZIndex(5),
+            GlobalZIndex(16),
         ))
         .with_children(|p| {
+            if let Some(number) = number {
+                p.spawn(kit.write(kit.text(21.0).of(DIM).lit().one_line(), number));
+            }
             p.spawn((
-                kit.write(
-                    kit.title(58.0).lit().centred().one_line(),
-                    ChapterId::default().title().get(),
-                ),
+                kit.write(kit.title(58.0).lit().centred().one_line(), name),
                 gilded(),
             ));
             p.spawn(Node {
@@ -261,7 +300,7 @@ fn wait_page(mut commands: Commands, look: Res<Look>, form: Res<Form>) {
             })
             .with_child(kit.write(
                 kit.text(19.0).of(BONE).lit().centred(),
-                tale(ChapterId::default()).tale.get(),
+                tale(chapter.0).tale.get(),
             ));
             p.spawn(Node {
                 width: Val::Px(wide),
@@ -274,7 +313,7 @@ fn wait_page(mut commands: Commands, look: Res<Look>, form: Res<Form>) {
                     spot(13.0, 10.0, wide - 26.0, 10.0),
                     kit.gauge(Fill::Learning),
                     Feed([1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.8]),
-                    Bar,
+                    Bar::default(),
                 ));
                 bar.spawn(kit.frame("gauge"));
             });
@@ -285,38 +324,30 @@ fn wait_page(mut commands: Commands, look: Res<Look>, form: Res<Form>) {
         });
 }
 
-/// How much has arrived, of the world and of the interface.
-fn measure(
+/// How much has arrived.
+fn tell(
     time: Res<Time<Real>>,
     server: Res<AssetServer>,
     look: Res<Look>,
-    paintings: Res<Paintings>,
-    stacking: Option<Res<world::Stacking>>,
-    drawn: Option<Res<world::KitMeshes>>,
-    mut ready: ResMut<Ready>,
-    mut shown: Local<f32>,
-    mut bars: Query<&mut Feed, With<Bar>>,
+    arrived: Res<Arrived>,
+    mut pages: Query<(&mut Waiting, &mut Fade), Without<Goes>>,
+    mut bars: Query<(&mut Bar, &mut Feed)>,
     mut words: Query<&mut Text, With<Percent>>,
 ) {
-    let mut there = 0;
-    let mut all = 0;
-    let parts = paintings.gate.parts.iter().map(|part| part.id().untyped());
-    for id in look.needed().chain(parts) {
-        all += 1;
-        there += usize::from(server.is_loaded_with_dependencies(id));
+    let dt = time.delta_secs().min(0.1);
+    if look.can_write(&server) {
+        for (mut page, mut fade) in &mut pages {
+            page.0 += dt;
+            fade.0 = smooth(page.0 / 0.4);
+        }
     }
-    let own = there as f32 / all.max(1) as f32;
-    ready.0 = own;
-    let land = world::loaded(stacking.as_deref(), drawn.as_deref());
-    let share = land * 0.7 + own * 0.3;
-    // The bar never goes back, and never jumps.
-    let step = 1.0 - (-time.delta_secs() * 9.0).exp();
-    *shown = shown.max(*shown + (share - *shown) * step);
-    for mut bar in &mut bars {
-        bar.0[1] = *shown;
-        bar.0[2] = *shown;
+    let mut percent = 0.0;
+    for (mut bar, mut feed) in &mut bars {
+        // It never goes back, and never jumps.
+        bar.0 = bar.0.max(bar.0 + (arrived.share - bar.0) * (1.0 - (-dt * 9.0).exp()));
+        [feed.0[1], feed.0[2]] = [bar.0; 2];
+        percent = (bar.0 * 100.0).round();
     }
-    let percent = (*shown * 100.0).round();
     let now = match Lang::current() {
         Lang::Chinese => format!("正在点燃灯火  {percent:.0}%"),
         Lang::English => format!("Lighting the lamps  {percent:.0}%"),
@@ -377,7 +408,7 @@ fn title(root: &mut ChildSpawnerCommands, open: &Open) {
             // Its letters are wider.
             ink.size *= 0.62;
         }
-        n.spawn((kit.write(ink, ChapterId::default().title().get()), gilded()));
+        n.spawn((kit.write(ink, name_of_game()), gilded()));
         let k = kit.of(0.86, 0.46);
         let piece = kit.known("flourish").size * k;
         n.spawn(Node {
@@ -455,13 +486,11 @@ fn title(root: &mut ChildSpawnerCommands, open: &Open) {
                     .after(0.12 + i as f32 * 0.05),
             ))
             .with_children(|line| {
-                let (mut under, material, _) = kit.frame("rule");
+                let (mut under, material, feed) = kit.faint("rule", 0.0, 0.0);
                 // The line of bronze that lights up under the words.
                 under.top = Val::Auto;
                 under.height = Val::Px(24.0);
                 under.bottom = Val::Px(-8.0);
-                let mut feed = Feed([0.0, kit.index("rule"), 0.0, 1.0, 1.0, 1.0, 1.0, 0.0]);
-                feed.0[2] = kit.dots();
                 line.spawn((
                     under,
                     material,

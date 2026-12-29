@@ -4,8 +4,8 @@ use crate::chapter::{ActiveChapter, ChapterId};
 use crate::options::{Options, RenderProfile, Smoke};
 use crate::settings::{Quality, Settings};
 use crate::{
-    GameState, Page, actor, combat, foe, fx, hero, input, loot, quest, record, settings, sound, ui,
-    wish, world,
+    GameState, Page, actor, combat, door, foe, fx, hero, input, loot, quest, record, settings,
+    sound, ui, wish, world,
 };
 use bevy::anti_alias::AntiAliasPlugin;
 use bevy::anti_alias::smaa::{Smaa, SmaaPreset};
@@ -53,6 +53,8 @@ pub fn run() -> AppExit {
 
 pub(crate) fn build(options: Options) -> App {
     let mut app = App::new();
+    #[cfg(target_arch = "wasm32")]
+    crate::web::serve_assets(&mut app);
     app.add_plugins(engine(&options));
     if options.smoke.is_some() {
         // What the switched-off graphics plugins would have brought along.
@@ -95,14 +97,18 @@ pub(crate) fn build(options: Options) -> App {
             record::plugin,
             settings::plugin,
             wish::plugin,
+            door::plugin,
             hero::HeroPlugin,
         ));
+    #[cfg(target_arch = "wasm32")]
+    app.add_plugins(crate::web::WebPlugin);
     if options.smoke.is_none() {
         app.add_plugins((
             world::WorldRenderPlugin,
             actor::ActorRenderPlugin,
             fx::FxPlugin,
             quest::QuestRenderPlugin,
+            door::CurtainPlugin,
             ui::InterfacePlugin {
                 touch: options.touch,
             },
@@ -113,7 +119,6 @@ pub(crate) fn build(options: Options) -> App {
             app.add_plugins(sound::SoundPlugin);
         }
     }
-    app.add_systems(Update, finish_loading.run_if(in_state(GameState::Loading)));
     app
 }
 
@@ -300,19 +305,6 @@ fn fit_quality(
     }
 }
 
-fn finish_loading(
-    stacking: Option<Res<world::Stacking>>,
-    drawn: Option<Res<world::KitMeshes>>,
-    interface: Option<Res<ui::Ready>>,
-    mut next: ResMut<NextState<GameState>>,
-) {
-    if world::loaded(stacking.as_deref(), drawn.as_deref()) >= 1.0
-        && interface.is_none_or(|ready| ready.0 >= 1.0)
-    {
-        next.set(GameState::Menu);
-    }
-}
-
 /// Plays a chapter without graphics and checks that it stands.
 fn run_smoke(mut app: App, smoke: Smoke) -> AppExit {
     app.finish();
@@ -322,9 +314,7 @@ fn run_smoke(mut app: App, smoke: Smoke) -> AppExit {
     }
     let chapter = smoke.chapter.unwrap_or(ChapterId::AshenReliquary);
     app.world_mut().resource_mut::<ActiveChapter>().0 = chapter;
-    app.world_mut()
-        .resource_mut::<NextState<GameState>>()
-        .set(GameState::Playing);
+    door::enter_chapter(app.world_mut());
     for _ in 0..smoke.frames {
         app.update();
         if let Some(exit) = app.should_exit() {

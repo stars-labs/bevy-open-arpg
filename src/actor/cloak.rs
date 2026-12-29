@@ -1,7 +1,7 @@
 //! Cloaks: a sheet of points hangs from the shoulders, the air of the way takes it along,
 //! back and legs push it out. What is drawn is a finer sheet laid through the points.
 
-use super::figure::{Figure, pictures};
+use super::figure::{Figure, TRUNK, pictures};
 use super::pose::Bone;
 use super::rig::{Looks, Rig};
 use super::skin::{FigureMaterial, Look, Wardrobe};
@@ -77,8 +77,11 @@ pub struct Cloak {
     /// Where it is sewn on and the way out of the back, in the axes of the chest.
     pins: [Vec3; ACROSS],
     back: Vec3,
-    /// Metres from the spine to the cloak.
-    depth: f32,
+    /// Metres from the spine to the cloak, from the chest down to the hips.
+    depth: [f32; TRUNK],
+    /// How thick the shoulder pieces are, and half the width of the shoulders.
+    pads: [f32; 2],
+    wide: f32,
     sheet: Sheet,
     /// Share of the length that is left at every drawn column.
     hem: [f32; WIDE],
@@ -95,8 +98,12 @@ struct Limb {
 /// What is around the cloth.
 struct Around {
     limbs: Vec<Limb>,
-    /// Away from the back.
+    /// From the chest to the hips, and how thick it is on the way.
+    trunk: (Vec3, Vec3),
+    thick: [f32; TRUNK],
+    /// Away from the back, and half the width in which it is flat.
     back: Vec3,
+    wide: f32,
     floor: f32,
     wind: Vec3,
     clock: f32,
@@ -113,10 +120,21 @@ struct Sheet {
     step: f32,
 }
 
+impl Around {
+    /// How thick the back is at a share of the way from the chest to the hips.
+    fn thick_at(&self, share: f32) -> f32 {
+        let at = share * (TRUNK - 1) as f32;
+        let low = (at as usize).min(TRUNK - 2);
+        self.thick[low].lerp(self.thick[low + 1], at - low as f32)
+    }
+}
+
 const GRAVITY: Vec3 = Vec3::new(0.0, -9.0, 0.0);
 /// How soon the air stops the cloth, per second.
 const DRAG: f32 = 2.1;
 const ROUNDS: usize = 4;
+/// Metres above the shoulders, along the spine, to which it may be lifted.
+const NAPE: f32 = 0.18;
 /// Farther than this nobody walks between two pictures.
 const LEAP: f32 = 1.2;
 
@@ -221,22 +239,32 @@ impl Sheet {
     fn keep_out(&mut self, around: &Around) {
         for i in ACROSS..POINTS {
             let mut p = self.now[i];
-            for limb in &around.limbs {
-                let long = limb.to - limb.from;
-                let t = ((p - limb.from).dot(long) / long.length_squared()).clamp(0.0, 1.0);
-                let nearest = limb.from + long * t;
-                let thick = limb.thick.0.lerp(limb.thick.1, t);
+            let mut push = |from: Vec3, to: Vec3, thick: &dyn Fn(f32) -> f32| {
+                let long = to - from;
+                let t = ((p - from).dot(long) / long.length_squared()).clamp(0.0, 1.0);
+                let (nearest, thick) = (from + long * t, thick(t));
                 let off = p - nearest;
                 if off.length_squared() < thick * thick {
                     p = nearest + off.normalize_or(around.back) * thick;
                 }
+            };
+            for limb in &around.limbs {
+                push(limb.from, limb.to, &|t| limb.thick.0.lerp(limb.thick.1, t));
             }
-            // Around the shoulders it stays behind the body, whatever the body does.
-            let row = i / ACROSS;
-            if let Some(trunk) = around.limbs.first().filter(|_| row < 7) {
-                let least = trunk.thick.0 * (0.8 - 0.22 * row as f32);
-                let depth = (p - trunk.from).dot(around.back);
-                p += around.back * (least - depth).max(0.0);
+            let (chest, hips) = around.trunk;
+            push(chest, hips, &|t| around.thick_at(t));
+            if i / ACROSS < 7 {
+                // It does not fall over the head of one who bows.
+                let spine = (chest - hips).normalize_or(Vec3::Y);
+                p -= spine * ((p - chest).dot(spine) - NAPE).max(0.0);
+                // A back is no pillar: between the shoulders it is as thick as at the spine.
+                let share = (chest - p).dot(spine) / chest.distance(hips);
+                let depth = (p - chest).dot(around.back);
+                let side = (p - chest).dot(spine.cross(around.back)) / around.wide;
+                if share < 1.0 && side.abs() < 1.0 {
+                    let least = around.thick_at(share.max(0.0)) * (1.0 - 0.3 * side * side);
+                    p += around.back * (least - depth).max(0.0);
+                }
             }
             p.y = p.y.max(around.floor + 0.03);
             self.now[i] = p;
@@ -340,11 +368,8 @@ pub fn sew(
             commands.entity(body).remove::<Cloak>();
         }
         let Some(name) = looks.cloak else { continue };
-        let cloth = wardrobe
-            .cloths
-            .entry(name)
-            .or_insert_with(|| server.load(format!("figures/{name}.cloak")));
-        let (Some(cloth), Some(figure)) = (cloths.get(&*cloth), figures.get(&rig.figure)) else {
+        let cloth = wardrobe.cloth(&server, name);
+        let (Some(cloth), Some(figure)) = (cloths.get(cloth), figures.get(&rig.figure)) else {
             continue;
         };
         let material = wardrobe.materials.entry(name).or_insert_with(|| {
@@ -369,7 +394,6 @@ pub fn sew(
             ))
             .id();
         let chest = figure.rest[Bone::Chest as usize];
-        let depth = chest.at.z - figure.cape[ACROSS / 2].z;
         let shoulders: f32 = figure.cape.windows(2).map(|p| p[0].distance(p[1])).sum();
         commands.entity(body).insert(Cloak {
             name,
@@ -377,7 +401,9 @@ pub fn sew(
             mesh,
             pins: std::array::from_fn(|i| chest.turn.inverse() * (figure.cape[i] - chest.at)),
             back: chest.turn.inverse() * Vec3::NEG_Z,
-            depth: (depth - 0.01).clamp(0.08, 0.24),
+            depth: figure.back.map(|out| (out + 0.02).clamp(0.10, 0.36)),
+            pads: figure.pads.map(|out| (out + 0.02).clamp(0.08, 0.24)),
+            wide: shoulders * 0.5,
             sheet: Sheet::new(shoulders, &cloth.cut, looks.scale()),
             hem: tatters(cloth.cut.torn),
             clock: 0.0,
@@ -413,15 +439,17 @@ pub fn blow(
         let breeze = Vec3::new(0.55, 0.0, 0.25) * (0.6 + 0.5 * (clock * 0.7).sin());
         let around = Around {
             limbs: vec![
-                limb(Bone::Chest, Bone::Hips, cloak.depth, 0.17),
                 limb(Bone::ThighL, Bone::CalfL, 0.12, 0.09),
                 limb(Bone::ThighR, Bone::CalfR, 0.12, 0.09),
                 limb(Bone::CalfL, Bone::FootL, 0.09, 0.08),
                 limb(Bone::CalfR, Bone::FootR, 0.09, 0.08),
-                limb(Bone::ArmL, Bone::ForearmL, 0.08, 0.06),
-                limb(Bone::ArmR, Bone::ForearmR, 0.08, 0.06),
+                limb(Bone::ArmL, Bone::ForearmL, cloak.pads[0], 0.06),
+                limb(Bone::ArmR, Bone::ForearmR, cloak.pads[1], 0.06),
             ],
+            trunk: (bone(Bone::Chest), bone(Bone::Hips)),
+            thick: cloak.depth.map(|thick| thick * scale),
             back: place.rotation * chest.turn * cloak.back,
+            wide: cloak.wide * scale,
             floor: place.translation.y,
             wind: breeze,
             clock,
@@ -458,11 +486,11 @@ mod tests {
             thick: (thick, thick),
         };
         Around {
-            limbs: vec![
-                limb([0.0, 1.3, 0.0], [0.0, 0.95, 0.0], 0.12),
-                limb([0.1, 0.9, 0.0], [0.1, 0.1, -0.2], 0.10),
-            ],
+            limbs: vec![limb([0.1, 0.9, 0.0], [0.1, 0.1, -0.2], 0.10)],
+            trunk: (Vec3::Y * 1.3, Vec3::Y * 0.95),
+            thick: [0.12, 0.12, 0.16, 0.12, 0.12],
             back: Vec3::NEG_Z,
+            wide: 0.2,
             floor: 0.0,
             wind: Vec3::ZERO,
             clock: 0.0,
@@ -488,6 +516,7 @@ mod tests {
                 limb.from += at;
                 limb.to += at;
             }
+            around.trunk = (around.trunk.0 + at, around.trunk.1 + at);
             around.clock = now;
             sheet.advance(&pins(at), &around, dt);
             at.z += speed * dt;
@@ -514,13 +543,52 @@ mod tests {
     #[test]
     fn it_never_enters_the_body() {
         let (sheet, at) = walked(4.0, 1.0);
-        for limb in around().limbs {
+        let Around {
+            limbs,
+            trunk,
+            thick,
+            ..
+        } = around();
+        let mut parts: Vec<_> = limbs.iter().map(|l| (l.from, l.to, l.thick.0)).collect();
+        parts.push((trunk.0, trunk.1, thick[0]));
+        for (from, to, thick) in parts {
             for point in &sheet.now[ACROSS..] {
                 let p = *point - at;
-                let long = limb.to - limb.from;
-                let t = ((p - limb.from).dot(long) / long.length_squared()).clamp(0.0, 1.0);
-                assert!(p.distance(limb.from + long * t) > limb.thick.0 * 0.7, "{p}");
+                let long = to - from;
+                let t = ((p - from).dot(long) / long.length_squared()).clamp(0.0, 1.0);
+                assert!(p.distance(from + long * t) > thick * 0.7, "{p}");
             }
+        }
+    }
+
+    #[test]
+    fn it_lies_over_the_shoulder_blades() {
+        let (sheet, at) = walked(4.0, 1.0);
+        let around = around();
+        let chest = around.trunk.0;
+        for point in &sheet.now[ACROSS..ACROSS * 4] {
+            let p = *point - at - chest;
+            if p.x.abs() < 0.15 && p.y < 0.0 && p.y > -0.3 {
+                assert!(-p.z > 0.12 * 0.7, "{p}");
+            }
+        }
+    }
+
+    #[test]
+    fn it_does_not_fall_over_the_head_of_one_who_bows() {
+        let bow = Quat::from_rotation_x(1.9);
+        let turned = |at: Vec3| Vec3::Y * 0.9 + bow * (at - Vec3::Y * 0.9);
+        let mut around = around();
+        around.limbs.clear();
+        around.trunk = (turned(around.trunk.0), turned(around.trunk.1));
+        around.back = bow * Vec3::NEG_Z;
+        let mut sheet = sheet();
+        for _ in 0..90 {
+            sheet.advance(&pins(Vec3::ZERO).map(turned), &around, 1.0 / 60.0);
+        }
+        let chest = around.trunk.0;
+        for point in &sheet.now[ACROSS..ACROSS * 7] {
+            assert!((*point - chest).dot(bow * Vec3::Y) < NAPE + 0.05, "{point}");
         }
     }
 

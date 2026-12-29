@@ -359,7 +359,8 @@ impl FromWorld for Look {
             )
         };
         let drawings: HashMap<String, Handle<Image>> = charts.keys().map(drawing).collect();
-        let mut raw = vec![atlas.clone(), skills.clone(), things.clone(), signs.clone()];
+        // The title needs the first two.
+        let mut raw = vec![atlas.clone(), signs.clone(), skills.clone(), things.clone()];
         raw.extend(drawings.values().cloned());
         let mut add = |grid, atlas| {
             world
@@ -599,17 +600,28 @@ impl Look {
         self.heroes[class as usize].clone()
     }
 
-    /// Handles of everything that has to be there before the first page is shown.
-    pub fn needed(&self) -> impl Iterator<Item = bevy::asset::UntypedAssetId> + '_ {
-        let fonts = [&self.text, &self.strong, &self.title];
-        let fonts = fonts.into_iter().map(|font| font.id().untyped());
+    fn fonts(&self) -> [&Handle<Font>; 3] {
+        [&self.text, &self.strong, &self.title]
+    }
+
+    /// Whether letters can be written yet.
+    pub fn can_write(&self, server: &AssetServer) -> bool {
+        self.fonts().into_iter().all(|font| server.is_loaded(font))
+    }
+
+    /// What the title is made of.
+    pub fn for_title(&self) -> impl Iterator<Item = UntypedHandle> + '_ {
+        let fonts = self.fonts().map(|font| font.clone().untyped());
+        let pictures = self.raw[..2].iter().chain(&self.heroes);
+        fonts.into_iter().chain(pictures.cloned().map(Handle::untyped))
+    }
+
+    /// What only the play and its pages show.
+    pub fn for_pages(&self) -> impl Iterator<Item = UntypedHandle> + '_ {
         let paper = [&self.leaf, &self.sheet];
-        let pictures = self.raw.iter().chain(paper).chain(&self.heroes);
-        fonts.chain(
-            pictures
-                .chain(self.faces.values())
-                .map(|picture| picture.id().untyped()),
-        )
+        let pictures = self.raw[2..].iter().chain(paper);
+        let all = pictures.chain(self.faces.values()).cloned();
+        all.map(Handle::untyped)
     }
 }
 

@@ -12,7 +12,7 @@ mod skin;
 pub use act::{Act, ActSet, Deed, Fall, Posture, Struck};
 pub use body::{Body, BodySet};
 pub use rig::{Looks, Portrait, Rig};
-pub use skin::Marks;
+pub use skin::{CARRIED, Marks, Wardrobe};
 
 use crate::world::MoodSet;
 use bevy::prelude::*;

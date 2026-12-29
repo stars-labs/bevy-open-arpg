@@ -18,7 +18,7 @@ class BuildTests(unittest.TestCase):
     def test_content_update_reuses_engine_without_compilation(self):
         with tempfile.TemporaryDirectory() as temporary:
             root=Path(temporary)/'project'
-            for directory in ['scripts','tools','src','web/icons','assets/fonts','fakebin']:
+            for directory in ['scripts','tools','src','web/icons','assets/fonts','assets/data','assets/maps','fakebin']:
                 (root/directory).mkdir(parents=True)
             for name in ['scripts/build_web.sh','scripts/stamp_web_build_id.py','tools/web_engine_inputs.py','tools/reuse_web_engine.py',
                          'tools/generate_web_manifest.py','tools/retain_web_releases.py','tools/sw-template.js']:
@@ -40,14 +40,14 @@ from pathlib import Path
 import os,sys
 if sys.argv[1]=='tree':sys.exit(0)
 with open(os.environ['FIXTURE_LOG'],'a') as f:f.write('cargo\\n')
-p=Path('target/wasm32-unknown-unknown/release/bevy-open-arpg.wasm');p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(bytes([0,97,115,109,1,0,0,0]))
+p=Path('target/wasm32-unknown-unknown/web/bevy-open-arpg.wasm');p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(bytes([0,97,115,109,1,0,0,0]))
 ''',
                 'wasm-bindgen':'''#!/usr/bin/env python3
 from pathlib import Path
 import sys,shutil,os
 if '--version' in sys.argv:print('wasm-bindgen 0.2.126');sys.exit(0)
 with open(os.environ['FIXTURE_LOG'],'a') as f:f.write('bindgen\\n')
-shutil.copyfile('target/wasm32-unknown-unknown/release/bevy-open-arpg.wasm','web/pkg/bevy_open_arpg_bg.wasm')
+shutil.copyfile('target/wasm32-unknown-unknown/web/bevy-open-arpg.wasm','web/pkg/bevy_open_arpg_bg.wasm')
 Path('web/pkg/bevy_open_arpg.js').write_text('export default function init() {}')
 
 ''',
