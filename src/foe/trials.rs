@@ -1,8 +1,10 @@
 //! Enemies on a flat field: do they behave like a pack?
 
-use super::{Mind, Role, foe_kind};
+use super::{Foe, Mind, Role, foe_kind};
+use crate::GameState;
 use crate::actor::{Act, Body};
 use crate::arena::Arena;
+use crate::chapter::ChapterId;
 use crate::combat::Vitals;
 use crate::hero::{Arsenal, ClassId};
 use crate::world::{Ground, TALL};
@@ -184,4 +186,32 @@ fn every_foe_of_the_data_finds_something_to_do() {
         assert!(foe_kind(id).1.role != Role::Thief);
         assert!(arena.struck(arena.hero) >= 2, "{id} never hits");
     }
+}
+
+#[test]
+fn now_and_then_a_thief_keeps_near_a_pack_and_leaves_it_alone() {
+    let mut arena = Arena::on_map(ClassId::Warden, 1, ChapterId::AshenReliquary, 7);
+    let mut met = 0;
+    for _ in 0..60 {
+        let world = arena.app.world_mut();
+        world
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Playing);
+        arena.step();
+        arena.step();
+        let world = arena.app.world_mut();
+        let mut foes = world.query::<&Foe>();
+        let thieves: Vec<u32> = foes
+            .iter(world)
+            .filter(|foe| foe.kind.role == Role::Thief)
+            .map(|foe| foe.pack)
+            .collect();
+        met += thieves.len();
+        // Whoever has cleared the pack has not to run after the thief as well.
+        let shared = foes
+            .iter(world)
+            .filter(|foe| foe.kind.role != Role::Thief && thieves.contains(&foe.pack));
+        assert_eq!(shared.count(), 0);
+    }
+    assert!((1..30).contains(&met), "{met} thieves");
 }

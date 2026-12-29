@@ -35,6 +35,9 @@ pub struct Journey {
     cleared: Vec<String>,
     slain: Vec<String>,
     used: Vec<String>,
+    /// Squares of the wilderness whose guards have fallen, and whose chest is empty.
+    quiet: Vec<IVec2>,
+    emptied: Vec<IVec2>,
     /// The anchor at which a fallen hero comes back.
     rest: Option<String>,
 }
@@ -64,6 +67,11 @@ impl Journey {
 
     fn note_use(&mut self, thing: &str) {
         note(&mut self.used, thing);
+    }
+
+    /// Nobody guards that place of the wilderness any more.
+    pub fn is_quiet(&self, square: IVec2) -> bool {
+        self.quiet.contains(&square)
     }
 
     /// A boss that still stands has to be called again, a rift stays closed for good.
@@ -252,13 +260,20 @@ fn count_the_fallen(
         }
         let number = fallen.foe.pack;
         let mut own = foes.iter().filter(|(foe, _)| foe.pack == number);
+        if !own.all(|(_, vitals)| vitals.dead) {
+            continue;
+        }
         let map = place(chapter.0);
         if let Some(pack) = map.packs.get((number as usize).wrapping_sub(1))
             && packs.has_come(number)
-            && own.all(|(_, vitals)| vitals.dead)
         {
             debug_assert_eq!(foe::number_of(chapter.0, pack.name()), number);
             note(&mut journey.cleared, pack.name());
+        }
+        if let Some(square) = foe::square_of(number)
+            && !journey.is_quiet(square)
+        {
+            journey.quiet.push(square);
         }
     }
 }

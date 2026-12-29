@@ -4,7 +4,7 @@ use super::*;
 use crate::arena::Arena;
 use crate::chapter::ChapterId;
 use crate::hero::{Arsenal, ClassId, Growth, Slot, needed};
-use crate::world::{Ground, ground_of};
+use crate::world::{Ground, find_site, ground_of};
 use bevy::platform::collections::HashMap;
 use std::collections::VecDeque;
 
@@ -147,4 +147,49 @@ fn the_first_chapter_can_be_walked_from_the_camp_to_the_end() {
     let chapter = arena.app.world().resource::<ActiveChapter>().0;
     assert_eq!(chapter, ChapterId::HollowBastion);
     assert_eq!(step(&arena), 0);
+}
+
+#[test]
+fn the_wilderness_remembers_who_has_fallen_and_what_was_opened() {
+    let mut arena = Arena::on_map(ClassId::Warden, 9, ChapterId::AshenReliquary, 11);
+    let spawn = arena.at(arena.hero);
+    let site = find_site(arena.app.world(), "chapel", spawn).expect("a chapel");
+    let visit = |arena: &mut Arena| {
+        arena.put(site.at);
+        arena.run(0.5);
+        let world = arena.app.world_mut();
+        let mut foes = world.query::<(&Transform, &Foe, &Vitals)>();
+        let near = |at: &Transform| at.translation.xz().distance(site.at) < 20.0;
+        let guards = foes.iter(world).filter(|(at, foe, vitals)| {
+            near(at) && foe.kind.role != foe::Role::Thief && !vitals.dead
+        });
+        let guards = guards.count();
+        let mut things = world.query::<(&Transform, &Usable)>();
+        let mut chests = things
+            .iter(world)
+            .filter(|(at, own)| near(at) && matches!(own.placing.what, Thing::Chest { .. }));
+        let full = chests.any(|(_, own)| own.used.is_none());
+        (guards, full)
+    };
+    let (guards, full) = visit(&mut arena);
+    assert!(guards > 3 && full, "{guards} guards, a full chest: {full}");
+    arena.strike_down(|_| true);
+    arena.run(0.2);
+    let chest = site.chest().expect("a chest").0;
+    arena.put(chest + (site.at - chest).normalize() * 1.6);
+    arena.run(0.2);
+    arena.intent().interact = true;
+    arena.step();
+    arena.intent().interact = false;
+    arena.run(0.3);
+    // A fall or a journey builds the whole chapter anew.
+    let mut state = arena.app.world_mut().resource_mut::<NextState<GameState>>();
+    state.set(GameState::Playing);
+    arena.step();
+    arena.step();
+    assert_eq!(
+        visit(&mut arena),
+        (0, false),
+        "guards and a full chest again"
+    );
 }

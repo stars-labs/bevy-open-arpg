@@ -28,10 +28,14 @@ const ASIDE: (Vec3, Vec3) = (Vec3::new(-8.2, 0.0, -1.0), Vec3::new(3.6, 0.0, 0.5
 /// Seconds a shrine's gift lasts, and until a well is full again.
 const BOON: f32 = 60.0;
 const REFILL: f32 = 45.0;
+/// Seconds since something was used on an earlier day.
+const LONG_AGO: f32 = 1e3;
 
 #[derive(Component, Debug)]
 pub struct Usable {
     pub placing: &'static Placing,
+    /// The square of the wilderness it stands in, if it is no part of the story.
+    square: Option<IVec2>,
     /// Seconds since it was used; none while it waits for somebody.
     pub used: Option<f32>,
     /// The ground under it was not built yet when it was put there.
@@ -152,7 +156,8 @@ pub fn set_out(
         let mut thing = commands.spawn((
             Usable {
                 placing,
-                used: used.then_some(1e3),
+                square: None,
+                used: used.then_some(LONG_AGO),
                 floats: true,
             },
             Name::new(placing.at),
@@ -199,13 +204,19 @@ static STRAY: Placing = Placing {
 pub fn hide_chests(
     mut commands: Commands,
     ground: Res<Ground>,
+    journey: Res<Journey>,
     mut reached: MessageReader<Reached>,
 ) {
-    for (at, turn) in reached.read().filter_map(|Reached(site)| site.chest()) {
+    for Reached(site) in reached.read() {
+        let Some((at, turn)) = site.chest() else {
+            continue;
+        };
+        let empty = journey.emptied.contains(&site.square);
         commands.spawn((
             Usable {
                 placing: &STRAY,
-                used: None,
+                square: Some(site.square),
+                used: empty.then_some(LONG_AGO),
                 floats: true,
             },
             Name::new(STRAY.at),
@@ -395,7 +406,10 @@ pub fn make_use(
             };
             chest.spill(&mut world, class);
             thing.used = Some(0.0);
-            journey.note_use(placing.at);
+            match thing.square {
+                Some(square) => journey.emptied.push(square),
+                None => journey.note_use(placing.at),
+            }
         }
         Thing::Gate { .. } => {
             journey.settle(placing.at);
