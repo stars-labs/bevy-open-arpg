@@ -340,9 +340,7 @@ impl Player {
         if world.get::<Vitals>(self.hero)?.dead {
             return None;
         }
-        self.let_go(&mut sight);
-        let fights = sight.foes.iter().any(|foe| foe.fights);
-        self.quiet = if fights { 0.0 } else { self.quiet + STEP };
+        let fights = self.let_go(&mut sight);
         if self.mark.0.distance(sight.at) > 1.5 || fights {
             self.mark = (sight.at, self.now);
         }
@@ -371,19 +369,26 @@ impl Player {
         wish
     }
 
-    /// Whoever cannot be reached or caught is let go after a while without a blow.
-    fn let_go(&mut self, sight: &mut Sight) {
+    /// Whoever cannot be reached or caught is let go after a while without a blow, also if
+    /// they are out of sight now and then. Says whether there is a fight.
+    fn let_go(&mut self, sight: &mut Sight) -> bool {
         sight
             .foes
             .retain(|foe| !self.dropped.contains_key(&foe.body));
         let fighting = || sight.foes.iter().filter(|foe| foe.fights);
+        if fighting().next().is_none() {
+            self.quiet += STEP;
+            return false;
+        }
         let blood = sight.life + fighting().map(|foe| foe.life).sum::<f32>();
-        if fighting().next().is_none() || (blood - self.blood.0).abs() > 0.002 {
+        if self.quiet > 6.0 || (blood - self.blood.0).abs() > 0.002 {
             self.blood = (blood, self.now);
         } else if self.now - self.blood.1 > 12.0 {
             let until = self.now + 30.0;
             self.dropped.extend(fighting().map(|foe| (foe.body, until)));
         }
+        self.quiet = 0.0;
+        true
     }
 
     /// Decides what to do next while nobody fights.
@@ -701,5 +706,47 @@ impl Player {
             own.get::<Vitals>().expect("a life"),
         );
         arsenal.class.pace * vitals.pace() * (1.0 + sheet.get(Stat::Speed))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::foe::{Rank, Role};
+    use eyes::Seen;
+
+    #[test]
+    fn whoever_shows_up_and_hides_again_without_a_blow_is_let_be() {
+        let mut world = World::new();
+        let taste = Taste::by(&mut Dice::new(1));
+        let nobody = Entity::PLACEHOLDER;
+        let mut player = Player::in_place_of(&mut world, nobody, Person::Good, taste, 1);
+        let foe = Seen {
+            body: nobody,
+            at: Vec2::new(0.0, 9.0),
+            radius: 0.4,
+            life: 1.0,
+            rank: Rank::Common,
+            role: Role::Shooter,
+            fights: true,
+        };
+        let mut busy = 0.0;
+        for second in 0..60 {
+            let shows = second % 9 < 7;
+            for _ in 0..60 {
+                let mut sight = Sight {
+                    at: Vec2::ZERO,
+                    life: 1.0,
+                    free: true,
+                    foes: shows.then(|| foe.clone()).into_iter().collect(),
+                    dangers: Vec::new(),
+                    lying: Vec::new(),
+                    spirit: None,
+                };
+                player.now += STEP;
+                busy += player.let_go(&mut sight) as u32 as f32 * STEP;
+            }
+        }
+        assert!(busy < 15.0, "{busy} s of a minute");
     }
 }
