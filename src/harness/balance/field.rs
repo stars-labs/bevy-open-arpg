@@ -156,9 +156,6 @@ pub fn fight(hero: &Champion, bout: &Bout, seed: u64, told: bool) -> (Fight, Run
         whole.dull = whole.dull.max(more.dull);
         whole.dry = whole.dry.max(more.dry);
     }
-    if end == End::Late {
-        whole.fell = true;
-    }
     (whole, run)
 }
 
