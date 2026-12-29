@@ -118,8 +118,9 @@ road = L.road([(0, 74), (0, 62), (0, 49), (-3.5, 42), (-7.5, 34), (-7, 26), (-2.
 west = L.road([(-9, 1), (-18, 2.5), (-25, 1), (-36, -2), (-48, -5)], 3.4, DIRT, MUD, 0.12)
 east = L.road([(10, 1), (16, 2), (23, 1)], 3.8)
 south = L.road([(0, 73), (3, 82)], 4.0, DIRT)
-L.road([(-60, -12), (-72, -18)], 3.6, DIRT, MUD)
-L.road([(38, 10), (42, 20), (56, 30), (72, 34)], 3.4, DIRT)
+# The old roads to the patrols that did not come back.
+westward = L.road([(-40, -3.5), (-43.5, -9), (-47.5, -15), (-57, -20), (-72, -18)], 3.4, DIRT, MUD, 0.12)
+eastward = L.road([(31, 8.5), (32.4, 13), (37, 20), (47, 28.5), (58, 31.8), (72, 34)], 3.4, DIRT)
 L.wet(L.mask(road - 1.8, 1.5) * smooth(-L.noise(5) * 1.5 + 0.05), 0.9)
 L.wet(L.mask(west - 1.5, 2) * smooth(-L.noise(5) * 1.4 + 0.2), 1.0)
 
@@ -249,7 +250,7 @@ L.cover(FLAGS, L.mask(L.rect(HX - 2.4, 33, 4.4, 26), 0.8, 0.7) * 0.85)
 L.anchor("shrine_road", 1.9, 37.4, 320)
 L.anchor("ravens_road", -9.0, 32.0)
 L.pack("road_a", -5.6, 36.0, ["skeleton", "skeleton", "skeleton"], 2.4)
-L.pack("road_b", -5.0, 24.6, ["skeleton", "skeleton", "bonestalker", "acolyte"], 3.0)
+L.pack("road_b", -5.0, 24.6, ["skeleton", "skeleton", "skeleton", "bonestalker", "acolyte"], 3.2)
 
 # ---- the crossing
 
@@ -293,7 +294,7 @@ L.put("tomb_1", -8.6, 12.6, 20)
 L.anchor("crossing", 0, 1)
 L.put("lectern", 0, 5.8, 320)
 L.anchor("lore_0", 0, 5.8, 320)
-L.pack("crossing", 2.0, -3.0, ["skeleton", "skeleton", "acolyte", "acolyte", "marksman"], 4.0)
+L.pack("crossing", 2.0, -3.0, ["skeleton", "skeleton", "skeleton", "acolyte", "acolyte", "marksman", "marksman"], 4.4)
 
 # ---- the ways to the west and the east
 
@@ -382,14 +383,16 @@ L.put("mourner", -26.4, -5.6, 330, 1.2)
 L.put("mourner", -26.2, 8.0, 312, 1.2)
 L.put("lectern", -30, 4.6, 320)
 L.anchor("lore_1", -30, 4.6, 320)
-L.pack("field_a", -32, -3, ["skeleton", "skeleton", "bonestalker"], 3.0)
-L.pack("field_b", -44, 6, ["bonestalker", "bonestalker", "marksman"], 3.0)
-L.pack("cache", mx + 1, mz + 2, ["brute", "skeleton", "skeleton", "acolyte"], 3.0)
+L.pack("field_a", -32, -3, ["skeleton", "skeleton", "bonestalker", "bonestalker", "acolyte"], 3.4)
+L.pack("field_b", -44, 6, ["bonestalker", "bonestalker", "bonestalker", "marksman", "marksman"], 3.4)
+L.pack("cache", mx + 1, mz + 2, ["brute", "skeleton", "skeleton", "skeleton", "acolyte", "acolyte"], 3.4)
 L.zone("ossuary", -45, -1, 46, 46)
 L.put("rift_shards", -60, 13, keep=6.5)
 L.anchor("rift", -60, 13)
 L.anchor("ravens_graves", -39.0, 3.0)
 L.anchor("out_west", -70, -17, 270)
+L.put("lamp_post", -44.6, -12.8, 90)
+L.put("lamp_post", -58.6, -17.4, 0)
 
 # ---- the vault chapel
 
@@ -425,10 +428,12 @@ L.put("candles_2", 42.6, -6.6, 140, 1.0)
 L.anchor("vault", 41, -5.6, 340)
 L.put("lectern", 33, -5.9, 330)
 L.anchor("lore_2", 33, -5.9, 330)
-L.pack("chapel_a", 30, 1, ["acolyte", "acolyte", "skeleton", "skeleton"], 3.0)
-L.pack("chapel_b", 42, 2, ["marksman", "marksman", "bonestalker", "bonestalker"], 3.0)
+L.pack("chapel_a", 30, 1, ["skeleton", "skeleton", "skeleton", "skeleton", "acolyte", "acolyte"], 3.4)
+L.pack("chapel_b", 42, 2, ["marksman", "marksman", "bonestalker", "bonestalker", "bonestalker", "acolyte"], 3.4)
 L.zone("chapel", 37, 1, 32, 20)
 L.anchor("out_east", 70, 34, 90)
+L.put("lamp_post", 35.4, 13.4, 270)
+L.put("lamp_post", 49.0, 26.6, 0)
 L.anchor("ravens_east", 41.5, 17.5)
 
 # ---- the cloister
@@ -478,9 +483,14 @@ for x in (-10.4, 10.4):
         L.put("plinth", x, z, 0, 0.95)
         L.put("saint", x, z, math.degrees(math.atan2(-x, -36 - z)), 1.05, 1.10 * 0.95, keep=0)
 L.put("shrine", 17.6, -36, 320)
+# A second well before the round door: whoever falls behind it does not walk the whole way.
+L.put("well", -11.4, -51.5)
+L.put("candles", -13.2, -52.9, 20)
+L.put("candles", -9.7, -53.0, 80, 0.9)
 L.anchor("weapon_shrine", 0, -36, 0)
 L.anchor("sanctum", 0, -36, 0)
 L.anchor("storm", 17.6, -36, 320)
+L.anchor("well_cloister", -11.4, -51.5)
 L.anchor("ravens_garth", -7.5, -41.0)
 L.pack("sanctum", 0, -39, ["vhal", "skeleton", "skeleton", "acolyte"], 4.0)
 L.zone("cloister", 0, -36, 44, 40)
@@ -557,14 +567,14 @@ L.anchor("boss", 0, -97.0, 0)
 L.anchor("way", 0, -90.4, 320)
 L.put("lectern", 11.4, -64.6, 300)
 L.anchor("lore_3", 11.4, -64.6, 300)
-L.pack("nave_a", 0, -66, ["skeleton", "skeleton", "skeleton", "acolyte", "acolyte"], 4.0)
-L.pack("nave_b", 0, -82, ["brute", "marksman", "marksman", "bonestalker", "bonestalker"], 4.0)
+L.pack("nave_a", 0, -66, ["skeleton", "skeleton", "skeleton", "skeleton", "acolyte", "acolyte", "marksman"], 4.4)
+L.pack("nave_b", 0, -82, ["brute", "brute", "marksman", "marksman", "bonestalker", "bonestalker", "bonestalker"], 4.6)
 L.zone("nave", 0, -84, 32, 56)
 
 # ---- what lies around
 
 indoors = np.minimum.reduce([L.rect(0, 62, 26, 22), plaza, chapel, stairs, cloister, nave, L.rect(mx, mz, 12, 12)])
-ways = np.minimum.reduce([road, west, east, south])
+ways = np.minimum.reduce([road, west, east, south, westward, eastward])
 steep = np.hypot(*np.gradient(L.h, 0.5))
 wild = (indoors > 1.5) & (ways > 2.6) & (steep < 0.9) & (gorge > 1.5)
 edge = smooth((rim + 13) / 12)

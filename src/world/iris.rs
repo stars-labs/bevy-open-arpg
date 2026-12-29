@@ -1,6 +1,7 @@
-//! What stands between the eye and the hero opens like an iris, as long as it hides them.
+//! What stands between the eye and the hero, or the boss that fights them, opens like an
+//! iris, as long as it hides them.
 
-use super::view::{ViewRig, from_screen};
+use super::view::{Rival, ViewRig, from_screen, rival};
 use crate::foe::Alarm;
 use crate::hero::Hero;
 use bevy::camera::primitives::Aabb;
@@ -12,7 +13,7 @@ pub struct Hides;
 
 /// Metres it has to rise for that.
 pub const HIGH: f32 = 1.9;
-/// Farther from the hero nothing is in the way.
+/// Farther from somebody nothing is in the way.
 const NEAR: f32 = 16.0;
 /// In a fight it opens wider, so that whoever comes near is seen as well.
 const WARY: f32 = 1.45;
@@ -23,12 +24,20 @@ const WAITS: f32 = 0.5;
 
 #[derive(Resource, Default)]
 pub struct Iris {
-    /// 0 is closed; 1 shows the hero and what is within arm's reach.
+    pub hero: Opening,
+    pub boss: Opening,
+}
+
+#[derive(Default)]
+pub struct Opening {
+    /// Where the body stands that is seen through it.
+    pub feet: Vec3,
+    /// 0 is closed; 1 shows a hero and what is within arm's reach.
     pub open: f32,
     rest: f32,
 }
 
-/// Points of a body, right and up from its feet: hidden is who hides at least two of them.
+/// Points of a hero's body, right and up from the feet: it is hidden once two of them are.
 const BODY: [(f32, f32); 5] = [(0.0, 0.3), (0.0, 1.0), (0.0, 1.7), (-0.4, 1.1), (0.4, 1.1)];
 
 pub fn turn(
@@ -37,41 +46,64 @@ pub fn turn(
     alarm: Res<Alarm>,
     mut iris: ResMut<Iris>,
     hero: Query<&Transform, With<Hero>>,
+    foes: Query<Rival>,
     walls: Query<(&Aabb, &GlobalTransform), With<Hides>>,
 ) {
-    let Ok(hero) = hero.single() else {
-        iris.open = 0.0;
-        return;
-    };
-    let (feet, eye) = (hero.translation, rig.eye());
+    let (dt, eye) = (time.delta_secs(), rig.eye());
+    // Nobody has to be seen while the eye shows a place: the walls there stay whole.
+    let here = 1.0 - rig.away();
+    let wide = here * if alarm.rings() { WARY } else { 1.0 };
+    let hero = hero.single().ok().map(|place| (place.translation, 1.0));
+    iris.hero.follow(hero, wide, eye, &walls, dt);
+    let boss = rival(&foes).map(|(place, looks)| (place.translation, looks.scale()));
+    let wide = boss.map_or(0.0, |(_, scale)| scale * here);
+    iris.boss.follow(boss, wide, eye, &walls, dt);
+}
+
+impl Opening {
+    /// Goes on by a moment: with a body, its feet and its size, or with nobody.
+    fn follow(
+        &mut self,
+        body: Option<(Vec3, f32)>,
+        wide: f32,
+        eye: Vec3,
+        walls: &Query<(&Aabb, &GlobalTransform), With<Hides>>,
+        dt: f32,
+    ) {
+        if let Some((feet, _)) = body {
+            self.feet = feet;
+        }
+        self.rest = if body.is_some_and(|(feet, scale)| is_hidden(feet, scale, eye, walls)) {
+            WAITS
+        } else {
+            (self.rest - dt).max(0.0)
+        };
+        let goal = if self.rest > 0.0 { wide } else { 0.0 };
+        let pace = if goal > self.open { OPENS } else { CLOSES };
+        self.open += (goal - self.open) * (1.0 - (-pace * dt).exp());
+    }
+}
+
+fn is_hidden(
+    feet: Vec3,
+    scale: f32,
+    eye: Vec3,
+    walls: &Query<(&Aabb, &GlobalTransform), With<Hides>>,
+) -> bool {
     let across = from_screen(Vec3::X);
     let mut hidden = [false; BODY.len()];
-    for (bounds, place) in &walls {
+    for (bounds, place) in walls {
         if place.translation().xz().distance(feet.xz()) > NEAR {
             continue;
         }
         let into = place.affine().inverse();
         let from = into.transform_point3(eye);
         for (hidden, (right, up)) in hidden.iter_mut().zip(BODY) {
-            let to = into.transform_point3(feet + across * right + Vec3::Y * up);
-            *hidden |= crosses(bounds, from, to);
+            let point = feet + (across * right + Vec3::Y * up) * scale;
+            *hidden |= crosses(bounds, from, into.transform_point3(point));
         }
     }
-    let dt = time.delta_secs();
-    iris.rest = if hidden.iter().filter(|hidden| **hidden).count() > 1 {
-        WAITS
-    } else {
-        (iris.rest - dt).max(0.0)
-    };
-    // Nobody has to be seen while it shows a place: the walls there stay whole.
-    let wide = if alarm.rings() { WARY } else { 1.0 };
-    let goal = if iris.rest > 0.0 {
-        wide * (1.0 - rig.away())
-    } else {
-        0.0
-    };
-    let pace = if goal > iris.open { OPENS } else { CLOSES };
-    iris.open += (goal - iris.open) * (1.0 - (-pace * dt).exp());
+    hidden.iter().filter(|hidden| **hidden).count() > 1
 }
 
 /// Whether the way from one point to another leads through a box.

@@ -8,9 +8,9 @@ One hero, two chapters, 20 to 40 minutes: a lone warden of a burnt country goes 
 
 ## Three promises
 
-1. **What you see is what happens.** A blow lands when the blade arrives, in the shape its trail draws. A red mark on the ground is exactly where it will hurt. A wall that is drawn stops a foot and an arrow, water stops a foot only.
+1. **What you see is what happens.** A blow lands when the blade arrives, in the shape its trail draws. A red mark on the ground is exactly where it will hurt: whose feet stand outside is safe. A wall that is drawn stops a foot and an arrow, water stops a foot only. Nobody begins an attack from outside the picture.
 2. **A choice shows in the next fight.** Skills, runes, talents and legendary things change shapes, numbers of shots, trails and rhythm, not only sums.
-3. **No filler.** No errands, no daily tasks, no currencies beside gold. Side ways lead to something seen from afar: a chest, a shrine, a page of the tale, a rift.
+3. **No filler.** Nothing to collect by the dozen, no daily tasks, no currencies beside gold. Side ways lead to something seen from afar: a chest, a shrine, a page of the tale, a rift.
 
 ## Heroes
 
@@ -23,7 +23,7 @@ Four classes, seven skills each (two movements, two for an area, two finishers, 
 | Embercaller | staff | paints the ground with fire and frost, explodes what burns, is thin |
 | Soulbinder | staff | commands a warden of souls, trades places with it, pays with it |
 
-Evading has two charges and passes through blows. Four flasks refill at a well and by killing champions. `src/hero/`, `classes.ron`, `talents.ron`, `companions.ron`.
+Evading has two charges and passes through blows. Four flasks: a well fills them, and every enemy that falls gives back a little of one. `src/hero/`, `classes.ron`, `talents.ron`, `companions.ron`.
 
 ## Enemies
 
@@ -31,14 +31,14 @@ A pack has roles, not only numbers: fighters that hold the front in a ring of pl
 
 ## Things
 
-Seven places on the body. Plain, magic, rare and legendary things; a legendary carries a rule of its own. A weapon, helm or armour that is worn is seen on the hero. Plain things stop falling when they no longer matter, long luck is evened out, and the first thing of a boss is at least rare. Vey buys, sells and tempers. `src/loot/`, `loot.ron`.
+Seven places on the body. Plain, magic, rare and legendary things; a legendary carries a rule of its own. A weapon, helm, armour, bracers and boots that are worn are seen on the hero, and legendary armour has a shape of its own. Plain things stop falling when they no longer matter, long luck is evened out, and the first thing of a boss is at least rare. Vey buys, sells and tempers. `src/loot/`, `loot.ron`.
 
 ## The chapters
 
 The steps, words and packs of both are in `chapters.ron`, the places in `tools/world/`.
 
-- **The Ashen Reliquary.** The camp of Steward Edda, the road, the Saint's Crossing; from there three seals in the order the player likes (ossuary, chapel, cloister with Vhal, Seal Warden); then the round door, the nave and the altar of Malrec, Keeper of Ash. Ember orange in a steel-blue night.
-- **The Hollow Bastion.** A drowned shore, causeway, bell gate and court; the choir and Vesper, Bell Warden; the bridge, the font of souls and Nyxara, the Hollow Matron. Teal light and candle gold.
+- **The Ashen Reliquary.** The camp of Steward Edda, the road, the Saint's Crossing; from there the old roads beyond the walls to two lost patrols, and three seals in the order the player likes (ossuary, chapel, cloister with Vhal, Seal Warden); then the round door, the nave and the altar of Malrec, Keeper of Ash. Ember orange in a steel-blue night.
+- **The Hollow Bastion.** A drowned shore, causeway, bell gate and court; the choir; the two halves of the bell hammer in the vault and on the rampart; the great bell and Vesper, Bell Warden; the bridge, the font of souls and Nyxara, the Hollow Matron. Teal light and candle gold.
 
 Around both lies a wilderness without an edge. Old roads with lanterns lead out of the map and join chapels, towers, graves, circles and gates, each with a pack and sometimes a chest. The same place looks the same whenever one comes back. `src/world/{land,road,sites}.rs`, `sites.ron`.
 
@@ -50,8 +50,4 @@ Whoever falls rises at the last place of rest; what was killed stays dead, and a
 
 ## The picture
 
-One idea leads all: the game looks like its own title painting. Monumental black ruins, wet stone that mirrors fire bowls, hooded saints, deep blue mist. Figures are lighter than the ground and carry a cold rim from the moon behind the scene; warm light belongs to people, danger is red, souls are teal, gold is a reward. Walls in front of the hero open block by block. `moods.ron` holds the light of every place, `docs/UI_STYLE.md` the look of the interface.
-
-## Balance
-
-Targets, checked by the bots in `src/arena.rs` and the balance run: a plain enemy falls after two to four strikes, a pack after 6 to 14 seconds, a boss after 45 to 90; both chapters take 20 to 40 minutes and end near level 20; a practised player falls up to three times; the four classes lie within about 15 % of each other.
+One idea leads all: the game looks like its own title painting. Monumental black ruins, wet stone that mirrors fire bowls, hooded saints, deep blue mist. Figures are lighter than the ground and carry a cold rim from the moon behind the scene; warm light belongs to people, danger is red, souls are teal, gold is a reward. A wall opens around the hero or a boss while it hides them, and before a boss the camera steps back until both stand on the clear part of the picture. Every place has light of its own colour: `moods.ron`. In a fight the middle of the screen belongs to danger: titles and talk wait, numbers and what the hero's own blows leave behind stay below the marks of enemies. `docs/BALANCE.md` holds the numbers the game aims at, `docs/UI_STYLE.md` the look of the interface.

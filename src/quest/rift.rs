@@ -5,7 +5,7 @@ use super::things::{Hoard, Usable};
 use super::{BOSS_PACK, Journey, Thing, note};
 use crate::combat::Vitals;
 use crate::dice::Dice;
-use crate::foe::{self, Foe, Rank};
+use crate::foe::{self, Emerged, Foe, Rank};
 use crate::hero::{Arsenal, Hero};
 use crate::loot::{Luck, Rarity};
 use crate::world::{Ground, Trail};
@@ -60,6 +60,7 @@ pub fn pour(
     ground: Res<Ground>,
     trail: Res<Trail>,
     mut news: MessageWriter<RiftNews>,
+    mut emerged: MessageWriter<Emerged>,
     mut journey: ResMut<Journey>,
     mut rifts: Query<(Entity, &Usable, &mut Torn, &Transform)>,
     foes: Query<(Entity, &Foe, &Vitals)>,
@@ -94,7 +95,7 @@ pub fn pour(
                 at: middle + Vec3::Y,
                 level: rift.level,
                 best: Rarity::Rare,
-                things: 4,
+                things: 3,
             };
             let class = arsenal.class.id;
             hoard.throw(&mut commands, &mut dice, &mut luck, &ground, class);
@@ -125,6 +126,7 @@ pub fn pour(
                 },
             };
             foe::spawn(&mut commands, &mut dice, &ground, id, place);
+            emerged.write(Emerged(ground.place(place.at)));
         }
     }
 }

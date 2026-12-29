@@ -17,9 +17,9 @@ use crate::combat::{BlowSet, Hurt, Power, Side, Swing, Vitals};
 use crate::dice::Dice;
 use crate::hero::{Growth, Hero};
 use crate::lang::L;
-use crate::quest::{Journey, Orders, Speech, tale};
+use crate::quest::{Journey, Orders, Speech, meets, tale};
 use crate::running;
-use crate::world::{Ground, NEAR, Reached, Trail, WorldBuilt, place};
+use crate::world::{Ground, NEAR, Reached, Trail, WorldBuilt, outposts, place};
 use bevy::prelude::*;
 use kind::Turn;
 
@@ -86,6 +86,10 @@ pub struct Called {
     pub level: u32,
 }
 
+/// Somebody has come out of the ground here; for pictures and sounds.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Emerged(pub Vec3);
+
 /// Seconds a body lies before it falls to ashes, and how long that takes.
 const LIE: f32 = 2.4;
 const CRUMBLE: f32 = 1.5;
@@ -107,6 +111,7 @@ impl Plugin for FoePlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<Slain>()
             .add_message::<Called>()
+            .add_message::<Emerged>()
             .init_resource::<Packs>()
             .init_resource::<Alarm>()
             .add_systems(OnEnter(GameState::Playing), draw_up.after(WorldBuilt))
@@ -147,6 +152,44 @@ pub struct Place {
     pub facing: f32,
     /// A boss is one by its kind.
     pub rank: Rank,
+}
+
+/// The ground around a place from which some come out together.
+pub struct Around<'a> {
+    pub ground: &'a Ground,
+    pub trail: &'a Trail,
+    /// How far from the middle.
+    pub reach: f32,
+}
+
+impl Around<'_> {
+    /// Everybody comes out in a direction of their own, where feet lead to the hero. The
+    /// place says where the middle is and how strong they are.
+    pub fn emerge(
+        &self,
+        commands: &mut Commands,
+        dice: &mut Dice,
+        who: &[String],
+        place: Place,
+        emerged: &mut MessageWriter<Emerged>,
+    ) {
+        let begin = dice.between(0.0, std::f32::consts::TAU);
+        for (i, id) in who.iter().enumerate() {
+            let angle = begin + i as f32 / who.len() as f32 * std::f32::consts::TAU;
+            let way = Vec2::from_angle(angle);
+            let at = self
+                .trail
+                .free_near(self.ground, place.at + way * self.reach, 0.5);
+            let facing = (-way.x).atan2(-way.y);
+            let own = Place {
+                at,
+                facing,
+                ..place
+            };
+            spawn(commands, dice, self.ground, id, own);
+            emerged.write(Emerged(self.ground.place(at)));
+        }
+    }
 }
 
 /// How much tougher and stronger a rank is, and how much bigger.
@@ -276,7 +319,7 @@ fn muster(
             members: pack.members(),
             middle,
             spread: pack.spread(),
-            orders: tale(chapter.0).orders(pack.name()),
+            orders: tale(chapter.0).orders(pack.name()).expect("known"),
             number: *number,
         };
         group.stand(&mut commands, &mut dice, &ground, growth.level);
@@ -299,19 +342,24 @@ fn haunt(
         let Some((members, spread)) = site.pack(chapter.0) else {
             continue;
         };
-        if journey.is_quiet(site.square) {
+        let named = outposts(chapter.0).find(|own| own.site.square == site.square);
+        let fallen = named.is_some_and(|own| journey.has_cleared(own.name));
+        if fallen || journey.is_quiet(site.square) {
             continue;
         }
+        let tale = tale(chapter.0);
         let luck = dice.roll();
         let group = Group {
             members,
             middle: site.at,
             spread,
-            orders: Orders {
-                level: tale(chapter.0).wilds,
-                champions: (luck < 0.45) as usize,
-                elite: luck > 0.85,
-            },
+            orders: named
+                .and_then(|own| tale.orders(own.name))
+                .unwrap_or(Orders {
+                    level: tale.wilds,
+                    champions: (luck < 0.45) as usize,
+                    elite: luck > 0.85,
+                }),
             number: number_in(site.square),
         };
         group.stand(&mut commands, &mut dice, &ground, growth.level);
@@ -327,7 +375,8 @@ const ALONE: u32 = u32::MAX;
 /// How often a thief with full pockets keeps near a pack.
 const THIEF: f32 = 0.09;
 
-fn number_in(square: IVec2) -> u32 {
+/// The number of those who are at home in a square of the wilderness.
+pub fn number_in(square: IVec2) -> u32 {
     let own = (square + ACROSS / 2).rem_euclid(IVec2::splat(ACROSS));
     WILD + (own.y * ACROSS + own.x) as u32
 }
@@ -350,15 +399,21 @@ struct Group<'a> {
 
 impl Group<'_> {
     fn stand(&self, commands: &mut Commands, dice: &mut Dice, ground: &Ground, level: u32) {
-        let (least, most) = self.orders.level;
+        let level = meets(self.orders.level, level);
+        // Everybody stands where feet lead to the middle, not in a nook nobody gets into.
+        let stand = |spot: Vec2, radius: f32| {
+            let middle = ground.free_near(self.middle, radius);
+            let way = ground.path(middle, spot, radius);
+            way.last().copied().unwrap_or(middle)
+        };
         for (i, id) in self.members.iter().enumerate() {
             let angle = i as f32 * 2.4 + dice.between(-0.4, 0.4);
             let reach = self.spread * ((i as f32 + 0.35) / self.members.len() as f32).sqrt();
             let (_, kind) = foe_kind(id);
             let spot = self.middle + Vec2::from_angle(angle) * reach;
             let place = Place {
-                at: ground.free_near(spot, kind.radius),
-                level: level.clamp(least, most),
+                at: stand(spot, kind.radius),
+                level,
                 pack: self.number,
                 facing: dice.between(0.0, std::f32::consts::TAU),
                 rank: match i {
@@ -372,8 +427,8 @@ impl Group<'_> {
         if dice.chance(THIEF) {
             let way = Vec2::from_angle(dice.between(0.0, std::f32::consts::TAU));
             let place = Place {
-                at: ground.free_near(self.middle + way * (self.spread + 1.5), 0.5),
-                level: level.clamp(least, most),
+                at: stand(self.middle + way * (self.spread + 1.5), 0.5),
+                level,
                 pack: ALONE,
                 facing: dice.between(0.0, std::f32::consts::TAU),
                 rank: Rank::Common,
@@ -409,6 +464,7 @@ fn answer(
     mut speech: ResMut<Speech>,
     ground: Res<Ground>,
     trail: Res<Trail>,
+    mut emerged: MessageWriter<Emerged>,
     callers: Query<(&Foe, &Transform)>,
 ) {
     for call in called.read() {
@@ -417,20 +473,25 @@ fn answer(
         };
         speech.hush();
         speech.say(caller.id, &call.turn.shout);
-        let middle = place.translation.xz();
-        let begin = dice.between(0.0, std::f32::consts::TAU);
-        for (i, id) in call.turn.call.iter().enumerate() {
-            let angle = begin + i as f32 / call.turn.call.len() as f32 * std::f32::consts::TAU;
-            let spot = middle + Vec2::from_angle(angle) * 6.5;
-            let place = Place {
-                at: trail.free_near(&ground, spot, 0.5),
-                level: call.level,
-                pack: call.pack,
-                facing: angle,
-                rank: Rank::Common,
-            };
-            spawn(&mut commands, &mut dice, &ground, id, place);
-        }
+        let place = Place {
+            at: place.translation.xz(),
+            level: call.level,
+            pack: call.pack,
+            facing: 0.0,
+            rank: Rank::Common,
+        };
+        let around = Around {
+            ground: &ground,
+            trail: &trail,
+            reach: 6.5,
+        };
+        around.emerge(
+            &mut commands,
+            &mut dice,
+            &call.turn.call,
+            place,
+            &mut emerged,
+        );
     }
 }
 

@@ -482,7 +482,7 @@ pub fn reward(
         }
     }
     for _ in slain.read() {
-        arsenal.flasks = (arsenal.flasks + 0.08).min(FLASKS);
+        arsenal.flasks = (arsenal.flasks + 0.055).min(FLASKS);
         vitals.heal(sheet.get(Stat::LifeOnKill));
     }
 }

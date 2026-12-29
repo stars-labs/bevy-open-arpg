@@ -28,6 +28,7 @@
 //! | `press WORDS` | the same, and click it |
 //! | `page NAME` | open a page of the game: `hero`, `skills`, `journal`, `trade`, `pause`, `fallen`, `end`, `none` |
 //! | `bag COUNT` | dress the hero and put COUNT things and some gold into the bag |
+//! | `wear NAME...` | the hero wears these things of `loot.ron` and nothing else |
 //! | `lang zh\|en` | the language of everything |
 //! | `life SHARE` | how much life the hero has left |
 //! | `strip FIGURE CLIP COUNT [TURN [RIGHT [LEFT]]]` | one figure many times: a clip from its beginning to its end, with weapons in the hands (`-`: none) |
@@ -41,7 +42,7 @@ use crate::door::{Bound, enter_chapter};
 use crate::foe::{self, Rank};
 use crate::hero::{Arsenal, ClassId, Growth, Hero};
 use crate::lang::Lang;
-use crate::loot::Gear;
+use crate::loot::{Gear, Item, Place};
 use crate::quest::{Journey, tale};
 use crate::record::Record;
 use crate::settings::Settings;
@@ -99,6 +100,7 @@ pub enum WorldChange {
     Calm,
     Page(Page),
     Bag(usize),
+    Wear(Vec<String>),
     Lang(Lang),
     Life(f32),
     Skill(String),
@@ -189,6 +191,26 @@ impl WorldChange {
                 let mut hero = world.query_filtered::<&mut Vitals, With<Hero>>();
                 for mut vitals in hero.iter_mut(world) {
                     vitals.life = vitals.most * share;
+                }
+            }
+            Self::Wear(names) => {
+                let id = |item: &Item| item.legend().map_or(item.base().id, |legend| legend.id);
+                let mut gear = world.query_filtered::<&mut Gear, With<Hero>>();
+                for mut gear in gear.iter_mut(world) {
+                    for place in Place::ALL {
+                        gear.take_off(place);
+                    }
+                    gear.bag = Item::every_kind();
+                    gear.bag
+                        .retain(|item| names.iter().any(|name| name == id(item)));
+                    while !gear.bag.is_empty() {
+                        let count = gear.bag.len();
+                        gear.put_on(0);
+                        // The weapon of before came back for the new one.
+                        if gear.bag.len() == count {
+                            gear.bag.remove(0);
+                        }
+                    }
                 }
             }
             Self::Bag(count) => {
@@ -393,6 +415,9 @@ fn parse_command(command: &str) -> Option<Command> {
             _ => return None,
         })),
         "bag" => Command::World(WorldChange::Bag(number(0)? as usize)),
+        "wear" => Command::World(WorldChange::Wear(
+            rest.iter().map(|name| name.to_string()).collect(),
+        )),
         "lang" => Command::World(WorldChange::Lang(match *rest.first()? {
             "zh" => Lang::Chinese,
             "en" => Lang::English,

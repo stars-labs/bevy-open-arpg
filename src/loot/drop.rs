@@ -184,7 +184,7 @@ pub fn haul(
     let rich = 1.13f32.powf(foe.level as f32 - 1.0);
     let (piles, times) = match foe.rank {
         Rank::Common if foe.kind.role == Role::Thief => (9, 1.0),
-        Rank::Common => (dice.chance(0.45) as u32, 1.0),
+        Rank::Common => (dice.chance(0.30) as u32, 1.0),
         Rank::Champion => (2, 1.6),
         Rank::Elite => (4, 2.0),
         Rank::Boss => (9, 1.2),
@@ -197,7 +197,7 @@ pub fn haul(
     }
     // Life falls when it is needed.
     let drops = match foe.rank {
-        Rank::Common => dice.chance(if hurt { 0.16 } else { 0.04 }) as u32,
+        Rank::Common => dice.chance(if hurt { 0.11 } else { 0.03 }) as u32,
         Rank::Champion => 1,
         Rank::Elite => 2,
         Rank::Boss => 4,
@@ -205,17 +205,16 @@ pub fn haul(
     finds.extend((0..drops).map(|_| Find::Life));
     let things = match foe.rank {
         Rank::Common if foe.kind.role == Role::Thief => 3,
-        Rank::Common => dice.chance(0.07) as u32,
-        Rank::Champion => 1,
-        Rank::Elite => 2,
-        Rank::Boss => 3,
+        Rank::Common => dice.chance(0.035) as u32,
+        Rank::Champion => dice.chance(0.45) as u32,
+        Rank::Elite => 1,
+        Rank::Boss => 2,
     };
     for i in 0..things {
         let rank = match foe.rank {
             Rank::Common if foe.kind.role == Role::Thief => Rank::Champion,
             // The first thing of a big one is the best of them.
             Rank::Boss if i > 0 => Rank::Elite,
-            Rank::Elite if i > 0 => Rank::Champion,
             rank => rank,
         };
         let rarity = luck.rarity(dice, foe.level, rank);
@@ -410,7 +409,7 @@ mod tests {
             let boss = slain("vhal", 5, Rank::Boss);
             let finds = haul(&mut dice, &mut luck, &boss, ClassId::Stalker, false);
             let things = things(&finds);
-            assert_eq!(things.len(), 3);
+            assert_eq!(things.len(), 2);
             assert!(things[0] >= Rarity::Rare);
         }
     }
@@ -419,7 +418,7 @@ mod tests {
     fn a_long_walk_without_a_legend_does_not_happen() {
         let (mut dice, mut luck) = (Dice::new(2), Luck::default());
         let (mut since, mut longest, mut legends) = (0, 0, 0);
-        for _ in 0..20_000 {
+        for _ in 0..40_000 {
             let one = slain("skeleton", 9, Rank::Common);
             for rarity in things(&haul(&mut dice, &mut luck, &one, ClassId::Warden, false)) {
                 since += 1;

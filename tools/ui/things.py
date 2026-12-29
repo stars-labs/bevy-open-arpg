@@ -2,10 +2,11 @@
 
     blender -b --factory-startup -P tools/ui/things.py -- <out dir> [samples] [thing ...]
 
-Weapons, crowns and shoulder pieces are the very models of the world's kit; the rest is
-modelled here after what lies on the ground (`drop_*` in tools/blender/kit/worn.py), finer,
-because here it is seen from near. Lengths in metres, y up, z towards the eye. Every thing
-is turned, then scaled until it fills its place. `pack.py things` puts them into one picture.
+Weapons and everything that shows on a body (crowns, shoulders, cuffs and greaves) are the
+very models of the world's kit; the rest is modelled here after what lies on the ground
+(`drop_*` in tools/blender/kit/worn.py), finer, because here it is seen from near. Lengths
+in metres, y up, z towards the eye. Every thing is turned, then scaled until it fills its
+place. `icons.py` puts them into one picture.
 """
 
 import math
@@ -22,22 +23,12 @@ from shapes import BONE, BRONZE, CLOTH, GLOW, GOLD, IRON, STEEL, Mesh, turn, uni
 import arms  # noqa: E402, F401  (adds its pieces to the kit)
 import nature  # noqa: E402
 import pieces  # noqa: E402
-import worn  # noqa: E402, F401
+import worn  # noqa: E402
+from smith import BLOOD, ECHO, EMBER, HOLY, LEATHER, RUST, SOUL, STORM, STRAP, WRAP, band, bead, bezel, crack, gem, plate, rim, shell  # noqa: E402
 
 SIDE = 88  # of the place, in pixels of the design
 RIM = 5
 X, Y, Z = np.eye(3)
-
-EMBER = np.array([1.15, 0.30, 0.035])
-SOUL = np.array([0.05, 0.68, 0.56])
-STORM = np.array([0.22, 0.40, 1.35])
-HOLY = np.array([1.05, 0.60, 0.17])
-BLOOD = np.array([1.05, 0.05, 0.03])
-ECHO = np.array([0.46, 0.15, 1.05])
-LEATHER = np.array([0.115, 0.060, 0.034])
-STRAP = np.array([0.055, 0.031, 0.020])
-WRAP = np.array([0.27, 0.225, 0.165])
-RUST = np.array([1.5, 0.95, 0.70])
 
 THINGS = {}
 
@@ -54,75 +45,6 @@ def thing(name, yaw=0.0, pitch=0.0, roll=0.0, above=None, wide=1.0, big=1.0, shi
 
 
 # ---- shapes
-
-
-def bent(wide, deep, square=2.4, count=44, front=0.0, ridge=0.0):
-    """A flattened circle around y: half width, half depth; `front` pushes the front out,
-    `ridge` breaks it to an edge down the middle."""
-    a = np.arange(count) / count * 2 * math.pi
-    s, c = np.sin(a), np.cos(a)
-    x = np.sign(s) * np.abs(s) ** (2 / square) * wide
-    z = np.sign(c) * np.abs(c) ** (2 / square) * deep
-    z += np.where(c > 0, front * c + ridge * np.exp(-((x / (wide * 0.22)) ** 2)), 0)
-    return np.column_stack([x, z])
-
-
-def shell(m, rows, mat, tint=1.0, **k):
-    """A hollow body: rows of (height, half width, half depth, front, ridge)."""
-    loops = []
-    for y, wide, deep, *more in rows:
-        front, ridge = (*more, 0.0, 0.0)[:2]
-        o = bent(wide, deep, front=front, ridge=ridge, **k)
-        loops.append(np.column_stack([o[:, 0], np.full(len(o), y), o[:, 1]]))
-    m.rings(loops, mat, tint, cap=False, hard=0.75)
-
-
-def rim(m, y, wide, deep, r, mat=BRONZE, tint=1.0, front=0.0, ridge=0.0, dip=0.0):
-    o = bent(wide, deep, count=56, front=front, ridge=ridge)
-    o = np.vstack([o, o[:1]])
-    m.rod(np.column_stack([o[:, 0], y - dip * np.maximum(o[:, 1] / max(deep, 1e-6), 0), o[:, 1]]), r, mat, 7, tint, cap=False)
-
-
-def plate(m, rows, a0, a1, thick, mat, tint=1.0, count=18, edge=None):
-    """A bent plate that covers the angles a0..a1 (degrees, 0 = front, 90 = right).
-    Rows of (height, radius sideways, radius to the front, shift to the front)."""
-    a = np.radians(np.linspace(a0, a1, count))
-    loops = []
-    for y, rx, rz, *more in rows:
-        dz = more[0] if more else 0.0
-        out = np.column_stack([rx * np.sin(a), np.full(count, y), rz * np.cos(a) + dz])
-        inn = np.column_stack([(rx - thick) * np.sin(a[::-1]), np.full(count, y), (rz - thick) * np.cos(a[::-1]) + dz])
-        loops.append(np.vstack([out, inn]))
-    if rows[0][0] > rows[-1][0]:
-        loops = loops[::-1]
-    m.rings(loops, mat, tint, cap=True, hard=0.7)
-    if edge:
-        kind, r, *shade = edge
-        for i in (0, -1):
-            m.rod(loops[i][:count], r, kind, 6, *(shade or [1.0]))
-
-
-def bead(m, at, r, mat=GOLD, tint=1.0, sides=9):
-    t = np.linspace(-1, 1, 7) * math.pi / 2
-    m.lathe([(max(r * math.cos(v), 1e-4), r * math.sin(v)) for v in t], mat, sides, at, tint=tint, cap=False)
-
-
-def gem(m, at, r, tint, tall=1.0, sides=8):
-    """A cut stone that is lit from within and looks to the front."""
-    start = m.mark()
-    a = np.arange(sides) / sides * 2 * math.pi + math.pi / sides
-    loops = [np.column_stack([k * r * np.cos(a), k * r * tall * np.sin(a), np.full(sides, z * r)]) for k, z in ((1.0, 0.0), (0.92, 0.22), (0.55, 0.48), (0.001, 0.5))]
-    m.rings(loops, GLOW, tint, cap=False, hard=0.999)
-    m.move(start, offset=at)
-
-
-def bezel(m, at, r, mat=GOLD, tint=1.0, thick=0.22, sides=28):
-    """The setting of a stone."""
-    a = np.arange(sides) / sides * 2 * math.pi
-    start = m.mark()
-    loops = [np.column_stack([k * r * np.cos(a), k * r * np.sin(a), np.full(sides, z * r)]) for k, z in ((1 + thick, -0.35), (1 + thick, 0.12), (1 + thick * 0.6, 0.30), (1.0, 0.24), (0.97, 0.0))]
-    m.rings(loops, mat, tint, cap=False, hard=0.75)
-    m.move(start, offset=at)
 
 
 def chain(m, points, link=0.021, wire=0.0042, mat=GOLD, tint=1.0):
@@ -142,10 +64,6 @@ def chain(m, points, link=0.021, wire=0.0042, mat=GOLD, tint=1.0):
             side = unit(np.cross(way, side))
         o = at + np.outer(np.cos(a) * link, way) + np.outer(np.sin(a) * link * 0.62, side)
         m.rod(o, wire, mat, 5, tint, cap=False)
-
-
-def crack(m, points, r, tint):
-    m.rod(np.asarray(points, float), np.concatenate([[r * 0.5], np.full(len(points) - 2, r), [r * 0.25]]), GLOW, 5, tint)
 
 
 def small(m, at, build, *args, **named):
@@ -233,15 +151,6 @@ for name_, how in {
 # ---- helms
 
 
-def band(m, r, high, mat, tint, edge=BRONZE, thick=0.012, deep=1.12):
-    """A circlet around the head, open above and below."""
-    rows = [(0, r, r * deep), (high * 0.5, r + 0.004, r * deep + 0.004), (high, r, r * deep)]
-    shell(m, rows, mat, tint, square=2.05, count=56)
-    shell(m, [(y, w - thick, d - thick) for y, w, d in rows[::-1]], mat, 0.5, square=2.05, count=56)
-    for y in (0.0, high):
-        rim(m, y, r - thick / 2, r * deep - thick / 2, thick * 0.62, edge)
-
-
 @thing("helm_1", yaw=-14, pitch=27)
 def circlet(m):
     """Plain iron with a stone of ash over the brow."""
@@ -271,66 +180,14 @@ def halo(m):
     kit("crown_halo", m)
 
 
-def great_helm(m, tint, trim, eyes=None, shade=1.0):
-    """A closed helm: skull, brow band, visor with a slit, a cross of trim, breaths."""
-    deep = [(-0.150, 0.112, 0.125, 0.012, 0.010), (-0.060, 0.118, 0.132, 0.014, 0.014), (0.004, 0.121, 0.137, 0.014, 0.016)]
-    shell(m, deep, IRON, tint, count=52)
-    shell(m, [(0.034, 0.122, 0.138, 0.014, 0.014), (0.080, 0.118, 0.134, 0.010, 0.010), (0.125, 0.100, 0.116, 0.004, 0.006), (0.158, 0.070, 0.082, 0, 0.003), (0.176, 0.034, 0.040), (0.181, 0.001, 0.001)], IRON, tint, count=52)
-    shell(m, [(-0.02, 0.112, 0.126, 0.012, 0.01), (0.06, 0.112, 0.126, 0.012, 0.01)], GLOW if eyes is not None else IRON, 0.02 if eyes is None else eyes, count=40)
-    # The slit is closed again at the sides and behind.
-    plate(m, [(0.000, 0.1225, 0.1385), (0.038, 0.1225, 0.1385)], 62, 298, 0.012, IRON, tint, 30)
-    rim(m, 0.000, 0.121, 0.137, 0.0052, trim, front=0.014, ridge=0.016)
-    rim(m, 0.036, 0.122, 0.138, 0.0058, trim, front=0.014, ridge=0.014)
-    rim(m, -0.150, 0.112, 0.125, 0.0080, trim, front=0.012, ridge=0.010)
-    m.rod(np.array([(0, y, z) for y, z in ((-0.148, 0.150), (-0.06, 0.163), (0.02, 0.170), (0.08, 0.158), (0.125, 0.128), (0.158, 0.088), (0.180, 0.03))]), [0.010, 0.011, 0.012, 0.010, 0.009, 0.008, 0.007], trim, 8)
-    for s in (-1, 1):
-        for i in range(3):
-            for k in range(3 - i):
-                a = math.radians(s * (17 + 9.5 * k + 4.5 * i))
-                bead(m, (math.sin(a) * 0.119, -0.046 - 0.024 * i, math.cos(a) * 0.136 + 0.012), 0.0062, IRON, 0.05)
-        for k in range(5):
-            a = math.radians(s * (26 + 17 * k))
-            bead(m, (math.sin(a) * 0.126, 0.052, math.cos(a) * 0.142 + 0.008 * max(math.cos(a), 0)), 0.0056, trim)
-
-
 @thing("unburnt", yaw=-24, pitch=10)
 def unburnt(m):
-    great_helm(m, np.array([1.0, 0.86, 0.80]), BRONZE, EMBER)
-    r = np.random.default_rng(4)
-    for a0, y0, way in ((38, 0.150, -1), (-30, 0.140, -1), (48, -0.03, -1), (-46, -0.045, -1), (12, 0.12, -1), (70, 0.10, -1)):
-        pts = []
-        a, y = a0, y0
-        for _ in range(6):
-            t = math.radians(a)
-            k = 1.0 if y < 0.07 else math.sqrt(max(1 - ((y - 0.07) / 0.115) ** 2, 0.05))
-            pts.append((math.sin(t) * 0.122 * k, y, (math.cos(t) * 0.138 + 0.010 * max(math.cos(t), 0)) * k))
-            a += r.uniform(-9, 9)
-            y += way * r.uniform(0.012, 0.022)
-        crack(m, pts, 0.0042, EMBER)
+    kit("helm_unburnt", m)
 
 
 @thing("crown_of_hunger", yaw=-12, pitch=20)
 def crown_of_hunger(m):
-    """Its points are teeth, and they bend inwards."""
-    band(m, 0.130, 0.040, GOLD, 0.75, BRONZE)
-    n = 15
-    for i in range(n):
-        a = i / n * 2 * math.pi
-        front = max(math.cos(a), 0.0)
-        long = (0.115 if i % 2 == 0 else 0.078) + 0.060 * front**3
-        d = np.array([math.sin(a), 0, math.cos(a) * 1.12])
-        base = d * 0.128 + Y * 0.030
-        m.rod(np.array([base, base + d * 0.022 + Y * long * 0.45, base + d * 0.006 + Y * long * 0.8, base - d * 0.030 + Y * long]), [0.0155, 0.0135, 0.0085, 0.001], BONE, 9, np.array([1.15, 1.05, 0.88]))
-        m.lathe([(0.019, 0.0), (0.020, 0.012), (0.016, 0.020)], BRONZE, 10, base - Y * 0.002, tint=1.0, cap=False)
-    # A second row looks down.
-    for i in (-4, -3, -2, 2, 3, 4):
-        a = math.radians(i * 13)
-        d = np.array([math.sin(a), 0, math.cos(a) * 1.12])
-        base = d * 0.130 + Y * 0.006
-        long = 0.066 - 0.009 * abs(i)
-        m.rod(np.array([base, base - Y * long * 0.5 + d * 0.006, base - Y * long]), [0.010, 0.007, 0.001], BONE, 8, np.array([1.1, 1.0, 0.84]))
-    bezel(m, (0, 0.012, 0.158), 0.021)
-    gem(m, (0, 0.012, 0.160), 0.021, BLOOD, 1.25)
+    kit("crown_hunger", m)
 
 
 # ---- armour for the chest
@@ -370,14 +227,10 @@ def shoulders(m, build, out=0.176, up=0.350, lean=0.30, size=1.0):
         m.move(start, tilt @ turn(Y, 0.0 if s > 0 else math.pi) * size, (s * out, up, 0.012))
 
 
-def lames_of(mat, tint, trim, count=3):
-    return lambda m: worn.lames(m, [(0.092 - 0.006 * i, 0.104 - 0.012 * i, 0.100 - 0.006 * i) for i in range(count)], mat, tint, trim)
-
-
 @thing("chest_1", yaw=-20, pitch=9)
 def rustplate(m):
     cuirass(m, IRON, RUST * 1.3, BRONZE)
-    shoulders(m, lames_of(IRON, RUST * 1.15, BRONZE, 2), size=0.85)
+    shoulders(m, lambda m: kit("pauldron_rust", m), size=0.74)
 
 
 @thing("chest_2", yaw=-18, pitch=10)
@@ -413,7 +266,7 @@ def saintplate(m):
 @thing("aegis_saint", yaw=16, pitch=9)
 def aegis(m):
     cuirass(m, STEEL, np.array([1.05, 1.02, 0.95]), GOLD, WRAP)
-    shoulders(m, lames_of(STEEL, 1.0, GOLD), size=1.0)
+    shoulders(m, lambda m: kit("pauldron_aegis", m), size=0.87)
     sun(m, (0, 0.250, 0.158), 0.118, 24)
     # A gorget that stands up around the neck.
     plate(m, [(0.415, 0.100, 0.088), (0.485, 0.118, 0.102)], -150, 150, 0.010, STEEL, 1.0, 40, (GOLD, 0.006))
@@ -427,7 +280,7 @@ def aegis(m):
 @thing("thornmail", yaw=-18, pitch=9)
 def thornmail(m):
     cuirass(m, IRON, np.array([1.05, 0.98, 0.98]), BRONZE, STRAP)
-    shoulders(m, lames_of(IRON, 1.0, BRONZE), size=1.0)
+    shoulders(m, lambda m: kit("pauldron_thorn", m), size=0.87)
     r = np.random.default_rng(8)
     dark = np.array([1.35, 1.12, 1.0])
     for turn_ in range(3):
@@ -439,11 +292,6 @@ def thornmail(m):
         for i in range(2, 24, 3):
             way = unit(np.array([math.sin(a[i]), r.uniform(-0.3, 0.9), math.cos(a[i]) * 1.2]))
             m.rod(np.array([path[i], path[i] + way * 0.03, path[i] + way * r.uniform(0.065, 0.095)]), [0.0110, 0.0068, 0.0006], IRON, 6, dark * 1.9)
-    for s in (-1, 1):
-        for k in range(4):
-            base = np.array([s * (0.175 + 0.022 * k), 0.44 - 0.026 * k, 0.02])
-            way = unit(np.array([s * (0.35 + 0.35 * k), 1.0, 0.25]))
-            m.rod(np.array([base, base + way * 0.05, base + way * (0.13 - 0.018 * k) + X * s * 0.012]), [0.015, 0.010, 0.0008], IRON, 7, 1.3)
     bezel(m, (0, 0.300, 0.172), 0.021, BRONZE)
     gem(m, (0, 0.300, 0.173), 0.021, BLOOD)
 
@@ -474,16 +322,11 @@ def hand(m, mat, tint, trim, curl=0.35, laps=True, finger=0.0135):
     m.rod(path, 0.0155 * np.interp(t, [0, 0.8, 1], [1.0, 0.86, 0.5]) * (np.where(np.arange(9) % 4 < 2, 1.08, 0.92) if laps else 1), mat, 9, tint)
 
 
-def cuff(m, mat, tint, trim, laps=3):
-    """Flares towards the elbow."""
-    shell(m, [(-0.060, 0.070, 0.062), (0.010, 0.056, 0.049), (0.080, 0.043, 0.036), (0.115, 0.039, 0.030)], mat, tint, square=2.1, count=40)
-    shell(m, [(0.02, 0.050, 0.043), (-0.058, 0.064, 0.056)], IRON, 0.06, square=2.1, count=30)
-    rim(m, -0.060, 0.070, 0.062, 0.0075, trim)
-    for i in range(laps):
-        y = 0.082 + 0.018 * i
-        k = 1 + 0.03 * (laps - i)
-        shell(m, [(y, 0.041 * k, 0.033 * k), (y + 0.020, 0.0385 * k, 0.0305 * k)], mat, tint, square=2.2, count=36)
-        rim(m, y, 0.041 * k, 0.033 * k, 0.0030, trim)
+def cuffed(m, name):
+    """The kit's cuff at the wrist of a hand."""
+    start = m.mark()
+    kit(name, m)
+    m.move(start, offset=(0, 0.125, 0))
 
 
 def pair(m, build, apart=0.080, back=0.10, angle=0.30, fall=0.030):
@@ -509,15 +352,7 @@ def wraps(m):
 
     def one(m, s):
         hand(m, CLOTH, LEATHER, BRONZE, 0.45, laps=False, finger=0.0128)
-        shell(m, [(-0.060, 0.058, 0.050), (0.02, 0.050, 0.042), (0.10, 0.041, 0.033), (0.13, 0.039, 0.030)], CLOTH, LEATHER, square=2.1, count=36)
-        shell(m, [(0.0, 0.046, 0.040), (-0.058, 0.053, 0.046)], IRON, 0.05, square=2.1, count=30)
-        t = np.linspace(0, 1, 150)
-        a = t * 2 * math.pi * 8.5
-        y = -0.045 + t * 0.205
-        w = np.interp(y, [-0.06, 0.02, 0.10, 0.13, 0.165], [0.0605, 0.0525, 0.0435, 0.0425, 0.049])
-        path = np.column_stack([w * np.sin(a), y + 0.006 * np.sin(a + 0.7), w * np.interp(y, [0.1, 0.165], [0.84, 0.62]) * np.cos(a)])
-        m.rod(path, 0.0085, CLOTH, 6, WRAP)
-        m.rod(np.array([(0.030, 0.02, 0.050), (0.046, -0.02, 0.066), (0.040, -0.075, 0.070), (0.050, -0.110, 0.064)]), [0.007, 0.008, 0.007, 0.003], CLOTH, 6, WRAP)
+        cuffed(m, "bracer_wraps")
 
     pair(m, one)
 
@@ -526,10 +361,7 @@ def wraps(m):
 def gauntlets(m):
     def one(m, s):
         hand(m, IRON, 2.3, BRONZE)
-        cuff(m, IRON, 2.2, BRONZE)
-        m.rod(np.array([(0, -0.058, 0.064), (0, 0.01, 0.051), (0, 0.078, 0.038)]), [0.006, 0.005, 0.004], BRONZE, 7)
-        for k in (-1, 1):
-            bead(m, (k * 0.044, -0.030, 0.045), 0.0065, GOLD)
+        cuffed(m, "bracer_iron")
 
     pair(m, one)
 
@@ -538,12 +370,7 @@ def gauntlets(m):
 def stormgrasp(m):
     def one(m, s):
         hand(m, STEEL, np.array([0.62, 0.68, 0.80]), GOLD, 0.62)
-        cuff(m, STEEL, np.array([0.60, 0.66, 0.78]), GOLD)
-        bezel(m, (0, 0.178, 0.030), 0.019)
-        gem(m, (0, 0.178, 0.032), 0.019, STORM)
-        for x0, x1 in ((-0.012, -0.040), (0.012, 0.036), (0.0, -0.004)):
-            pts = [(x0, -0.050, 0.066), (x0 * 1.6 + 0.010, -0.015, 0.060), (x0 * 0.6 - 0.008, 0.018, 0.053), (x1 * 0.5 + 0.007, 0.052, 0.047), (x1 * 0.4, 0.078, 0.042)]
-            crack(m, pts, 0.0036, STORM)
+        cuffed(m, "bracer_storm")
         for k in range(4):
             x = -0.0355 + 0.0237 * k
             crack(m, [(x * 0.5, 0.196, 0.034), (x * 0.8 + 0.004, 0.210, 0.033), (x, 0.226, 0.031)], 0.0030, STORM)
@@ -553,19 +380,9 @@ def stormgrasp(m):
 
 @thing("bellringer")
 def bellringer(m):
-    def bell(m, at, r):
-        m.lathe([(r * 1.05, -r * 1.1), (r * 0.98, -r * 0.95), (r * 0.72, -r * 0.35), (r * 0.60, r * 0.25), (r * 0.36, r * 0.60), (0.0002, r * 0.70)], GOLD, 20, at, tint=1.0, cap=False)
-        bead(m, np.asarray(at) - Y * r * 1.15, r * 0.30, IRON, 1.2)
-        m.rod(np.array([np.asarray(at) + Y * r * 0.6, np.asarray(at) + Y * r * 1.2]), r * 0.12, BRONZE, 6)
-
     def one(m, s):
         hand(m, BRONZE, 2.6, GOLD, 0.50)
-        cuff(m, BRONZE, 2.4, GOLD)
-        for i in range(5):
-            a = math.radians(-64 + 32 * i)
-            at = np.array([math.sin(a) * 0.076, -0.088, math.cos(a) * 0.068])
-            bell(m, at, 0.0185)
-        m.lathe([(0.0465, 0.040), (0.0545, 0.046), (0.0545, 0.062), (0.0465, 0.068)], GLOW, 36, (0, 0, 0), tint=HOLY * 0.75, cap=False)
+        cuffed(m, "bracer_bell")
 
     pair(m, one, fall=0.02)
 
@@ -600,9 +417,8 @@ def boot(m, leather, metal=None, trim=BRONZE, tint=2.2, sole=None, high=0.30):
             follow(m, q, [(0, 0), (0, 0.004), (-0.003, 0.006), (-0.006, 0.003)], BRONZE, 1.2)
             m.move(start, turn(Y, 0.55), ((k + 0.006) * math.sin(0.55), y, (k + 0.012) * math.cos(0.55)))
         return
-    # A greave, a knee that points up, plates over the foot.
-    plate(m, [(0.105, 0.050, 0.058), (0.190, 0.057, 0.066), (0.292, 0.067, 0.077)], -82, 82, 0.007, metal, tint, 26, (trim, 0.0042))
-    m.rod(np.array([(0, 0.108, 0.060), (0, 0.190, 0.069), (0, 0.292, 0.080), (0, 0.345, 0.086)]), [0.0055, 0.0065, 0.0075, 0.001], trim, 7)
+    # Plates over the foot.
+    worn.greave(m, metal, tint, trim)
     for i, (z, w, top) in enumerate(((0.030, 0.053, 0.112), (0.066, 0.056, 0.088), (0.102, 0.058, 0.074), (0.136, 0.053, 0.062))):
         a = np.radians(np.linspace(12, 168, 16))
         path = lambda dz, k: np.column_stack([np.cos(a) * w * k, 0.020 + np.sin(a) * (top - 0.012) * k, np.full(16, z + dz)])

@@ -484,10 +484,12 @@ fn name_of(wish: &Wish) -> &'static str {
         Wish::Begin(_) => "begin",
         Wish::Resume(_) => "resume",
         Wish::Leave => "leave",
+        Wish::Again => "again",
     }
 }
 
-const WISHES: [&str; 16] = [
+const WISHES: [&str; 17] = [
+    "again",
     "wear",
     "take off",
     "throw away",

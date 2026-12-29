@@ -4,7 +4,7 @@ use super::Cue;
 use crate::actor::{Act, Deed, Rig};
 use crate::chapter::ActiveChapter;
 use crate::combat::{Attack, Fallen, Hurt, Kind, Landed, Performed, Side, Swing, Vitals, What};
-use crate::foe::{Foe, Made, Mind, Rank, Slain};
+use crate::foe::{Emerged, Foe, Made, Mind, Rank, Slain};
 use crate::hero::{Arced, Arsenal, Hero, Refused, Risen, Spirit, Tolled};
 use crate::loot::{Find, Item, Looted, Place, Rarity};
 use crate::quest::{Awakened, RiftNews, Thing, Used};
@@ -370,6 +370,7 @@ pub fn fortunes(
     mut looted: MessageReader<Looted>,
     mut used: MessageReader<Used>,
     mut news: MessageReader<RiftNews>,
+    mut emerged: MessageReader<Emerged>,
     hero: Query<(&Arsenal, &Vitals, &Transform), With<Hero>>,
     mut flasks: Local<f32>,
     mut dead: Local<bool>,
@@ -413,6 +414,9 @@ pub fn fortunes(
         };
         cues.write(Cue::at(name, used.at));
     }
+    for (i, Emerged(at)) in emerged.read().enumerate() {
+        cues.write(Cue::at("quake", *at).loud(0.35).after(i as f32 * 0.07));
+    }
     for news in news.read() {
         let name = match news {
             RiftNews::Wave(_) => "warn",
@@ -454,7 +458,7 @@ pub fn pages(mut granted: MessageReader<Granted>, mut cues: MessageWriter<Cue>) 
             Wish::TakeOff(_) | Wish::Discard(_) => "equip_cloth",
             Wish::Sell(_) | Wish::SellUpTo(_) | Wish::Buy(_) | Wish::Temper(_) => "ui_trade",
             Wish::Learn(_) | Wish::Unlearn | Wish::Skill(_) | Wish::Rune(..) => "ui_learn",
-            Wish::Rise | Wish::Travel(_) => "portal",
+            Wish::Rise | Wish::Travel(_) | Wish::Again => "portal",
             Wish::Begin(_) | Wish::Resume(_) | Wish::Leave => "ui_press",
         };
         cues.write(Cue::say(name));

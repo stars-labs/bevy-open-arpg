@@ -201,6 +201,23 @@ impl Ground {
         at
     }
 
+    /// The way on for feet that run straight against something: around its nearer corner,
+    /// if that is no more than a step aside. Before a wall they just stop.
+    pub fn around(&self, at: Vec2, ahead: Vec2, radius: f32) -> Vec2 {
+        let on = self.walk(at, ahead * 0.2, radius).distance(at);
+        if on > 0.08 {
+            return ahead;
+        }
+        let asides = [0.3, 0.6, 0.9, 1.2].into_iter().flat_map(|far| [far, -far]);
+        let leads_on = |aside: &f32| {
+            let corner = at + ahead.perp() * *aside;
+            self.clear_way(at, corner, radius)
+                && self.clear_way(corner, corner + ahead * 0.9, radius)
+        };
+        let aside = asides.into_iter().find(leads_on);
+        aside.map_or(ahead, |aside| ahead.perp() * aside.signum())
+    }
+
     fn push_out(&self, mut at: Vec2, radius: f32) -> Vec2 {
         for _ in 0..4 {
             let (low, high) = (cell_of(at - radius), cell_of(at + radius));
@@ -644,6 +661,23 @@ mod tests {
         let end = ground.walk(start, Vec2::new(6.0, 0.6), 0.4);
         assert!((end.x - 4.6).abs() < 0.03, "stopped at {end}");
         assert!(end.y > 3.4, "slid to {end}");
+    }
+
+    #[test]
+    fn feet_go_around_a_narrow_thing_and_stop_before_a_wall() {
+        let mut ground = Ground::flat(1);
+        ground.block(Vec2::new(-0.75, 2.0), Vec2::new(0.75, 2.5), LOW);
+        ground.block(Vec2::new(-14.0, 6.0), Vec2::new(14.0, 7.0), TALL);
+        let mut at = Vec2::new(0.1, 0.0);
+        for _ in 0..240 {
+            let way = ground.around(at, Vec2::Y, 0.42);
+            at = ground.walk(at, way * 0.05, 0.42);
+        }
+        assert!(at.y > 5.4, "stands before the low thing at {at}");
+        assert!(
+            at.y < 5.7 && at.x.abs() < 1.6,
+            "went along the wall to {at}"
+        );
     }
 
     #[test]

@@ -229,9 +229,11 @@ impl Map {
         self.anchors.iter().filter(own).map(|(_, anchor)| *anchor)
     }
 
-    /// Where roads leave the place into the wilderness, and which way they go.
-    pub fn exits(&self) -> impl Iterator<Item = Anchor> {
-        self.anchors("out_")
+    /// Where roads leave the place into the wilderness, by name, and which way they go.
+    pub fn exits(&self) -> impl Iterator<Item = (&str, Anchor)> {
+        let own = |(name, _): &(&String, &Anchor)| name.starts_with("out_");
+        let exits = self.anchors.iter().filter(own);
+        exits.map(|(name, anchor)| (name.as_str(), *anchor))
     }
 
     pub fn zone(&self, at: Vec2) -> Option<&str> {

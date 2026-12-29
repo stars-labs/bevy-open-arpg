@@ -179,8 +179,8 @@ fn arrive(
     }
 }
 
-/// Hangs before a chapter until its first picture stands whole: everybody has a figure,
-/// and the graphics card knows every shader that is wanted.
+/// Hangs before the title and before a chapter until the first picture stands whole:
+/// everybody has a figure, and the graphics card knows every shader that is wanted.
 #[derive(Resource, Default)]
 pub struct Curtain {
     calm: u32,
@@ -200,11 +200,11 @@ pub struct CurtainPlugin;
 
 impl Plugin for CurtainPlugin {
     fn build(&self, app: &mut App) {
+        let hang = |mut commands: Commands| commands.insert_resource(Curtain::default());
         app.init_resource::<Unready>()
-            .add_systems(OnEnter(GameState::Playing), |mut commands: Commands| {
-                commands.insert_resource(Curtain::default());
-            })
-            .add_systems(OnExit(GameState::Playing), |mut commands: Commands| {
+            .add_systems(OnEnter(GameState::Menu), hang)
+            .add_systems(OnEnter(GameState::Playing), hang)
+            .add_systems(OnEnter(GameState::Loading), |mut commands: Commands| {
                 commands.remove_resource::<Curtain>();
             })
             .add_systems(Update, raise.run_if(resource_exists::<Curtain>));

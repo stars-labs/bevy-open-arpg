@@ -3,20 +3,20 @@
 use super::Journey;
 use super::folk::person;
 use super::speech::Speech;
-use super::tale::{Gift, Placing, Thing, tale};
+use super::tale::{Gift, Placing, Thing, meets, tale};
 use crate::actor::{Act, Body, Deed, Looks, Marks};
 use crate::chapter::ActiveChapter;
 use crate::combat::Vitals;
 use crate::dice::Dice;
 use crate::door::Bound;
-use crate::foe::{self, Rank};
+use crate::foe::{self, Emerged, Rank};
 use crate::hero::{Arsenal, Boons, FLASKS, Growth, Hero, Route, Stat, Taught};
 use crate::input::Intent;
-use crate::lang::L;
+use crate::lang::{Both, L};
 use crate::loot::{Find, Gear, Item, Luck, Rarity, toss};
 use crate::record::{Record, WriteDown};
 use crate::wish::set_out_for;
-use crate::world::{Ground, Reached, place};
+use crate::world::{Ground, Reached, Trail, place};
 use crate::{GameState, Page};
 use bevy::prelude::*;
 
@@ -48,6 +48,8 @@ pub enum Bar {
     Guarded,
     /// Seals that are missing.
     Sealed(usize),
+    /// Something else comes first; the words say what.
+    Lacks(&'static Both),
     /// Has given what it had.
     Spent,
 }
@@ -87,6 +89,14 @@ impl Usable {
             && journey.seals < *seals
         {
             return Some(Bar::Sealed(seals - journey.seals));
+        }
+        if let Thing::Altar {
+            lacks: Some((first, words)),
+            ..
+        } = &self.placing.what
+            && !first.iter().all(|at| journey.has_used(at))
+        {
+            return Some(Bar::Lacks(words));
         }
         match guard {
             Some(guard) if !journey.has_overcome(guard) => Some(Bar::Guarded),
@@ -409,7 +419,18 @@ pub fn make_use(
             thing.used = Some(0.0);
             journey.note_use(placing.at);
         }
-        Thing::Seal { .. } => {
+        Thing::Seal { rouses, .. } => {
+            if !rouses.is_empty() {
+                world.commands.spawn((
+                    Roused {
+                        who: rouses,
+                        left: STIR,
+                        level,
+                    },
+                    Transform::from_translation(at),
+                    DespawnOnExit(GameState::Playing),
+                ));
+            }
             journey.seals += 1;
             journey.settle(placing.at);
             thing.used = Some(0.0);
@@ -421,7 +442,7 @@ pub fn make_use(
                 at: at + Vec3::Y * 0.4,
                 level,
                 best: *best,
-                things: 3,
+                things: 1,
             };
             chest.spill(&mut world, class);
             thing.used = Some(0.0);
@@ -438,7 +459,7 @@ pub fn make_use(
         Thing::Altar {
             boss,
             stands,
-            level: (least, most),
+            level: range,
             ..
         } => {
             let at = place(chapter.0).anchor(stands).at();
@@ -447,7 +468,7 @@ pub fn make_use(
                 Waking {
                     boss,
                     left: RISE,
-                    level: level.clamp(*least, *most),
+                    level: meets(*range, level),
                     facing: toward.x.atan2(toward.y),
                 },
                 Transform::from_translation(world.ground.place(at)),
@@ -512,6 +533,50 @@ impl Hoard {
         for find in finds {
             toss(commands, dice, ground, find, self.at, 2.6);
         }
+    }
+}
+
+/// Some who are about to come out of the ground.
+#[derive(Component)]
+pub struct Roused {
+    who: &'static [String],
+    left: f32,
+    level: u32,
+}
+
+/// Seconds from the taking of a seal to those it rouses: the dark comes first.
+const STIR: f32 = 1.4;
+/// They fight together.
+const ROUSED_PACK: u32 = super::BOSS_PACK + 2;
+
+pub fn rouse(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut dice: ResMut<Dice>,
+    ground: Res<Ground>,
+    trail: Res<Trail>,
+    mut emerged: MessageWriter<Emerged>,
+    mut roused: Query<(Entity, &mut Roused, &Transform)>,
+) {
+    for (entity, mut roused, place) in &mut roused {
+        roused.left -= time.delta_secs();
+        if roused.left > 0.0 {
+            continue;
+        }
+        commands.entity(entity).despawn();
+        let place = foe::Place {
+            at: place.translation.xz(),
+            level: roused.level,
+            pack: ROUSED_PACK,
+            facing: 0.0,
+            rank: Rank::Common,
+        };
+        let around = foe::Around {
+            ground: &ground,
+            trail: &trail,
+            reach: 5.0,
+        };
+        around.emerge(&mut commands, &mut dice, roused.who, place, &mut emerged);
     }
 }
 

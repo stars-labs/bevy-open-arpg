@@ -179,6 +179,27 @@ fn seed_of(chapter: ChapterId) -> u32 {
     }
 }
 
+/// A place of the wilderness to which a road leads out of the hand-made one.
+#[derive(Clone, Copy)]
+pub struct Outpost {
+    /// The anchor at which the road begins; orders and errands know the place by it.
+    pub name: &'static str,
+    pub exit: Vec2,
+    pub site: Site,
+}
+
+pub fn outposts(chapter: ChapterId) -> impl Iterator<Item = Outpost> {
+    let map = place(chapter);
+    map.exits().filter_map(move |(name, exit)| {
+        let site = land::beyond(seed_of(chapter), map, exit)?;
+        Some(Outpost {
+            name,
+            exit: exit.at(),
+            site,
+        })
+    })
+}
+
 /// Drawn forms of the kit's pieces, in the order of `Kit`.
 #[derive(Resource)]
 pub struct KitMeshes {

@@ -208,7 +208,7 @@ fn carry_out(
                         desk.pick = Pick::Skill(*index);
                     }
                     // The heroes of the title are not those of the play.
-                    Wish::Begin(_) | Wish::Resume(_) | Wish::Leave | Wish::Rise => {
+                    Wish::Begin(_) | Wish::Resume(_) | Wish::Leave | Wish::Rise | Wish::Again => {
                         *desk = Desk::default();
                     }
                     _ => desk.pick = Pick::Nothing,

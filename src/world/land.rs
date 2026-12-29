@@ -2,7 +2,7 @@
 
 use super::ground::STEP;
 use super::kit::Kit;
-use super::map::{Map, Sample};
+use super::map::{Anchor, Map, Sample};
 use super::road::Road;
 use super::sites::{Site, site, square_of};
 use super::wild::{Dice, PATCH, Wild};
@@ -32,6 +32,24 @@ pub struct Land {
 
 fn patch_of(at: Vec2) -> IVec2 {
     (at / PATCH).floor().as_ivec2()
+}
+
+fn squares(first: IVec2, last: IVec2) -> impl Iterator<Item = IVec2> {
+    (first.y..=last.y).flat_map(move |y| (first.x..=last.x).map(move |x| IVec2::new(x, y)))
+}
+
+/// Metres within which a road that leads out finds a place.
+const WAY: f32 = 90.0;
+
+/// The place at the end of the road that leaves the hand-made one at an exit.
+pub fn beyond(seed: u32, map: &Map, exit: Anchor) -> Option<Site> {
+    let from = exit.at();
+    let ahead = (exit.turn() * Vec3::Z).xz();
+    let far = |site: &Site| site.at.distance(from);
+    squares(square_of(from - WAY), square_of(from + WAY))
+        .filter_map(|square| site(seed, square, |at| map.covers(at)))
+        .filter(|site| far(site) <= WAY && (site.at - from).dot(ahead) > 0.0)
+        .min_by(|a, b| far(a).total_cmp(&far(b)))
 }
 
 impl Land {
@@ -68,22 +86,15 @@ impl Land {
     }
 
     fn sites_in(&self, first: IVec2, last: IVec2) -> impl Iterator<Item = Site> {
-        (first.y..=last.y)
-            .flat_map(move |y| (first.x..=last.x).map(move |x| IVec2::new(x, y)))
-            .filter_map(|square| self.site(square))
+        squares(first, last).filter_map(|square| self.site(square))
     }
 
     /// The roads that lead from the hand-made place to the nearest ones outside.
     fn ways_out(&self) -> impl Iterator<Item = Road> {
-        self.map.exits().filter_map(|exit| {
+        self.map.exits().filter_map(|(_, exit)| {
             let from = exit.at();
-            let near = self.sites_near(from, 90.0);
-            let ahead = (exit.turn() * Vec3::Z).xz();
-            let next = near
-                .iter()
-                .filter(|site| (site.at - from).dot(ahead) > 0.0)
-                .min_by(|a, b| a.at.distance(from).total_cmp(&b.at.distance(from)))?;
-            let way = (next.at - from).normalize_or(ahead);
+            let next = beyond(self.seed, self.map, exit)?;
+            let way = (next.at - from).normalize();
             let to = next.at - way * (next.radius() - 1.0);
             Some(Road::new(self.seed, from, to, |at| self.height(at)))
         })

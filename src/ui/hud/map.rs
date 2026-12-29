@@ -440,32 +440,38 @@ fn mark(
     let Ok(hero) = hero.single() else {
         return;
     };
-    let map = place(chapter.0);
     let here = turned(hero.translation.xz());
     let glass = look.known("map").spot("glass").z * frame_of(&form).0;
     let dots = glass / reach(&form);
     let small = if form.touch { 0.72 } else { 1.0 };
     let mut signs = Vec::new();
+    let sign = |at: Vec2, name: &'static str, colour: Color| Sign {
+        at,
+        name,
+        colour,
+        size: 19.0 * small,
+        turn: 0.0,
+    };
+    let seen = |away: &Vec2| away.length() < glass - 9.0 * small;
+    let places = atlas
+        .sites
+        .iter()
+        .map(|site| (turned(site.at) - here) * dots);
+    signs.extend(places.filter(seen).map(|away| sign(away, "gate", BONE)));
     for (thing, there) in &things {
         let at = turned(there.translation.xz());
         let away = (at - here) * dots;
         let gone = thing.used.is_some() && !matches!(thing.placing.what, Thing::Well);
-        if gone || away.length() > glass - 9.0 * small || !atlas.knows(at) {
+        if gone || !seen(&away) || !atlas.knows(at) {
             continue;
         }
         if let Some((name, colour)) = sign_of(&thing.placing.what) {
-            signs.push(Sign {
-                at: away,
-                name,
-                colour,
-                size: 19.0 * small,
-                turn: 0.0,
-            });
+            signs.push(sign(away, name, colour));
         }
     }
     // Goals lie on top, and one never hides another.
     let mut far = Vec::new();
-    for goal in goals(&journey, tale(chapter.0), map) {
+    for goal in goals(&journey, chapter.0, hero.translation.xz()) {
         let away = (turned(goal) - here) * dots;
         let rim = glass - 11.0 * small;
         let breath = 1.0 + 0.10 * (time.elapsed_secs() * 3.4).sin();
@@ -515,11 +521,14 @@ fn mark(
     }
 }
 
+/// Metres around a place of the wilderness that still bear its name.
+const AROUND: f32 = 12.0;
+
 /// How a place is called.
 pub fn name_of(chapter: ChapterId, map: &Map, at: Vec2, sites: &[Site]) -> L {
     if let Some(site) = sites
         .iter()
-        .find(|site| site.at.distance(at) < site.radius() + 5.0)
+        .find(|site| site.at.distance(at) < site.radius() + AROUND)
     {
         return match site.plan.name.as_str() {
             "chapel" => L("荒弃小堂", "Forsaken Chapel"),

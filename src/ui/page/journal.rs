@@ -71,6 +71,9 @@ fn here(open: &Open) -> Option<Vec2> {
         .map(|place| place.translation.xz())
 }
 
+/// Metres around the drawing in which a place outside still gets onto the sheet.
+const ROADS: f32 = 90.0;
+
 /// The map of the chapter on its old sheet.
 fn sheet(parent: &mut ChildSpawnerCommands, open: &Open, kit: &Kit, size: Vec2) {
     let chapter = open.chapter.0;
@@ -78,7 +81,15 @@ fn sheet(parent: &mut ChildSpawnerCommands, open: &Open, kit: &Kit, size: Vec2) 
     let land = open.atlas.land;
     // What was seen fills the sheet, with a margin of bare paper; at the end that is all.
     let half_of = |part: Rect| (part.width() / 2.0).max(part.height() / 2.0 * size.x / size.y);
-    let known = open.atlas.known().unwrap_or(land);
+    // The places to which the roads lead belong to it once the hero has found them.
+    let sites = &open.atlas.sites;
+    let near = land.inflate(ROADS);
+    let outside = sites.iter().map(|site| turned(site.at));
+    let outside = outside.filter(|at| near.contains(*at));
+    let known = outside.fold(open.atlas.known().unwrap_or(land), |all, at| {
+        all.union_point(at)
+    });
+    let land = land.union(known);
     let half = (half_of(known) * 1.3).clamp(44.0, half_of(land) * 1.05);
     let room = land.half_size() * 1.05 - Vec2::new(half, half * size.y / size.x);
     let centre = known.center().clamp(
@@ -101,7 +112,12 @@ fn sheet(parent: &mut ChildSpawnerCommands, open: &Open, kit: &Kit, size: Vec2) 
         ))
         .with_children(|m| {
             let mut names: Vec<Vec2> = Vec::new();
-            let sites = &open.atlas.sites;
+            for site in sites {
+                m.spawn((
+                    around(to(site.at), kit.of(13.0, 9.0)),
+                    kit.sign_image("gate", darker(BONE)),
+                ));
+            }
             let wild = sites
                 .iter()
                 .map(|site| (name_of(chapter, map, site.at, sites), site.at));
@@ -170,17 +186,29 @@ fn sheet(parent: &mut ChildSpawnerCommands, open: &Open, kit: &Kit, size: Vec2) 
                     }
                 });
             }
-            for goal in goals(&open.journey, tale, map) {
+            let hero = here(open);
+            for goal in goals(&open.journey, chapter, hero.unwrap_or_default()) {
                 m.spawn((
                     around(to(goal), kit.of(15.0, 11.0)),
                     kit.sign_image("diamond", Color::srgb(0.86, 0.27, 0.05)),
                 ));
             }
-            if let Some(at) = here(open) {
+            if let Some(at) = hero {
+                // Far outside only the way there fits on the sheet.
+                let rim = size / 2.0 - kit.of(26.0, 18.0);
+                let away = to(at) - size / 2.0;
+                let on = away.abs().cmple(rim).all();
+                let (sign, words) = if on {
+                    ("person", L("你在这里", "You are here"))
+                } else {
+                    ("arrow", L("你在这张图之外", "You are beyond this map"))
+                };
+                let turn = if on { 0.0 } else { away.x.atan2(-away.y) };
                 m.spawn((
-                    around(to(at), kit.of(17.0, 13.0)),
-                    kit.sign_image("person", Color::srgb(0.55, 0.06, 0.03)),
-                    Tip::Words(L("你在这里", "You are here"), None),
+                    around(size / 2.0 + away.clamp(-rim, rim), kit.of(17.0, 13.0)),
+                    kit.sign_image(sign, Color::srgb(0.55, 0.06, 0.03)),
+                    UiTransform::from_rotation(Rot2::radians(turn)),
+                    Tip::Words(words, None),
                 ));
             }
         });

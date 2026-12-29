@@ -34,6 +34,16 @@ pub struct Orders {
     pub elite: bool,
 }
 
+/// Levels that the dead may lie behind a hero, at most.
+const BEHIND: u32 = 2;
+
+/// The level at which something with a range of its own meets a hero. Whoever walks the way
+/// again finds the dead grown with them.
+pub fn meets(range: (u32, u32), hero: u32) -> u32 {
+    let (least, most) = range;
+    hero.clamp(least, most.max(hero.saturating_sub(BEHIND)))
+}
+
 /// Something to use, near an anchor of the map.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -65,6 +75,9 @@ pub enum Thing {
         /// Metres around it in which every flame goes out when it is taken.
         #[serde(default)]
         darkens: f32,
+        /// Who then comes out of the ground around it.
+        #[serde(default)]
+        rouses: Vec<String>,
     },
     Chest {
         #[serde(default)]
@@ -84,6 +97,9 @@ pub enum Thing {
         /// Gives way only to a hero with this many seals.
         #[serde(default)]
         seals: usize,
+        /// The things that must have been used first, and what one reads until then.
+        #[serde(default)]
+        lacks: Option<(Vec<String>, Both)>,
         /// What is heard when it is used.
         #[serde(default = "pyre", deserialize_with = "name")]
         sound: Word,
@@ -152,10 +168,12 @@ pub struct Step {
 pub enum Want {
     /// All of these people, in any order.
     Talk(Vec<String>),
+    /// These packs; the one at the end of a road into the wilderness is called like the
+    /// anchor at which that road begins.
     Clear(Vec<String>),
     Seals(usize),
-    /// The thing at an anchor.
-    Use(String),
+    /// The things at these anchors, in any order.
+    Use(Vec<String>),
     Slay(String),
     Leave,
     /// The last words have been said.
@@ -176,11 +194,8 @@ pub fn tale(chapter: ChapterId) -> &'static Tale {
 }
 
 impl Tale {
-    pub fn orders(&self, pack: &str) -> Orders {
-        self.packs.get(pack).copied().unwrap_or(Orders {
-            level: (1, 1),
-            ..default()
-        })
+    pub fn orders(&self, pack: &str) -> Option<Orders> {
+        self.packs.get(pack).copied()
     }
 }
 
@@ -210,7 +225,7 @@ impl Placing {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::world::place;
+    use crate::world::{outposts, place};
 
     fn guards(thing: &Thing) -> Option<&str> {
         match thing {
@@ -221,12 +236,22 @@ mod tests {
     }
 
     #[test]
+    fn whoever_comes_back_finds_the_dead_grown_with_them() {
+        assert_eq!(meets((3, 7), 1), 3);
+        assert_eq!(meets((3, 7), 5), 5);
+        assert_eq!(meets((3, 7), 8), 7);
+        assert_eq!(meets((3, 7), 24), 22);
+    }
+
+    #[test]
     fn everything_the_story_names_is_on_the_map() {
         for chapter in ChapterId::ALL {
             let (tale, map) = (tale(chapter), place(chapter));
             let packs: Vec<&str> = map.packs.iter().map(|pack| pack.name()).collect();
+            let outside: Vec<&str> = outposts(chapter).map(|own| own.name).collect();
             for (name, orders) in &tale.packs {
-                assert!(packs.contains(&name.as_str()), "no pack {name}");
+                let known = packs.contains(&name.as_str()) || outside.contains(&name.as_str());
+                assert!(known, "no pack {name}");
                 assert!(orders.level.0 <= orders.level.1 && orders.level.0 > 0);
             }
             for pack in &packs {
@@ -234,6 +259,18 @@ mod tests {
             }
             for placing in &tale.things {
                 map.anchor(placing.at);
+                if let Thing::Altar {
+                    lacks: Some((first, _)),
+                    ..
+                } = &placing.what
+                {
+                    let known = |at: &String| tale.things.iter().any(|own| own.at == at);
+                    assert!(
+                        first.iter().all(known),
+                        "{} lacks what is not there",
+                        placing.at
+                    );
+                }
                 if let Some(guard) = guards(&placing.what) {
                     let known = packs.contains(&guard)
                         || tale.things.iter().any(|placing| match &placing.what {
@@ -271,7 +308,7 @@ mod tests {
                         tale.things.iter().filter(seals).count() == *count
                             && step.every.len() == *count
                     }
-                    Want::Use(at) => has(&|p| p.at == at),
+                    Want::Use(all) => all.iter().all(|at| has(&|p| p.at == at)),
                     Want::Slay(who) => {
                         has(&|p| matches!(&p.what, Thing::Altar { boss, .. } if boss == who))
                     }

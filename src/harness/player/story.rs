@@ -3,8 +3,8 @@
 
 use super::Errand;
 use crate::chapter::ChapterId;
-use crate::foe::{Role, foe_kind, number_of};
-use crate::quest::{Bar, Journey, RIFT_PACK, Thing, Want, tale};
+use crate::foe::{Role, foe_kind, number_in, number_of};
+use crate::quest::{Bar, Journey, RIFT_PACK, Thing, Want, sought, tale};
 use crate::world::{Pack, place};
 use bevy::prelude::*;
 
@@ -50,10 +50,14 @@ impl Story<'_> {
             }),
             Want::Clear(packs) => {
                 let open = packs.iter().filter(|pack| !self.journey.has_cleared(pack));
-                self.clear(self.nearest(open.map(|pack| self.pack(pack)), |pack| pack.at())?)
+                let inside = open.filter_map(|pack| self.pack(pack));
+                match self.nearest(inside, |pack| pack.at()) {
+                    Some(pack) => self.clear(pack),
+                    None => self.go_out(),
+                }
             }
             Want::Seals(_) => self.use_of(&|own| matches!(own.what, Thing::Seal { .. })),
-            Want::Use(name) => self.use_of(&|own| own.name == name),
+            Want::Use(all) => self.use_of(&|own| all.iter().any(|name| name == own.name)),
             Want::Slay(boss) => self.overcome(boss),
             Want::Leave => self.use_of(&|own| matches!(own.what, Thing::Way { .. })),
             Want::End => None,
@@ -65,9 +69,14 @@ impl Story<'_> {
         let open = self.things.iter().filter(|own| own.bar != Some(Bar::Spent));
         let own = self.nearest(open.filter(|own| fits(own)), |own| own.at)?;
         match (&own.bar, own.what) {
-            (Some(Bar::Guarded), Thing::Seal { guard, .. } | Thing::Altar { guard, .. }) => {
-                self.overcome(guard)
-            }
+            (
+                Some(Bar::Guarded),
+                Thing::Seal { guard, .. }
+                | Thing::Altar { guard, .. }
+                | Thing::Chest {
+                    guard: Some(guard), ..
+                },
+            ) => self.overcome(guard),
             (Some(Bar::Sealed(_)), _) => self.use_of(&|own| matches!(own.what, Thing::Seal { .. })),
             _ => {
                 let great = matches!(own.what, Thing::Altar { .. } | Thing::Font { .. });
@@ -85,7 +94,7 @@ impl Story<'_> {
             _ => false,
         };
         let Some(source) = self.things.iter().find(|own| calls(own)) else {
-            return self.clear(self.pack(guard));
+            return self.clear(self.pack(guard)?);
         };
         // Whoever has been called has to fall.
         let font = matches!(source.what, Thing::Font { .. }) && source.bar == Some(Bar::Spent);
@@ -105,16 +114,26 @@ impl Story<'_> {
             return Some((Errand::Go(pack.at()), great));
         }
         // They stood here once: whoever is left has to be searched.
-        let number = number_of(self.chapter, pack.name());
+        self.search(number_of(self.chapter, pack.name()))
+    }
+
+    fn search(&self, number: u32) -> Option<Next> {
         let left = self.foes.iter().filter(|foe| foe.pack == number);
         let left = self.nearest(left, |foe| foe.at)?;
         Some((Errand::Stalk(left.body), false))
     }
 
-    fn pack(&self, name: &str) -> &'static Pack {
+    /// To where a road leads into the wilderness; the player follows it by themselves.
+    fn go_out(&self) -> Option<Next> {
+        let own = self.nearest(sought(self.journey, self.chapter), |own| own.exit)?;
+        let near = own.site.at.distance(self.at) < own.site.radius() + 6.0;
+        let left = near.then(|| self.search(number_in(own.site.square)));
+        left.unwrap_or(Some((Errand::Go(own.exit), false)))
+    }
+
+    fn pack(&self, name: &str) -> Option<&'static Pack> {
         let packs = &place(self.chapter).packs;
-        let own = packs.iter().find(|pack| pack.name() == name);
-        own.unwrap_or_else(|| panic!("no pack is called {name}"))
+        packs.iter().find(|pack| pack.name() == name)
     }
 
     fn nearest<T>(&self, all: impl Iterator<Item = T>, at: impl Fn(&T) -> Vec2) -> Option<T> {

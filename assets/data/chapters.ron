@@ -19,6 +19,9 @@
             "sanctum": (level: (5, 9)),
             "nave_a": (level: (6, 10), champions: 1),
             "nave_b": (level: (7, 11), elite: true),
+            // Beyond the walls: where the roads lead that begin at these anchors.
+            "out_west": (level: (3, 7), champions: 1),
+            "out_east": (level: (3, 8), elite: true),
         },
         wilds: (2, 11),
         things: [
@@ -29,13 +32,14 @@
             (at: "shrine_road", what: Shrine(Haste)),
             (at: "lore_0", what: Page(0)),
             (at: "lore_1", what: Page(1)),
-            (at: "cache", what: Seal(guard: "cache")),
+            (at: "cache", what: Seal(guard: "cache", darkens: 12, rouses: ["skeleton", "skeleton", "skeleton", "bonestalker", "bonestalker"])),
             (at: "rift", what: Rift(call: ["bonestalker", "skeleton", "acolyte"])),
             (at: "lore_2", what: Page(2)),
             (at: "vault", what: Chest(guard: "chapel_b", best: Rare)),
-            (at: "fortune", what: Seal(guard: "chapel_b")),
+            (at: "fortune", what: Seal(guard: "chapel_b", darkens: 12, rouses: ["bonestalker", "bonestalker", "bonestalker", "acolyte", "acolyte"])),
             (at: "storm", what: Shrine(Might)),
             (at: "weapon_shrine", what: Seal(guard: "sanctum")),
+            (at: "well_cloister", what: Well),
             (at: "gate", what: Gate(seals: 3)),
             (at: "lore_3", what: Page(3)),
             (at: "altar", side: (0, 2.4), what: Altar(guard: "nave_b", boss: "malrec", stands: "boss", level: (8, 12))),
@@ -64,10 +68,24 @@
                 goal: ("夺下圣徒路口", "Take the Saint's Crossing"),
                 want: Clear(["crossing"]),
                 after: [
-                    ("edda", ("封印分散在三处：西边的骸骨堂，东边的礼拜堂，北边的回廊。顺序由你决定。",
-                              "The seals lie in three places: the ossuary in the west, the chapel in the east, the cloister in the north. The order is yours.")),
+                    ("edda", ("路口是我们的了。昨天黄昏，我派了两支巡逻队出城墙，一支向西，一支向东。没有一个人回来。",
+                              "The crossing is ours. At dusk yesterday I sent two patrols beyond the walls, one west, one east. No one came back.")),
+                    ("edda", ("西边的白骨原和东边的礼拜堂各藏着一道封印，就在你去的路上。第三道在北边的回廊。",
+                              "The ossuary in the west and the chapel in the east each hold a seal. They lie on your way. The third is in the cloister to the north.")),
                     ("vhal", ("背弃誓言的剑，终于来了。跪下，你的名字或许还能被铭记。",
                               "The oathless blade comes at last. Kneel, and your name may yet be kept.")),
+                ],
+            ),
+            (
+                goal: ("沿旧路走出城墙，寻找两支失踪的巡逻队", "Take the old roads beyond the walls and look for the two lost patrols"),
+                want: Clear(["out_west", "out_east"]),
+                every: [
+                    ("edda", ("找到了一支。他们倒下之后又站了起来，站在了死者那边。现在，他们可以安息了。",
+                              "One patrol is found. They fell and rose again, on the side of the dead. Now they may rest.")),
+                ],
+                after: [
+                    ("edda", ("两支队伍都找到了。我会把他们的名字刻在墙上。现在，去取回封印。",
+                              "Both patrols are found. I will carve their names into the wall. Now bring back the seals.")),
                 ],
             ),
             (
@@ -83,7 +101,7 @@
             ),
             (
                 goal: ("用封印打开圆门", "Open the round door with the seals"),
-                want: Use("gate"),
+                want: Use(["gate"]),
                 after: [
                     ("malrec", ("三道封印、一柄剑，还有一只凡人的手。我会将它们承载的誓言烧尽。",
                                 "Three seals, one blade, and a mortal hand. I will burn the oath from all of them.")),
@@ -99,7 +117,7 @@
             ),
             (
                 goal: ("熄灭余烬祭坛", "Extinguish the ember altar"),
-                want: Use("altar"),
+                want: Use(["altar"]),
             ),
             (
                 goal: ("击败灰烬守护者马尔雷克", "Defeat Malrec, Keeper of Ash"),
@@ -153,13 +171,15 @@
             (at: "well", what: Well),
             (at: "lore_1", what: Page(1)),
             (at: "ossuary_chest", called: (("敲钟人之箱", "The Ringers' Chest"), ("打开", "Open")), what: Chest(guard: "ossuary", best: Rare)),
+            (at: "lookout_chest", called: (("瞭望手之箱", "The Lookout's Chest"), ("打开", "Open")), what: Chest(guard: "rampart", best: Rare)),
             (at: "shrine_garden", what: Shrine(Plenty)),
             (at: "rift", called: (("亡魂裂隙", "Drowned Rift"), ("撕开", "Tear open")), what: Rift(call: ["thrall", "hollowstalker", "choiracolyte"])),
             (at: "lore_2", what: Page(2)),
             (at: "lore_0", what: Page(0)),
-            (at: "seal_choir", reach: 3.4, called: (("唱诗封印", "Choir Seal"), ("取下", "Take")), what: Seal(guard: "choir_b", darkens: 40)),
+            (at: "seal_choir", reach: 3.4, called: (("唱诗封印", "Choir Seal"), ("取下", "Take")), what: Seal(guard: "choir_b", darkens: 40, rouses: ["hollowstalker", "hollowstalker", "hollowstalker", "choiracolyte", "choiracolyte", "thrall"])),
             (at: "well_passage", what: Well),
-            (at: "great_bell", called: (("巨钟", "The Great Bell"), ("敲响", "Strike")), what: Altar(guard: "bells", boss: "vesper", stands: "vesper", level: (15, 18), seals: 1, sound: "bell")),
+            (at: "great_bell", called: (("巨钟", "The Great Bell"), ("敲响", "Strike")), what: Altar(guard: "bells", boss: "vesper", stands: "vesper", level: (15, 18), seals: 1,
+                lacks: (["ossuary_chest", "lookout_chest"], ("钟槌还没有拼齐", "The hammer is not whole")), sound: "bell")),
             (at: "seal_bell", called: (("钟之封印", "Bell Seal"), ("取下", "Take")), what: Seal(guard: "vesper")),
             (at: "font", reach: 4.8, what: Font(call: ["thrall", "hollowstalker", "choiracolyte", "cantor"])),
             (at: "seal_font", reach: 4.8, called: (("泉之封印", "Font Seal"), ("取下", "Take")), what: Seal(guard: "font")),
@@ -192,24 +212,38 @@
                 after: [
                     ("captain", ("四十个人过了这座桥，回来的只有他们的声音。主母把每个人的最后一口气，都留给了她的合唱。",
                                  "Forty crossed this bridge. Only their voices came back. The Matron keeps every last breath for her choir.")),
-                    ("captain", ("她的王座由三道唱诗封印守护，第一道在唱诗厅。门里的钟坠落时裂开了，从裂口进去。",
-                                 "Three choir seals guard her throne. The first is in the choir hall. The bell in the gate cracked when it fell. Go in through the wound.")),
+                    ("captain", ("她的王座由三道唱诗封印守护，第一道在唱诗厅。大钟坠落时砸开了城门，从缺口进去。",
+                                 "Three choir seals guard her throne. The first is in the choir hall. The great bell broke the gate when it fell. Go in where it came down.")),
                     ("nyxara", ("守卫，把你的名字交给我们。我们会唱着歌，送你归乡。",
                                 "Give us your name, Sentinel. We will sing you home.")),
                 ],
             ),
             (
                 goal: ("从唱诗厅取下第一道封印", "Take the first seal from the choir hall"),
-                want: Use("seal_choir"),
+                want: Use(["seal_choir"]),
                 after: [
-                    ("edda", ("这道封印冰冷刺骨，它想开口说话。别听。带着它去钟庭，那口巨钟会认得它。",
-                              "The seal is cold, and it is trying to speak. Do not listen. Take it to the bell court. The great bell will know it.")),
+                    ("edda", ("这道封印冰冷刺骨，它想开口说话。别听。钟庭的巨钟会认得它，可钟槌不见了。",
+                              "The seal is cold, and it is trying to speak. Do not listen. The great bell will know it, but its hammer is gone.")),
+                    ("captain", ("是敲钟人干的。他们把钟槌折成两截，一截锁在埋骨窖，一截交给了城垣上的瞭望手。",
+                                 "The ringers did that. They broke the hammer in two. They locked one half in the Bone Vault, and gave the other to the lookout on the rampart.")),
                     ("vesper", ("少了一个声音。我每晚都数。", "One voice is missing. I count them every night.")),
                 ],
             ),
             (
+                goal: ("在埋骨窖和城垣上找到钟槌的两截", "Find both halves of the hammer, in the Bone Vault and on the rampart"),
+                want: Use(["ossuary_chest", "lookout_chest"]),
+                every: [
+                    ("captain", ("一截了。他们宁可折断它，也不肯替他敲响最后一声。",
+                                 "One half. They would rather break it than ring the last toll for him.")),
+                ],
+                after: [
+                    ("captain", ("钟槌齐了。去钟庭。你一敲响巨钟，他就会来。",
+                                 "The hammer is whole. Go to the bell court. Strike the great bell, and he will come.")),
+                ],
+            ),
+            (
                 goal: ("在钟庭敲响巨钟", "Strike the great bell in the bell court"),
-                want: Use("great_bell"),
+                want: Use(["great_bell"]),
                 after: [
                     ("vesper", ("第一声送给马尔雷克，第二声送给妮克萨拉。第三声，送给你。",
                                 "One toll for Malrec. One for Nyxara. The third is yours.")),
@@ -226,7 +260,7 @@
             ),
             (
                 goal: ("熄灭灵魂之泉，取下最后的封印", "Put out the soul font and take the last seal"),
-                want: Use("seal_font"),
+                want: Use(["seal_font"]),
                 after: [
                     ("nyxara", ("你释放的每个灵魂，都来到了我这里。熄灭泉水，只会让它们长出獠牙。",
                                 "Every soul you freed has come to me. Put out the font, and you only give them teeth.")),
@@ -236,7 +270,7 @@
             ),
             (
                 goal: ("带着三道封印，走到主母的王座前", "Carry the three seals before the Matron's throne"),
-                want: Use("throne"),
+                want: Use(["throne"]),
                 after: [
                     ("nyxara", ("马尔雷克想要统治。而我，不愿让任何声音独自消亡。",
                                 "Malrec wanted dominion. I want no voice to die alone.")),

@@ -16,6 +16,7 @@ use super::parts::{Kit, Slides};
 use super::press::{Act, Choice, Front, Pick, Stops, key_name};
 use super::tip::{Facts, Tip, draw as draw_card};
 use crate::chapter::ActiveChapter;
+use crate::door::Curtain;
 use crate::hero::{Arsenal, Growth, Hero, Sheet};
 use crate::input::key;
 use crate::lang::{L, Lang};
@@ -184,6 +185,7 @@ fn turn(
     mut commands: Commands,
     state: Res<State<GameState>>,
     page: Res<State<Page>>,
+    curtain: Option<Res<Curtain>>,
     open: Open,
     old: Query<Entity, With<Sheeted>>,
     mut drawn: Local<Option<Drawn>>,
@@ -191,6 +193,7 @@ fn turn(
     // Before the play stands the title, which is no page of the game.
     let page = match state.get() {
         GameState::Loading => Some(Page::None),
+        GameState::Menu if curtain.is_some() => Some(Page::None),
         GameState::Menu => None,
         GameState::Playing => Some(*page.get()),
     };

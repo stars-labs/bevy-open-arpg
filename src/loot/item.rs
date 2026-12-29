@@ -89,9 +89,9 @@ pub struct Base {
     /// The level from which it is found.
     pub from: u32,
     pub name: Both,
-    /// The piece of the kit that shows on the hero; none for what cannot be seen.
+    /// The piece of the kit that shows on the hero; none for what is too small to be seen.
     #[serde(default, deserialize_with = "name")]
-    pub shows: Word,
+    shows: Word,
     /// What it always gives, at level 1.
     pub gives: Vec<(Stat, f32)>,
 }
@@ -117,6 +117,9 @@ pub struct Legend {
     pub place: Place,
     pub from: u32,
     pub name: Both,
+    /// The piece that shows on the hero, if it is not that of its kind.
+    #[serde(default, deserialize_with = "name")]
+    shows: Word,
     pub tale: Both,
     pub virtue: Virtue,
     pub gives: Vec<Stat>,
@@ -173,6 +176,13 @@ pub struct Item {
 }
 
 impl Item {
+    /// The piece of the kit that shows on the hero; empty for what is too small to be seen.
+    pub fn shows(&self) -> Word {
+        let own = self.legend().map(|legend| legend.shows);
+        own.filter(|piece| !piece.is_empty())
+            .unwrap_or(self.base().shows)
+    }
+
     pub fn base(&self) -> &'static Base {
         let hoard = hoard();
         hoard
@@ -301,7 +311,7 @@ impl Item {
     }
 
     /// One of every kind and of every legend.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "harness"))]
     pub fn every_kind() -> Vec<Self> {
         let hoard = hoard();
         let plain = hoard.bases.iter().map(|base| (base, None));
@@ -481,13 +491,19 @@ mod tests {
     fn what_shows_on_the_hero_is_in_the_kit() {
         let kit: std::collections::HashMap<String, ron::Value> =
             ron::de::from_bytes(&crate::data::asset_bytes("models/kit.ron")).unwrap();
-        for base in &hoard().bases {
-            assert!(
-                base.shows.is_empty() || kit.contains_key(base.shows),
-                "{}: no piece {}",
-                base.id,
-                base.shows
-            );
+        let small = |place: Place| matches!(place, Place::Amulet | Place::Ring);
+        for own in &hoard().bases {
+            assert_eq!(own.shows.is_empty(), small(own.place), "{}", own.id);
+        }
+        // A legendary weapon is one of those its class carries.
+        let bare = |place: Place| small(place) || place == Place::Weapon;
+        for own in &hoard().legends {
+            assert_eq!(own.shows.is_empty(), bare(own.place), "{}", own.id);
+        }
+        let bases = hoard().bases.iter().map(|own| own.shows);
+        let legends = hoard().legends.iter().map(|own| own.shows);
+        for shows in bases.chain(legends).filter(|shows| !shows.is_empty()) {
+            assert!(kit.contains_key(shows), "no piece {shows}");
         }
     }
 }

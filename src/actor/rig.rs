@@ -72,6 +72,17 @@ fn figure_kind(name: &str) -> (&'static str, &'static FigureKind) {
     (name, kind)
 }
 
+/// Where pieces of the kit are worn: on the head, on both shoulders, forearms and shins.
+#[derive(Clone, Copy, Debug)]
+pub enum Wear {
+    Head,
+    Shoulders,
+    Arms,
+    Legs,
+}
+
+pub const WEAR: usize = 4;
+
 /// Which figure shows a body, and what it holds.
 #[derive(Component, Clone, Copy, Debug)]
 pub struct Looks {
@@ -81,9 +92,8 @@ pub struct Looks {
     pub left: Option<&'static str>,
     /// Compared with others of its kind.
     pub size: f32,
-    /// Pieces of the kit worn on the head and on both shoulders.
-    pub crown: Option<&'static str>,
-    pub shoulders: Option<&'static str>,
+    /// Pieces of the kit that are worn, by `Wear`.
+    pub worn: [Option<&'static str>; WEAR],
     pub cloak: Option<&'static str>,
 }
 
@@ -91,6 +101,11 @@ impl Looks {
     /// Compared with a grown person.
     pub fn scale(&self) -> f32 {
         self.kind.size * self.size
+    }
+
+    /// Metres from the feet to the crown of the head.
+    pub fn tall(&self) -> f32 {
+        1.85 * self.scale()
     }
 
     pub fn new(name: &str) -> Self {
@@ -101,8 +116,7 @@ impl Looks {
             right: None,
             left: None,
             size: 1.0,
-            crown: None,
-            shoulders: None,
+            worn: [None; WEAR],
             cloak: kind.cloak,
         }
     }
@@ -119,8 +133,7 @@ pub struct Rig {
     /// Bones in the axes of the stand, for everything that hangs on them.
     pub spots: [Spot; BONES],
     held: [Option<Held>; 2],
-    crown: Option<(&'static str, Entity)>,
-    shoulders: Option<(&'static str, [Entity; 2])>,
+    worn: [Option<(&'static str, Vec<Entity>)>; WEAR],
     last: Pose,
     shown: Shown,
     gap: Pose,
@@ -219,8 +232,7 @@ pub fn dress(
             figure: handle,
             spots: figure.rest,
             held: [None; 2],
-            crown: None,
-            shoulders: None,
+            worn: default(),
             last: Pose::default(),
             shown: Shown::Gait,
             gap: Pose::default(),
@@ -305,37 +317,68 @@ pub fn hand_over(
             });
         }
 
-        let mut piece = |name: &'static str, place: Transform, on: Entity| {
-            let form = Mesh3d(forms.form(&rules, name));
-            let look = MeshMaterial3d(materials.kit.clone());
-            let tag = MeshTag(CARRIED);
-            commands.spawn((form, look, tag, place, ChildOf(on))).id()
-        };
-        let crown = rig.crown.map(|(name, _)| name);
-        let shoulders = rig.shoulders.map(|(name, _)| name);
-        let mut old = Vec::new();
-        if crown != looks.crown {
-            old.extend(rig.crown.take().map(|(_, item)| item));
-            let head = figure.rest[Bone::Head as usize];
-            let back = head.turn.inverse();
+        for wear in [Wear::Head, Wear::Shoulders, Wear::Arms, Wear::Legs] {
+            let wish = looks.worn[wear as usize];
+            let old = rig.worn[wear as usize].take_if(|(name, _)| Some(*name) != wish);
+            for item in old.into_iter().flat_map(|(_, items)| items) {
+                commands.entity(item).despawn();
+            }
+            let Some(name) = wish.filter(|_| rig.worn[wear as usize].is_none()) else {
+                continue;
+            };
+            let items = fastenings(wear, &rig, figure)
+                .into_iter()
+                .map(|(place, on)| {
+                    let form = Mesh3d(forms.form(&rules, name));
+                    let look = MeshMaterial3d(materials.kit.clone());
+                    let tag = MeshTag(CARRIED);
+                    commands.spawn((form, look, tag, place, ChildOf(on))).id()
+                });
+            rig.worn[wear as usize] = Some((name, items.collect()));
+        }
+    }
+}
+
+/// How far out the plates of forearms and shins stand as they were made, and how long the
+/// limb is they were made for.
+const CUFF: (f32, f32) = (0.053, 0.26);
+const SHIN: (f32, f32) = (0.062, 0.38);
+
+/// Where the pieces for a place of the body sit, and what they hang on.
+fn fastenings(wear: Wear, rig: &Rig, figure: &Figure) -> Vec<(Transform, Entity)> {
+    // From the far end of a limb, along `up` toward the near one or away from it.
+    let limb = |near: Bone, far: Bone, made: (f32, f32), up: f32, front: Vec3, girth: f32| {
+        let [from, to] = [near, far].map(|bone| figure.rest[bone as usize]);
+        let way = (to.at - from.at) * up;
+        let along = way.normalize_or(Vec3::Y);
+        let front = front.reject_from(along).normalize_or(Vec3::Z);
+        let turn = Quat::from_mat3(&Mat3::from_cols(along.cross(front), along, front));
+        let back = from.turn.inverse();
+        let wide = girth / made.0;
+        let place = Transform::from_translation(back * (to.at - from.at))
+            .with_rotation(back * turn)
+            .with_scale(Vec3::new(wide, way.length() / made.1, wide));
+        (place, rig.bones[near as usize])
+    };
+    match wear {
+        Wear::Head => {
+            let back = figure.rest[Bone::Head as usize].turn.inverse();
             let place = Transform::from_translation(back * BROW).with_rotation(back);
-            let on = rig.bones[Bone::Head as usize];
-            rig.crown = looks.crown.map(|name| (name, piece(name, place, on)));
+            vec![(place, rig.bones[Bone::Head as usize])]
         }
-        if shoulders != looks.shoulders {
-            old.extend(
-                rig.shoulders
-                    .take()
-                    .into_iter()
-                    .flat_map(|(_, items)| items),
-            );
-            let stand = rig.stand;
-            let mut both = |name| [0, 1].map(|_| piece(name, Transform::default(), stand));
-            rig.shoulders = looks.shoulders.map(|name| (name, both(name)));
-        }
-        for item in old {
-            commands.entity(item).despawn();
-        }
+        // They are moved with the arm in every frame.
+        Wear::Shoulders => vec![(Transform::default(), rig.stand); 2],
+        // The figure was made with arms stretched out and the backs of the hands up.
+        Wear::Arms => [(Bone::ForearmL, Bone::HandL), (Bone::ForearmR, Bone::HandR)]
+            .into_iter()
+            .zip(figure.wrists)
+            .map(|((near, far), girth)| limb(near, far, CUFF, 1.0, Vec3::Y, girth))
+            .collect(),
+        Wear::Legs => [(Bone::CalfL, Bone::FootL), (Bone::CalfR, Bone::FootR)]
+            .into_iter()
+            .zip(figure.shins)
+            .map(|((near, far), girth)| limb(near, far, SHIN, -1.0, Vec3::Z, girth))
+            .collect(),
     }
 }
 
@@ -552,24 +595,19 @@ pub fn animate(
         for (bone, spot) in rig.bones.iter().zip(&rig.spots) {
             put(*bone, *spot);
         }
-        for (side, item) in rig
-            .shoulders
-            .iter()
-            .flat_map(|(_, items)| items)
-            .enumerate()
-        {
+        let shoulders = rig.worn[Wear::Shoulders as usize].iter();
+        for (side, item) in shoulders.flat_map(|(_, items)| items).enumerate() {
             put(*item, rig.shoulder(side, &figure.rest));
         }
     }
 }
 
 impl Rig {
-    /// Everything in the hands, on the head and on the shoulders.
+    /// Everything in the hands and on the body.
     fn carried(&self) -> impl Iterator<Item = Entity> {
         let held = self.held.iter().flatten().map(|held| held.item);
-        let crown = self.crown.iter().map(|(_, item)| *item);
-        let shoulders = self.shoulders.iter().flat_map(|(_, items)| *items);
-        held.chain(crown).chain(shoulders)
+        let worn = self.worn.iter().flatten().flat_map(|(_, items)| items);
+        held.chain(worn.copied())
     }
 
     /// The left arm carries a shield, and the move is none that strikes with it.

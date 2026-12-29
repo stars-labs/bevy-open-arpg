@@ -23,7 +23,7 @@ fn piece(find: &Find) -> (&'static str, Quat, f32) {
         Find::Gold(_) => ("coins_3", up, 1.4),
         Find::Life => ("life_drop", up, 1.2),
         Find::Item(item) => match item.place() {
-            Place::Weapon => (item.base().shows, flat, 1.0),
+            Place::Weapon => (item.shows(), flat, 1.0),
             Place::Helm => ("drop_helm", up, 1.2),
             Place::Chest => ("drop_chest", up, 1.1),
             Place::Gloves => ("drop_gloves", up, 1.3),

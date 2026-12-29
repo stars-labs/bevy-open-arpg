@@ -41,6 +41,8 @@ struct Mood {
     ledge: vec4<f32>,
     // How much of the depths below the way the sea of fog hides; then the heart of the hero.
     depths: vec4<f32>,
+    // The feet of the boss that fights the hero; w = how far walls before it are opened.
+    boss: vec4<f32>,
 }
 
 struct Scan {
@@ -155,13 +157,15 @@ fn air(mood: Mood, colour: vec3<f32>, p: vec3<f32>) -> vec3<f32> {
     return c;
 }
 
-// What stands between the camera and the hero opens like an iris while it hides them: an oval
-// this wide and this high to each side. The foot of a wall stays, so that it is seen where it
-// stands.
+// What stands between the camera and the hero or their boss opens like an iris while it hides
+// them: an oval this wide and this high to each side. The foot of a wall stays, so that it is
+// seen where it stands.
 const IRIS: vec2<f32> = vec2(3.4, 2.5);
 const FOOT: f32 = 0.45;
-// Metres before the hero from which on something is in the way.
+// Metres before somebody from which on something is in the way.
 const NEAR: f32 = 0.3;
+// Metres from the feet of a boss to the middle of its body.
+const WAIST: f32 = 1.6;
 
 // The way the camera looks, over the ground.
 fn ahead() -> vec2<f32> {
@@ -174,17 +178,46 @@ fn sieve(pixel: vec2<f32>) -> f32 {
     return fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715))));
 }
 
-fn opened(mood: Mood, p: vec3<f32>, pixel: vec2<f32>) -> bool {
+// Somebody who is seen through an opening: the middle of their body, the height they stand on,
+// and how far it is open.
+struct Seen {
+    heart: vec3<f32>,
+    level: f32,
+    wide: f32,
+}
+
+fn hero_seen(mood: Mood) -> Seen {
+    return Seen(mood.depths.yzw, mood.focus.w, mood.focus.y);
+}
+
+fn boss_seen(mood: Mood) -> Seen {
+    return Seen(mood.boss.xyz + vec3(0.0, WAIST, 0.0), mood.boss.y, mood.boss.w);
+}
+
+// How much of an opening the eye meets on its way to a point.
+fn aperture(seen: Seen, p: vec3<f32>) -> f32 {
     let eye = view.world_position.xyz;
+    let forward = -view.world_from_view[2].xyz;
+    let ray = p - eye;
+    let q = eye + ray * (dot(seen.heart - eye, forward) / max(dot(ray, forward), 0.1)) - seen.heart;
+    let off = vec2(dot(q, view.world_from_view[0].xyz), dot(q, view.world_from_view[1].xyz) - 0.2);
+    return smoothstep(1.0, 0.78, length(off / (IRIS * max(seen.wide, 0.01))));
+}
+
+fn hides(seen: Seen, p: vec3<f32>) -> bool {
+    return seen.wide > 0.02 && p.y > seen.level + FOOT && dot(seen.heart.xz - p.xz, ahead()) > NEAR;
+}
+
+fn opened(mood: Mood, p: vec3<f32>, pixel: vec2<f32>) -> bool {
     // What stands right before the eye is not drawn at all.
-    var open = smoothstep(6.5, 5.5, distance(p, eye));
-    let hero = mood.depths.yzw;
-    if mood.focus.y > 0.02 && p.y > mood.focus.w + FOOT && dot(hero.xz - p.xz, ahead()) > NEAR {
-        let forward = -view.world_from_view[2].xyz;
-        let ray = p - eye;
-        let q = eye + ray * (dot(hero - eye, forward) / max(dot(ray, forward), 0.1)) - hero;
-        let off = vec2(dot(q, view.world_from_view[0].xyz), dot(q, view.world_from_view[1].xyz) - 0.2);
-        open = max(open, smoothstep(1.0, 0.78, length(off / (IRIS * mood.focus.y))));
+    var open = smoothstep(6.5, 5.5, distance(p, view.world_position.xyz));
+    let hero = hero_seen(mood);
+    if hides(hero, p) {
+        open = max(open, aperture(hero, p));
+    }
+    let boss = boss_seen(mood);
+    if hides(boss, p) {
+        open = max(open, aperture(boss, p));
     }
     return open > sieve(pixel);
 }
@@ -194,12 +227,17 @@ struct Break {
     normal: vec3<f32>,
 }
 
-// A ray that meets the inside of a wall has come through the opening: over its foot, or beside
-// the hero, where the opening ends.
+// A ray that meets the inside of a wall has come through an opening: over the foot of the wall,
+// or beside whom it shows, where the opening ends.
 fn broken(mood: Mood, p: vec3<f32>) -> Break {
+    var seen = hero_seen(mood);
+    let boss = boss_seen(mood);
+    if boss.wide > 0.02 && aperture(boss, p) > aperture(seen, p) {
+        seen = boss;
+    }
     let way = normalize(view.world_position.xyz - p + vec3(1e-4));
-    let over = (mood.focus.w + FOOT - p.y) / max(way.y, 0.05);
-    let beside = (NEAR - dot(mood.depths.yw - p.xz, ahead())) / max(-dot(way.xz, ahead()), 0.05);
+    let over = (seen.level + FOOT - p.y) / max(way.y, 0.05);
+    let beside = (NEAR - dot(seen.heart.xz - p.xz, ahead())) / max(-dot(way.xz, ahead()), 0.05);
     let far = p + way * max(max(over, beside), 0.0);
     if over > beside {
         return Break(far, vec3(0.0, 1.0, 0.0));

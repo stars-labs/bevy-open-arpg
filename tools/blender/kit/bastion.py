@@ -191,7 +191,7 @@ def crack(m, foot, top, width, wander, close=0.4):
 
 @piece("bell_gate", variants=1)
 def bell_gate(m):
-    """The great bell of the gate, 8 m across: it stands where it fell, and one walks through its crack."""
+    """The great bell of the gate, 8 m across, cracked in front and behind as it fell."""
     radius = 4.0
     front, back = crack(m, 1.6, 5.3, 2.9, 0.35), crack(m, 1.4, 4.8, 2.9, 0.30)
     reach = lambda y: np.interp(y / radius, [q[1] for q in BELL], [q[0] for q in BELL]) * radius + 0.05
@@ -1390,7 +1390,7 @@ def bell_rope(m):
     m.rod(np.array([end, end + (0.05, -0.10, 0), end + (0.0, -0.17, 0.02), end + (-0.05, -0.10, 0), end + (0, 0.02, 0)]), 0.017, CLOTH, 5, np.array([0.55, 0.47, 0.34]))
 
 
-@piece("crown_fallen", variants=1, soft=True, fire=(0.5, 0.40, 0.4), flames=True)
+@piece("crown_fallen", variants=1, fire=(0.5, 0.40, 0.4), flames=True)
 def crown_fallen(m):
     """A ring of candles, 3.4 m across, that came down from the vault; some still burn."""
     r = m.rng

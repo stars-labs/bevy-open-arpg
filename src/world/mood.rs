@@ -27,6 +27,7 @@ pub struct Mood {
     focus: Vec4,
     ledge: Vec4,
     depths: Vec4,
+    boss: Vec4,
 }
 
 /// Where the moon stands: behind the scene, so that figures get a bright rim and wet
@@ -104,6 +105,7 @@ impl Light {
                 focus: Vec4::new(0.0, 0.0, place.wet, 0.0),
                 ledge: with(place.ledge, place.ledges),
                 depths: Vec4::new(place.sea, 0.0, 0.0, 0.0),
+                ..default()
             },
             lantern: with(place.lantern, place.lumens),
         }
@@ -124,6 +126,7 @@ impl Light {
                 focus: a.focus.lerp(b.focus, share),
                 ledge: a.ledge.lerp(b.ledge, share),
                 depths: a.depths.lerp(b.depths, share),
+                ..default()
             },
             lantern: self.lantern.lerp(to.lantern, share),
         }
@@ -203,7 +206,8 @@ pub fn set_mood(
 
     let mut mood = light.mood;
     mood.focus.x = rig.distance();
-    mood.focus.y = iris.open;
+    mood.focus.y = iris.hero.open;
+    mood.boss = iris.boss.feet.extend(iris.boss.open);
     mood.focus.w = stand.y;
     mood.depths = rig.hero().extend(mood.depths.x).wxyz();
     mood.air.x += stand.y;

@@ -11,7 +11,8 @@ Writes into <out dir>:
 
 The ground plan is taken from the finished mesh: `low` cells are filled between
 0.30 m and 1.10 m (they stop feet), `tall` cells between 1.35 m and 1.75 m (they
-stop sight and shots too). Pieces marked `soft` stop nothing; pieces marked `held`
+stop sight and shots too). `foot` starts lower for what nobody walks over although it is
+flat, such as a fire. Pieces marked `soft` stop nothing; pieces marked `held`
 are held, worn or move: no ground lies under them. Pieces marked `opens` are taken
 away in part where they would hide the hero, as walls are.
 """
@@ -104,8 +105,8 @@ def band(p, f, low, high):
     return lo, ~free
 
 
-def plan(p, f):
-    low, tall = band(p, f, *LOW), band(p, f, *TALL)
+def plan(p, f, foot):
+    low, tall = band(p, f, foot, LOW[1]), band(p, f, *TALL)
     if low is None and tall is None:
         return None
     parts = [q for q in (low, tall) if q is not None]
@@ -141,7 +142,7 @@ def work(name):
             ids, g = np.unique(f[~burning], return_inverse=True)
             p, nrm, uv, tint, mat, ao, f = p[ids], nrm[ids], uv[ids], tint[ids], mat[ids], ao[ids], g.reshape(-1, 3)
             out.append(flames)
-        out.append((n, p, nrm, uv, tint, mat, f, ao, None if held or meta.get("soft") else plan(p, f), meta))
+        out.append((n, p, nrm, uv, tint, mat, f, ao, None if held or meta.get("soft") else plan(p, f, meta.get("foot", LOW[0])), meta))
     return out
 
 

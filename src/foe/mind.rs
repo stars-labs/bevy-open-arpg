@@ -13,6 +13,8 @@ use bevy::prelude::*;
 
 /// How many may strike at the same time, hand to hand and from afar.
 const TURNS: [usize; 2] = [2, 2];
+/// From how many on, and how many then.
+const CROWD: (usize, [usize; 2]) = (6, [4, 3]);
 /// Where those wait whose turn it is not.
 const RING: f32 = 3.5;
 /// Seconds without a sight of the hero until a foe gives up.
@@ -184,7 +186,12 @@ pub fn take_turns(
 ) {
     let Ok(hero) = hero.single() else { return };
     let there = hero.translation.xz();
-    for (group, most) in TURNS.into_iter().enumerate() {
+    let fights = |(_, _, vitals, _, _, mind): &(_, _, &Vitals, _, _, &Mind)| {
+        !vitals.dead && mind.state == State::Fighting
+    };
+    let crowd = foes.iter().filter(fights).count() >= CROWD.0;
+    let turns = if crowd { CROWD.1 } else { TURNS };
+    for (group, most) in turns.into_iter().enumerate() {
         let belongs = |role: Role| match role {
             Role::Fighter | Role::Prowler => group == 0,
             Role::Shooter => group == 1,

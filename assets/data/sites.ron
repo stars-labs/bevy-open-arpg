@@ -21,7 +21,7 @@
         ],
         packs: {
             AshenReliquary: (["acolyte", "skeleton", "skeleton", "skeleton", "skeleton"], 3.2),
-            HollowBastion: (["cantor", "thrall", "thrall", "choiracolyte"], 3.2),
+            HollowBastion: (["cantor", "thrall", "thrall", "thrall", "choiracolyte", "choiracolyte"], 3.2),
         },
         chest: (3.4, -0.6, 335),
     ),
@@ -39,7 +39,7 @@
         ],
         packs: {
             AshenReliquary: (["skeleton", "skeleton", "skeleton", "bonestalker", "bonestalker", "acolyte"], 3.6),
-            HollowBastion: (["choiracolyte", "thrall", "thrall", "hollowstalker"], 3.6),
+            HollowBastion: (["choiracolyte", "choiracolyte", "thrall", "thrall", "thrall", "hollowstalker"], 3.6),
         },
     ),
     // The foot of a watch tower.
@@ -54,7 +54,7 @@
         ],
         packs: {
             AshenReliquary: (["brute", "skeleton", "skeleton", "marksman", "marksman"], 2.8),
-            HollowBastion: (["reaver", "thrall", "thrall"], 2.8),
+            HollowBastion: (["reaver", "thrall", "thrall", "thrall", "choiracolyte"], 2.8),
         },
         chest: (0.2, -3.2, 0),
     ),
@@ -68,7 +68,7 @@
         ],
         packs: {
             AshenReliquary: (["skeleton", "skeleton", "skeleton", "skeleton", "acolyte", "acolyte"], 4.0),
-            HollowBastion: (["hollowstalker", "hollowstalker", "choiracolyte", "choiracolyte"], 4.0),
+            HollowBastion: (["hollowstalker", "hollowstalker", "hollowstalker", "choiracolyte", "choiracolyte"], 4.0),
         },
     ),
     // Pilgrims who did not come through. Their tents open towards the camera.
@@ -81,7 +81,7 @@
         ],
         packs: {
             AshenReliquary: (["bonestalker", "bonestalker", "bonestalker", "bonestalker"], 2.6),
-            HollowBastion: (["hollowstalker", "hollowstalker", "hollowstalker"], 2.6),
+            HollowBastion: (["hollowstalker", "hollowstalker", "hollowstalker", "hollowstalker", "hollowstalker"], 2.6),
         },
         chest: (-3.2, 3.0, 200),
     ),
@@ -95,7 +95,7 @@
         ],
         packs: {
             AshenReliquary: (["acolyte", "acolyte", "acolyte", "bonestalker", "bonestalker"], 3.0),
-            HollowBastion: (["cantor", "choiracolyte", "choiracolyte", "hollowstalker"], 3.0),
+            HollowBastion: (["cantor", "choiracolyte", "choiracolyte", "hollowstalker", "hollowstalker"], 3.0),
         },
     ),
     // A gate in a wall that has fallen on both sides.
@@ -108,7 +108,7 @@
         ],
         packs: {
             AshenReliquary: (["brute", "skeleton", "skeleton", "skeleton", "marksman", "marksman"], 3.4),
-            HollowBastion: (["reaver", "thrall", "thrall", "thrall"], 3.4),
+            HollowBastion: (["reaver", "thrall", "thrall", "thrall", "thrall", "choiracolyte"], 3.4),
         },
     ),
     // The dead of a siege.
@@ -121,7 +121,7 @@
         ],
         packs: {
             AshenReliquary: (["bonestalker", "bonestalker", "bonestalker", "skeleton", "skeleton"], 3.0),
-            HollowBastion: (["thrall", "thrall", "thrall", "hollowstalker"], 3.0),
+            HollowBastion: (["thrall", "thrall", "thrall", "hollowstalker", "hollowstalker"], 3.0),
         },
         chest: (0.4, -3.6, 10),
     ),

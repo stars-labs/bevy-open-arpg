@@ -33,6 +33,9 @@ pub struct Figure {
     pub back: [f32; TRUNK],
     /// How far the left and the right shoulder piece stand out behind the joint of the arm.
     pub pads: [f32; 2],
+    /// How thick both forearms are, and both shins.
+    pub wrists: [f32; 2],
+    pub shins: [f32; 2],
 }
 
 pub const TRUNK: usize = 5;
@@ -92,6 +95,24 @@ fn pad_of(parts: impl Iterator<Item = (Vec3, u16)>, arm: Bone, joint: Vec3) -> f
         .fold(0.0, f32::max)
 }
 
+/// How far a limb with all it wears reaches out from the line between its joints. A fold here
+/// and there may reach farther.
+fn girth_of(parts: impl Iterator<Item = (Vec3, u16)>, bone: Bone, ends: [Vec3; 2]) -> f32 {
+    let [from, to] = ends;
+    let way = to - from;
+    let mut out: Vec<f32> = parts
+        .filter(|(_, own)| *own == bone as u16)
+        .filter_map(|(place, _)| {
+            let share = (place - from).dot(way) / way.length_squared();
+            let on = (0.35..0.9).contains(&share);
+            on.then(|| place.distance(from + way * share))
+        })
+        .collect();
+    out.sort_by(f32::total_cmp);
+    out.get(out.len() * 4 / 5)
+        .map_or(0.05, |out| out.clamp(0.04, 0.12))
+}
+
 /// No shoulder piece reaches farther than this from the joint.
 const PAD: f32 = 0.26;
 
@@ -102,6 +123,8 @@ struct Read {
     header: FigureHeader,
     back: [f32; TRUNK],
     pads: [f32; 2],
+    wrists: [f32; 2],
+    shins: [f32; 2],
 }
 
 fn read_figure(bytes: &[u8]) -> Result<Read, String> {
@@ -146,6 +169,10 @@ fn read_figure(bytes: &[u8]) -> Result<Read, String> {
     let joint = |bone: Bone| Vec3::from(header.rest[bone as usize].0);
     let back = back_of(parts.iter().copied(), joint(Bone::Chest), joint(Bone::Hips));
     let pads = [Bone::ArmL, Bone::ArmR].map(|arm| pad_of(parts.iter().copied(), arm, joint(arm)));
+    let girth =
+        |(near, far): (Bone, Bone)| girth_of(parts.iter().copied(), near, [near, far].map(joint));
+    let wrists = [(Bone::ForearmL, Bone::HandL), (Bone::ForearmR, Bone::HandR)].map(girth);
+    let shins = [(Bone::CalfL, Bone::FootL), (Bone::CalfR, Bone::FootR)].map(girth);
     let (corners, _) = corners.as_chunks();
     let corners = corners.iter().map(|c| u16::from_le_bytes(*c)).collect();
     let mesh = Mesh::new(
@@ -174,6 +201,8 @@ fn read_figure(bytes: &[u8]) -> Result<Read, String> {
         header,
         back,
         pads,
+        wrists,
+        shins,
     })
 }
 
@@ -199,6 +228,8 @@ impl AssetLoader for FigureLoader {
             header,
             back,
             pads,
+            wrists,
+            shins,
         } = read_figure(&bytes)?;
         let rest: [Spot; BONES] = std::array::from_fn(|i| Spot {
             at: header.rest[i].0.into(),
@@ -216,6 +247,8 @@ impl AssetLoader for FigureLoader {
             cape: header.cape.iter().map(|&at| at.into()).collect(),
             back,
             pads,
+            wrists,
+            shins,
         })
     }
 

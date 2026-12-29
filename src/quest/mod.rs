@@ -12,16 +12,16 @@ pub use folk::{person, speaker};
 pub use rift::RIFT_PACK;
 pub use rift::{RiftNews, Torn};
 pub use speech::{Speech, Voice};
-pub use tale::{Orders, Tale, Thing, Want, tale};
+pub use tale::{Orders, Placing, Tale, Thing, Want, meets, tale};
 pub use things::{Awakened, Bar, Near, Usable, Used};
 
-use crate::chapter::ActiveChapter;
+use crate::chapter::{ActiveChapter, ChapterId};
 use crate::combat::{BlowSet, Vitals};
 use crate::foe::{self, Foe, Mind, Packs, Rank, Slain};
 use crate::fx::FxSet;
 use crate::hero::Hero;
 use crate::record::{Record, WriteDown};
-use crate::world::{Ground, Map, ViewRig, WorldBuilt, place};
+use crate::world::{Ground, Map, Outpost, ViewRig, WorldBuilt, outposts, place};
 use crate::{GameState, Page, running};
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -147,6 +147,15 @@ impl Journey {
         (anchor.at() + ahead * 2.2, -ahead)
     }
 
+    /// Whether the running step asks for the fall of a pack that still stands.
+    fn seeks(&self, tale: &Tale, pack: &str) -> bool {
+        let step = tale.steps.get(self.step);
+        step.is_some_and(|step| match &step.want {
+            Want::Clear(all) => all.iter().any(|own| own == pack) && !self.has_cleared(pack),
+            _ => false,
+        })
+    }
+
     fn wants_to_talk(&self, tale: &Tale, who: &str) -> bool {
         let step = tale.steps.get(self.step);
         step.is_some_and(|step| match &step.want {
@@ -162,9 +171,19 @@ impl Journey {
         for step in &tale.steps[..step.min(tale.steps.len())] {
             match &step.want {
                 Want::Talk(all) => all.iter().for_each(|name| journey.note_use(name)),
-                Want::Use(name) => {
-                    journey.note_use(name);
-                    journey.take_seals(tale, |at| at == name);
+                Want::Use(all) => {
+                    for name in all {
+                        journey.note_use(name);
+                        journey.take_seals(tale, |at| at == name);
+                        for own in tale.things.iter().filter(|own| own.at == name) {
+                            if let Thing::Chest {
+                                guard: Some(guard), ..
+                            } = &own.what
+                            {
+                                note(&mut journey.cleared, guard);
+                            }
+                        }
+                    }
                 }
                 Want::Clear(packs) => {
                     for pack in packs {
@@ -176,8 +195,12 @@ impl Journey {
                 Want::Leave | Want::End => {}
             }
         }
-        if let Some(Want::Use(name)) = tale.steps.get(step).map(|step| &step.want) {
-            for placing in tale.things.iter().filter(|placing| placing.at == name) {
+        if let Some(Want::Use(all)) = tale.steps.get(step).map(|step| &step.want) {
+            for placing in tale
+                .things
+                .iter()
+                .filter(|own| all.iter().any(|at| at == own.at))
+            {
                 if let Thing::Altar { guard, seals, .. } = &placing.what {
                     note(&mut journey.cleared, guard);
                     journey.seals = journey.seals.max(*seals);
@@ -213,15 +236,24 @@ impl Journey {
                 (done, packs.len())
             }
             Want::Seals(count) => (self.seals.min(*count), *count),
-            Want::Use(thing) => one(self.has_used(thing)),
+            Want::Use(all) => {
+                let done = all.iter().filter(|thing| self.has_used(thing)).count();
+                (done, all.len())
+            }
             Want::Slay(boss) => one(self.has_slain(boss)),
             Want::Leave | Want::End => one(false),
         }
     }
 }
 
-/// Places the running step points to.
-pub fn goals(journey: &Journey, tale: &Tale, map: &Map) -> Vec<Vec2> {
+/// Places of the wilderness that the running step asks for.
+pub fn sought(journey: &Journey, chapter: ChapterId) -> impl Iterator<Item = Outpost> {
+    outposts(chapter).filter(move |own| journey.seeks(tale(chapter), own.name))
+}
+
+/// Places the running step points to, for a hero who stands somewhere.
+pub fn goals(journey: &Journey, chapter: ChapterId, hero: Vec2) -> Vec<Vec2> {
+    let (tale, map) = (tale(chapter), place(chapter));
     let Some(step) = tale.steps.get(journey.step) else {
         return Vec::new();
     };
@@ -236,14 +268,23 @@ pub fn goals(journey: &Journey, tale: &Tale, map: &Map) -> Vec<Vec2> {
         Want::Talk(all) => things(
             &|thing| matches!(thing, Thing::Folk(id) if all.contains(id) && !journey.has_used(id)),
         ),
-        Want::Clear(packs) => {
-            let open = map.packs.iter().filter(|pack| {
-                packs.iter().any(|own| own == pack.name()) && !journey.has_cleared(pack.name())
+        Want::Clear(_) => {
+            let open = map
+                .packs
+                .iter()
+                .filter(|pack| journey.seeks(tale, pack.name()));
+            // To a place outside leads the road that begins at the edge of the map.
+            let outside = sought(journey, chapter).map(|own| {
+                let near = own.site.at.distance(hero) < own.site.at.distance(own.exit);
+                if near { own.site.at } else { own.exit }
             });
-            open.map(|pack| pack.at()).collect()
+            open.map(|pack| pack.at()).chain(outside).collect()
         }
         Want::Seals(_) => things(&|thing| matches!(thing, Thing::Seal { .. })),
-        Want::Use(at) => vec![map.anchor(at).at()],
+        Want::Use(all) => {
+            let open = all.iter().filter(|at| !journey.has_used(at));
+            open.map(|at| map.anchor(at).at()).collect()
+        }
         Want::Slay(_) | Want::End => Vec::new(),
         Want::Leave => things(&|thing| matches!(thing, Thing::Way { .. })),
     }
@@ -301,6 +342,7 @@ impl Plugin for QuestPlugin {
                     things::look_around,
                     things::make_use,
                     things::wake,
+                    things::rouse,
                     bear_wounds,
                     rift::pour,
                     count_the_fallen.after(BlowSet),
@@ -348,6 +390,10 @@ fn count_the_fallen(
             && !journey.is_quiet(square)
         {
             journey.quiet.push(square);
+            let mut named = outposts(chapter.0);
+            if let Some(own) = named.find(|own| own.site.square == square) {
+                note(&mut journey.cleared, own.name);
+            }
         }
     }
 }

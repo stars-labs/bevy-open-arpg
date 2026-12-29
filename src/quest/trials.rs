@@ -51,15 +51,14 @@ fn go_and_use(arena: &mut Arena, thing: &str) {
 /// Lets everybody of a pack fall at once.
 fn beat(arena: &mut Arena, pack: &str) {
     let chapter = arena.app.world().resource::<ActiveChapter>().0;
-    let at = place(chapter)
-        .packs
-        .iter()
-        .find(|own| own.name() == pack)
-        .unwrap()
-        .at();
+    let mut inside = place(chapter).packs.iter();
+    let inside = inside.find(|own| own.name() == pack);
+    let outside = outposts(chapter).find(|own| own.name == pack);
+    let at = inside.map_or_else(|| outside.expect("a pack").site.at, |own| own.at());
     arena.put(at + Vec2::new(0.0, 6.0));
     arena.run(1.0);
-    arena.strike_down(|foe| foe.pack < 1000);
+    let wild = outside.map(|own| foe::number_in(own.site.square));
+    arena.strike_down(|foe| wild.map_or(foe.pack < 1000, |own| foe.pack == own));
     arena.run(0.2);
 }
 
@@ -147,6 +146,10 @@ fn the_first_chapter_can_be_walked_from_the_camp_to_the_end() {
     assert_eq!(step(&arena), 2, "after the road");
     beat(&mut arena, "crossing");
     assert_eq!(step(&arena), 3, "after the crossing");
+    beat(&mut arena, "out_west");
+    assert_eq!(step(&arena), 3, "one patrol is found");
+    beat(&mut arena, "out_east");
+    assert_eq!(step(&arena), 4, "both patrols are found");
 
     go_and_use(&mut arena, "cache");
     assert_eq!(seals(&arena), 0, "guarded");
@@ -158,7 +161,7 @@ fn the_first_chapter_can_be_walked_from_the_camp_to_the_end() {
         beat(&mut arena, pack);
         go_and_use(&mut arena, seal);
     }
-    assert_eq!(step(&arena), 4, "with three seals");
+    assert_eq!(step(&arena), 5, "with three seals");
     let blocked = |arena: &Arena| {
         let ground = arena.app.world().resource::<crate::world::Ground>();
         !ground.sees(Vec2::new(0.0, -51.0), Vec2::new(0.0, -59.0))
@@ -168,16 +171,16 @@ fn the_first_chapter_can_be_walked_from_the_camp_to_the_end() {
     assert!(blocked(&arena), "it takes the door time to roll aside");
     arena.run(4.0);
     assert!(!blocked(&arena), "the door is open");
-    assert_eq!(step(&arena), 5);
+    assert_eq!(step(&arena), 6);
     beat(&mut arena, "nave_a");
     beat(&mut arena, "nave_b");
-    assert_eq!(step(&arena), 6, "after the nave");
+    assert_eq!(step(&arena), 7, "after the nave");
     go_and_use(&mut arena, "altar");
     arena.run(2.0);
-    assert_eq!(step(&arena), 7, "the boss is awake");
+    assert_eq!(step(&arena), 8, "the boss is awake");
     arena.strike_down(|foe| foe.rank == Rank::Boss);
     arena.run(0.2);
-    assert_eq!(step(&arena), 8, "the boss has fallen");
+    assert_eq!(step(&arena), 9, "the boss has fallen");
     go_and_use(&mut arena, "way");
     let chapter = arena.app.world().resource::<ActiveChapter>().0;
     assert_eq!(chapter, ChapterId::HollowBastion);
@@ -205,10 +208,18 @@ fn the_second_chapter_can_be_walked_to_its_end() {
     assert_eq!((step(&arena), seals(&arena)), (3, 1));
     go_and_use(&mut arena, "great_bell");
     arena.run(2.0);
-    assert_eq!(step(&arena), 4, "Vesper has come");
+    for (pack, chest) in [("ossuary", "ossuary_chest"), ("rampart", "lookout_chest")] {
+        assert_eq!(step(&arena), 3, "the hammer is broken");
+        beat(&mut arena, pack);
+        go_and_use(&mut arena, chest);
+    }
+    assert_eq!(step(&arena), 4, "the hammer is whole");
+    go_and_use(&mut arena, "great_bell");
+    arena.run(2.0);
+    assert_eq!(step(&arena), 5, "Vesper has come");
     arena.strike_down(|foe| foe.rank == Rank::Boss);
     arena.run(0.2);
-    assert_eq!(step(&arena), 5, "Vesper has fallen");
+    assert_eq!(step(&arena), 6, "Vesper has fallen");
 
     go_and_use(&mut arena, "seal_font");
     assert_eq!(seals(&arena), 1, "the font still burns");
@@ -218,23 +229,23 @@ fn the_second_chapter_can_be_walked_to_its_end() {
         arena.strike_down(|_| true);
     }
     go_and_use(&mut arena, "seal_font");
-    assert_eq!((step(&arena), seals(&arena)), (6, 2), "the font is out");
+    assert_eq!((step(&arena), seals(&arena)), (7, 2), "the font is out");
 
     beat(&mut arena, "hall");
     go_and_use(&mut arena, "throne");
-    assert_eq!(step(&arena), 6, "the throne asks for all three seals");
+    assert_eq!(step(&arena), 7, "the throne asks for all three seals");
     go_and_use(&mut arena, "seal_bell");
     go_and_use(&mut arena, "throne");
     arena.run(2.0);
-    assert_eq!((step(&arena), seals(&arena)), (7, 3), "Nyxara has come");
+    assert_eq!((step(&arena), seals(&arena)), (8, 3), "Nyxara has come");
     arena.strike_down(|foe| foe.rank == Rank::Boss);
     arena.run(0.2);
     let page = |arena: &Arena| *arena.app.world().resource::<State<Page>>().get();
-    assert_eq!((step(&arena), page(&arena)), (8, Page::None), "last words");
+    assert_eq!((step(&arena), page(&arena)), (9, Page::None), "last words");
     arena.run(80.0);
     assert_eq!(
         (step(&arena), page(&arena)),
-        (9, Page::End),
+        (10, Page::End),
         "the story is told"
     );
     arena
@@ -290,12 +301,19 @@ fn no_boss_carries_off_a_hero_who_stands_still() {
     let carried = fights.map(|(chapter, guard, altar)| {
         let mut arena = Arena::on_map(ClassId::Embercaller, 18, chapter, 13);
         arena.app.world_mut().resource_mut::<Journey>().seals = 3;
+        if altar == "great_bell" {
+            for (pack, half) in [("ossuary", "ossuary_chest"), ("rampart", "lookout_chest")] {
+                beat(&mut arena, pack);
+                go_and_use(&mut arena, half);
+            }
+        }
         beat(&mut arena, guard);
         go_and_use(&mut arena, altar);
         let (hero, from) = (arena.hero, arena.at(arena.hero));
         let mut far = 0.0f32;
         for _ in 0..2400 {
-            arena.change::<Vitals>(hero, |vitals| vitals.life = vitals.most);
+            // Whoever wears nothing falls at one blow, and nobody strikes the fallen.
+            arena.change::<Vitals>(hero, |vitals| (vitals.life, vitals.most) = (1e6, 1e6));
             arena.step();
             let at = arena.at(hero);
             let ground = arena.app.world().resource::<Ground>();

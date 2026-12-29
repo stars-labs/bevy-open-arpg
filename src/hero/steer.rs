@@ -290,7 +290,8 @@ pub fn steer(
         return;
     }
     if intent.walk != Vec2::ZERO {
-        body.wish = intent.walk * pace;
+        let way = intent.walk.normalize();
+        body.wish = ground.around(at, way, body.radius) * intent.walk.length() * pace;
     } else {
         while route
             .corners

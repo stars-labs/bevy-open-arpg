@@ -61,7 +61,8 @@ fn a_pack_surrounds_the_hero_and_strikes_in_turns() {
         widest = widest.max(std::f32::consts::TAU - gap);
     }
     assert!(arena.struck(arena.hero) >= 6, "they do strike");
-    assert!(most <= 3, "{most} at once");
+    // From six on four may strike together.
+    assert!((2..=4).contains(&most), "{most} at once");
     assert!(crowded * 50 < frames, "{crowded} of {frames} too close");
     assert!(widest > 3.4, "they only stand within {widest} radians");
 }

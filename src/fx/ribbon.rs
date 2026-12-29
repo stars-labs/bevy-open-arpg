@@ -11,7 +11,8 @@ use bevy::prelude::*;
 const STAY: f32 = 0.16;
 /// Seconds before and after the blow in which the weapon leaves it.
 const WINDOW: (f32, f32) = (0.15, 0.13);
-/// Seconds in which it grows out of nothing and thins out again.
+/// Seconds in which it grows out of nothing and thins out again; as long is the point in which
+/// its end runs out.
 const TIP: f32 = 0.07;
 
 struct Trace {
@@ -107,31 +108,37 @@ impl Traces {
             if points.len() < 2 {
                 continue;
             }
+            let newest = points.len() - 1;
+            // Slow movement leaves nothing in the air.
+            let strong: Vec<f32> = (0..=newest)
+                .map(|i| {
+                    let (a, b) = (points[i.saturating_sub(2)], points[(i + 2).min(newest)]);
+                    let quick = a.1.distance(b.1) / (a.2 - b.2).max(1e-3);
+                    ((quick - 5.0) / 16.0).clamp(0.0, 1.0)
+                })
+                .collect();
             let mut last: Option<(u32, u32)> = None;
-            for i in 0..points.len() - 1 {
-                let at = |k: isize| points[k.clamp(0, points.len() as isize - 1) as usize];
+            for i in 0..newest {
+                let at = |k: isize| points[k.clamp(0, newest as isize) as usize];
                 let k = i as isize;
                 let (a, b, c, d) = (at(k - 1), at(k), at(k + 1), at(k + 2));
-                // Slow movement leaves nothing in the air.
-                let quick = b.1.distance(c.1) / ((b.2 - c.2).max(1e-3));
-                let strength = ((quick - 5.0) / 16.0).clamp(0.0, 1.0);
-                let steps = if i + 2 == points.len() {
-                    CUTS + 1
-                } else {
-                    CUTS
-                };
+                let steps = if i + 1 == newest { CUTS + 1 } else { CUTS };
                 for step in 0..steps {
                     let t = step as f32 / CUTS as f32;
                     let hilt = between(a.0, b.0, c.0, d.0, t);
                     let point = between(a.1, b.1, c.1, d.1, t);
-                    let age = (b.2 + (c.2 - b.2) * t) / STAY;
-                    let strength = strength * (b.3 + (c.3 - b.3) * t);
+                    let age = b.2.lerp(c.2, t);
+                    // The older end is a point, not the width of the blade.
+                    let grown = ((points[0].2 - age) / TIP).clamp(0.0, 1.0);
+                    let age = age / STAY;
+                    let strength = strong[i].lerp(strong[i + 1], t) * b.3.lerp(c.3, t) * grown;
                     let paint = Paint {
                         form: [8.0, trace.seed, age, trace.heat],
                         more: [0.0; 4],
                         colour: (trace.light * strength).extend(trace.cover * strength),
                     };
-                    let low = sheet.point(hilt.lerp(point, 0.40), Vec2::new(age, 0.0), &paint);
+                    let inner = hilt.lerp(point, 1.0 - 0.60 * grown);
+                    let low = sheet.point(inner, Vec2::new(age, 0.0), &paint);
                     let high = sheet.point(point, Vec2::new(age, 1.0), &paint);
                     if let Some((before_low, before_high)) = last {
                         sheet.join([before_low, before_high, low]);

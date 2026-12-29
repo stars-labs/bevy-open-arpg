@@ -139,12 +139,21 @@ impl Around {
     }
 }
 
-const GRAVITY: Vec3 = Vec3::new(0.0, -9.0, 0.0);
+const GRAVITY: Vec3 = Vec3::new(0.0, -12.0, 0.0);
 /// How soon the air stops the cloth, per second.
-const DRAG: f32 = 2.1;
+const DRAG: f32 = 4.0;
 /// Share of its speed at which a runner draws the air along: heavy cloth streams behind them,
 /// it does not stand in the air like a flag.
-const DRAUGHT: f32 = 0.5;
+const DRAUGHT: f32 = 0.6;
+/// Metres per second at which it rises at most: the air lies on its broad side, so a turn
+/// swings it around and hardly up.
+const RISE: f32 = 0.9;
+/// Metres per second that a body gives it at most by pushing it out: cloth is moved aside,
+/// not thrown.
+const PUSH: f32 = 1.0;
+/// Share of the wearer's bright outline that it gets: on so wide a sheet it would bleach the
+/// colour.
+const OUTLINE: f32 = 0.2;
 const ROUNDS: usize = 4;
 /// Metres above the shoulders, along the spine, to which it may be lifted.
 const NAPE: f32 = 0.18;
@@ -195,28 +204,31 @@ impl Sheet {
                 self.go(1.0 / 60.0, around, Vec3::ZERO);
             }
         }
-        let draught = (pins[0] - self.now[0]) / dt.max(1e-3) * DRAUGHT;
         let from: [Vec3; ACROSS] = std::array::from_fn(|i| self.now[i]);
+        let way = pins.iter().sum::<Vec3>() - from.iter().sum::<Vec3>();
+        let ahead = way / ACROSS as f32 / dt.max(1e-3);
         let steps = (dt * 90.0).ceil().clamp(1.0, 5.0);
         for k in 1..=steps as usize {
             for (i, pin) in pins.iter().enumerate() {
                 self.now[i] = from[i].lerp(*pin, k as f32 / steps);
             }
-            self.go(dt / steps, around, draught);
+            self.go(dt / steps, around, ahead);
         }
     }
 
-    fn go(&mut self, dt: f32, around: &Around, draught: Vec3) {
+    /// Goes on by a moment, while the shoulders move at that speed.
+    fn go(&mut self, dt: f32, around: &Around, ahead: Vec3) {
         let slowed = 1.0 - (-DRAG * dt).exp();
         for i in ACROSS..POINTS {
             let (row, column) = ((i / ACROSS) as f32, (i % ACROSS) as f32);
             let mut speed = (self.now[i] - self.before[i]) / self.step;
+            speed.y = speed.y.min(RISE);
             // The faster it goes through the air, the more it flutters.
             let beat = around.clock * 8.0 - row * 0.9;
             let flutter = (beat + column * 0.55).sin() + 0.6 * (beat * 1.7 - column * 0.8).sin();
-            let gust = around.back * flutter * (0.20 + 0.12 * speed.length().min(9.0));
+            let gust = around.back * flutter * (0.12 + 0.07 * speed.length().min(9.0));
             let gust = gust * (0.55 + 0.9 * row / DOWN as f32);
-            speed += (around.wind + draught + gust - speed) * slowed + GRAVITY * dt;
+            speed += (around.wind + ahead * DRAUGHT + gust - speed) * slowed + GRAVITY * dt;
             self.before[i] = self.now[i];
             self.now[i] += speed * dt;
         }
@@ -240,8 +252,11 @@ impl Sheet {
                 let gap = self.now[i] - self.now[i - 2 * ACROSS];
                 let least = self.down * 1.55;
                 if gap.length() < least {
-                    let wish = gap.normalize_or(Vec3::NEG_Y) * least;
-                    self.now[i] += (wish - gap) * 0.35;
+                    let way = (gap.normalize_or(Vec3::NEG_Y) * least - gap) * 0.35;
+                    // Both ends give way, as long as the upper one is not sewn on.
+                    let back = if row == 2 { 0.0 } else { 0.5 };
+                    self.now[i - 2 * ACROSS] -= way * back;
+                    self.now[i] += way * (1.0 - back);
                 }
             }
             let pin = self.now[column];
@@ -290,6 +305,8 @@ impl Sheet {
                 }
             }
             p.y = p.y.max(around.floor + 0.03);
+            let pushed = p - self.now[i];
+            self.before[i] += pushed - pushed.clamp_length_max(PUSH * self.step);
             self.now[i] = p;
         }
     }
@@ -415,7 +432,7 @@ pub fn sew(
         let material = wardrobe.materials.entry(name).or_insert_with(|| {
             let own = looks.kind.look();
             let look = Look {
-                tint: own.tint * Vec3::from(cloth.cut.dye).extend(1.0),
+                tint: own.tint * Vec3::from(cloth.cut.dye).extend(OUTLINE),
                 glow: Vec3::from(cloth.cut.glow).extend(0.0),
                 ..own
             };
@@ -594,6 +611,37 @@ mod tests {
         let (sheet, at) = walked(7.0, 1.5);
         let hem = sheet.now[POINTS - ACROSS / 2 - 1] - at;
         assert!(hem.z < -0.5 && hem.y > 0.45 && hem.y < 0.95, "{hem}");
+    }
+
+    #[test]
+    fn a_blow_that_turns_the_shoulders_does_not_send_it_flying() {
+        let mut sheet = sheet();
+        let mut highest = f32::MIN;
+        for step in 0..70 {
+            let now = step as f32 / 60.0;
+            // A third of a turn in an eighth of a second, with an arm that sweeps through it.
+            let turn = Quat::from_rotation_y(1.2 - 2.4 * (now / 0.125).min(1.0));
+            let mut around = around();
+            around.limbs.push(Limb {
+                from: turn * Vec3::new(0.2, 1.38, 0.0),
+                to: turn * Vec3::new(0.46, 1.16, -0.16),
+                thick: (0.2, 0.06),
+            });
+            around.back = turn * Vec3::NEG_Z;
+            around.clock = now;
+            sheet.advance(&pins(Vec3::ZERO).map(|pin| turn * pin), &around, 1.0 / 60.0);
+            let hem = sheet.now[POINTS - ACROSS..]
+                .iter()
+                .map(|p| p.y)
+                .sum::<f32>()
+                / ACROSS as f32;
+            highest = highest.max(hem);
+            assert!(
+                now < 0.9 || hem < 0.50,
+                "it still hangs at {hem} after {now} s"
+            );
+        }
+        assert!(highest < 0.85, "it rose to {highest}");
     }
 
     #[test]

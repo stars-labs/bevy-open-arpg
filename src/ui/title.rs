@@ -30,17 +30,17 @@ pub fn plugin(app: &mut App) {
             OnEnter(GameState::Loading),
             (hang, wait_page).after(open_chapter),
         )
-        .add_systems(
-            OnEnter(GameState::Menu),
-            (open_books, hang, clear_away::<Waiting>),
-        )
+        .add_systems(OnEnter(GameState::Menu), (open_books, hang))
         .add_systems(
             Update,
             (
                 tell.run_if(any_with_component::<Waiting>),
                 live.run_if(any_with_component::<Scenery>),
-                (clear_away::<Waiting>, clear_away::<Gate>)
-                    .run_if(in_state(GameState::Playing).and_then(not(resource_exists::<Curtain>))),
+                (
+                    clear_away::<Waiting>.run_if(not(in_state(GameState::Loading))),
+                    clear_away::<Gate>.run_if(in_state(GameState::Playing)),
+                )
+                    .run_if(not(resource_exists::<Curtain>)),
             ),
         );
 }
@@ -360,6 +360,10 @@ fn wait_page(
                 kit.write(kit.text(16.0).of(DIM).lit().one_line(), ""),
                 Percent,
             ));
+            // The title is drawn with frames, which the bar has, and with icons: one as small as
+            // a dot brings their shader in time.
+            let first = &ClassId::default().class().skills[0];
+            kit.medallion(p, first.id, 1.0, 0.0, false);
         });
 }
 

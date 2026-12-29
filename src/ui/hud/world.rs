@@ -663,6 +663,7 @@ fn why(bar: Bar, thing: Option<&Thing>) -> String {
         (Bar::Sealed(n), Lang::Chinese) => format!("还缺 {n} 枚封印"),
         (Bar::Sealed(1), Lang::English) => "One seal is missing".into(),
         (Bar::Sealed(n), Lang::English) => format!("{n} seals are missing"),
+        (Bar::Lacks(words), _) => words.get().into(),
         (Bar::Spent, _) => match thing {
             Some(Thing::Well) => L("井水正在涨回", "The water is rising again"),
             Some(Thing::Way { .. }) => L("道路仍被封锁", "The road is still barred"),

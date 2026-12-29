@@ -40,7 +40,7 @@ pub struct Taught(pub f32);
 /// Experience that leads from a level to the next.
 pub fn needed(level: u32) -> f32 {
     let steps = level as f32 - 1.0;
-    62.0 * worth(level) * (1.0 + 0.42 * steps)
+    70.0 * worth(level) * (1.0 + 0.56 * steps)
 }
 
 /// How much more an enemy of a level teaches than one of the first.
@@ -214,15 +214,11 @@ pub fn tally(
     *sheet = sum;
 
     let [right, left] = class.hands();
-    let weapon = gear.worn(Place::Weapon).map(|item| item.base().shows);
+    let weapon = gear.worn(Place::Weapon).map(|item| item.shows());
     looks.right = right.map(|own| weapon.unwrap_or(own));
     looks.left = left.map(|own| weapon.unwrap_or(own));
-    let shown = |place| {
-        let item = gear.worn(place)?;
-        Some(item.base().shows).filter(|piece| !piece.is_empty())
-    };
-    looks.crown = shown(Place::Helm);
-    looks.shoulders = shown(Place::Chest);
+    looks.worn = [Place::Helm, Place::Chest, Place::Gloves, Place::Boots]
+        .map(|place| gear.worn(place).map(|item| item.shows()));
 }
 
 #[cfg(test)]
@@ -234,7 +230,7 @@ mod tests {
         let kills = |level| needed(level) / (13.0 * worth(level));
         assert!(kills(1) < 6.0);
         assert!((1..LAST_LEVEL).all(|level| kills(level + 1) > kills(level)));
-        assert!(kills(15) < 40.0, "{}", kills(15));
+        assert!(kills(15) < 50.0, "{}", kills(15));
     }
 
     #[test]

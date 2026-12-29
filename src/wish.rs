@@ -43,6 +43,8 @@ pub enum Wish {
     Begin(ClassId),
     Resume(ClassId),
     Leave,
+    /// The story is told; the hero walks it once more.
+    Again,
 }
 
 /// How a wish went; for sound and for the interface.
@@ -129,7 +131,12 @@ fn own(
             }
             Wish::Skill(index) => arsenal.choose(*index, growth.level),
             Wish::Rune(index, rune) => arsenal.engrave(*index, *rune, growth.level),
-            Wish::Rise | Wish::Travel(_) | Wish::Begin(_) | Wish::Resume(_) | Wish::Leave => {
+            Wish::Rise
+            | Wish::Travel(_)
+            | Wish::Begin(_)
+            | Wish::Resume(_)
+            | Wish::Leave
+            | Wish::Again => {
                 continue;
             }
         };
@@ -204,6 +211,17 @@ fn go(
                     bound.enter_chapter(&mut state);
                 }
                 done
+            }
+            Wish::Again => {
+                let told = journey.step >= tale(chapter.0).steps.len();
+                let hero = hero.single().ok().filter(|_| told);
+                if let Some((growth, gear, arsenal, _)) = hero {
+                    record.take_down(growth, gear, arsenal, *luck);
+                    let first = ChapterId::default();
+                    set_out_for(first, &mut record, &mut bound, &mut state);
+                    write.write(WriteDown);
+                }
+                hero.is_some()
             }
             _ => continue,
         };

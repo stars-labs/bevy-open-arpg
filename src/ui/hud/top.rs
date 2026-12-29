@@ -5,7 +5,7 @@ use crate::combat::Vitals;
 use crate::foe::{Alarm, Curse, Foe, Mind, Rank};
 use crate::hero::{Focus, Risen, Skill};
 use crate::lang::L;
-use crate::quest::{Advanced, Journey, RiftNews, Torn, tale};
+use crate::quest::{Advanced, Journey, Near, RiftNews, Torn, tale};
 use crate::ui::hud::bar::Tide;
 use crate::ui::hud::{Hud, Shown};
 use crate::ui::look::{
@@ -493,6 +493,8 @@ struct Banner {
     age: f32,
     stays: f32,
     urgent: bool,
+    /// Only says where the hero is.
+    name: bool,
 }
 
 fn herald(
@@ -504,6 +506,7 @@ fn herald(
     page: Res<State<crate::Page>>,
     alarm: Res<Alarm>,
     rig: Res<ViewRig>,
+    near: Res<Near>,
     hud: Query<Entity, With<Hud>>,
     mut heralds: ResMut<Heralds>,
     mut old: Query<(Entity, &mut Banner, &mut Fade, &mut UiTransform)>,
@@ -512,13 +515,15 @@ fn herald(
     // anything written over a place the eye has gone to see.
     let fight = alarm.rings();
     let hushed = fight || rig.away() > 0.02 || *page.get() != crate::Page::None;
+    // The words over what the hero can use need the place where names are written.
+    let used = near.thing.is_some();
     let mut busy = false;
-    if fight {
+    if fight || used {
         heralds.0.retain(|news| !matches!(news, News::Place(_)));
     }
     for (entity, mut banner, mut fade, mut place) in &mut old {
         banner.age += time.delta_secs();
-        if hushed && !(fight && banner.urgent) {
+        if hushed && !(fight && banner.urgent) || used && banner.name {
             banner.stays = banner.stays.min(banner.age + 0.35);
         }
         // Something else waits: what has been read makes room.
@@ -542,7 +547,7 @@ fn herald(
     }
     let hud = hud.single().ok();
     let next = heralds.0.iter().position(|news| match news {
-        News::Chapter => !hushed,
+        News::Chapter => !hushed && !used,
         _ => hud.is_some() && (!hushed || fight && news.urgent()),
     });
     let Some(news) = next.and_then(|next| heralds.0.remove(next)) else {
@@ -589,6 +594,7 @@ fn herald(
                 age: 0.0,
                 stays,
                 urgent: news.urgent(),
+                name: matches!(news, News::Chapter | News::Place(_)),
             },
             Fade(0.0),
             UiTransform::default(),

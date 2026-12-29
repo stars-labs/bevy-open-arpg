@@ -64,7 +64,7 @@ def crag(m):
         scan(m, forms[form], CLIFF, size, turn(UP, spin), 0.0 if y else size * 0.13, (x, y, z), squash=squash)
 
 
-@piece("log", variants=2)
+@piece("log", variants=2, foot=0.10)
 def log(m):
     k = int(m.name[-1])
     scan(m, "log" if k == 1 else "log_b", BARK, 3.6 if k == 1 else 4.3, None, 0.05, tint=0.8)

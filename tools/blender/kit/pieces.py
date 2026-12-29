@@ -1095,7 +1095,7 @@ def wheel(m, at, radius, spokes, missing):
     m.move(start, None, at)
 
 
-@piece("campfire", variants=1, fire=(0, 0.22, 0))
+@piece("campfire", variants=1, fire=(0, 0.22, 0), foot=0.05)
 def campfire(m):
     r = m.rng
     for i in range(11):

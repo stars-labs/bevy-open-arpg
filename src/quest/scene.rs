@@ -6,6 +6,7 @@ use super::things::{Awakened, Usable, Used, Waking};
 use super::{Journey, RiftNews};
 use crate::chapter::{ActiveChapter, ChapterId};
 use crate::combat::Kind;
+use crate::foe::Emerged;
 use crate::fx::{Form, Fx, Hue, Mark, Mote, Sign, Workshop, anywhere, flat, hue_of};
 use crate::hero::Hero;
 use crate::world::{Burning, Ground, ViewRig, place};
@@ -479,6 +480,7 @@ pub fn answer(
     mut used: MessageReader<Used>,
     mut woken: MessageReader<Awakened>,
     mut news: MessageReader<RiftNews>,
+    mut emerged: MessageReader<Emerged>,
     mut fx: Fx,
     hero: Query<&Transform, With<Hero>>,
     bosses: Query<&Transform, Without<Hero>>,
@@ -554,6 +556,14 @@ pub fn answer(
             }
             Thing::Folk(_) | Thing::Way { .. } => {}
         }
+    }
+    for Emerged(at) in emerged.read() {
+        fx.rubble(*at, 0.6, 8, 4.5);
+        fx.dust(*at, 1.0, 8);
+        fx.embers(*at + Vec3::Y * 0.6, 0.6, 14, ember);
+        fx.flashes
+            .add(*at + Vec3::Y * 0.9, ember.lamp, 420_000.0, 6.0, 0.6);
+        fx.shake(*at, 0.12);
     }
     for Awakened(boss) in woken.read() {
         let Ok(place) = bosses.get(*boss) else {

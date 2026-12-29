@@ -17,9 +17,9 @@ use crate::foe::Foe;
 use crate::hero::{Arsenal, FLASKS, Growth, Sheet, Stat};
 use crate::input::Intent;
 use crate::loot::{Gear, ROOM};
-use crate::quest::{self, Journey, Near, Thing, Usable};
+use crate::quest::{self, Journey, Near, Placing, Thing, Usable, sought};
 use crate::wish::Wish;
-use crate::world::{Ground, place, roads_from};
+use crate::world::{Ground, Outpost, place, roads_from};
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use chart::Feet;
@@ -394,7 +394,7 @@ impl Player {
     /// Decides what to do next while nobody fights.
     fn set_out(&mut self, world: &mut World, sight: &Sight) -> Option<Wish> {
         if self.now - self.mark.1 > 7.0 || self.tries > 4 {
-            self.give_up(sight);
+            self.give_up(world, sight);
         }
         if self.now < self.think {
             return None;
@@ -485,13 +485,13 @@ impl Player {
         let level = world.get::<Growth>(self.hero)?.level;
         let practised = self.person != Person::New;
         let business = self.has_business(world);
-        let wanted = |thing: &Thing| match thing {
+        let wanted = |own: &Placing| match &own.what {
             Thing::Chest { .. } | Thing::Page(_) => true,
             Thing::Shrine(_) => practised || journey.step > 2,
             Thing::Well => {
                 life < 0.85 || arsenal.flasks < FLASKS - 1.0 || {
                     // Whoever knows such games drinks once, to be able to come back here.
-                    practised && !journey.has_used("well")
+                    practised && !journey.has_used(own.at)
                 }
             }
             Thing::Rift { .. } => practised && level >= 4 && life > 0.7 && arsenal.flasks >= 2.0,
@@ -509,7 +509,7 @@ impl Player {
         };
         let things = self.things.iter(world);
         let near = things
-            .filter(|(_, own, _)| own.bar(journey).is_none() && wanted(&own.placing.what))
+            .filter(|(_, own, _)| own.bar(journey).is_none() && wanted(own.placing))
             .filter(|(_, own, place)| seen(&own.placing.what, place.translation.xz()))
             .map(|(thing, _, place)| (thing, place.translation.xz()))
             .filter(|(thing, _)| open(thing))
@@ -546,29 +546,38 @@ impl Player {
         if !self.road.is_empty() {
             return self.road.front().copied();
         }
+        let sought: Vec<Outpost> = sought(world.resource::<Journey>(), self.chapter).collect();
+        // Nobody leaves a place the story asks for before its guards have fallen.
+        if sought
+            .iter()
+            .any(|own| own.site.at.distance(sight.at) < 16.0)
+        {
+            return None;
+        }
+        let leaves = sought.iter().any(|own| own.exit.distance(sight.at) < 3.0);
         let here = (sight.at / 5.0).floor().as_ivec2();
-        if here != self.looked {
+        if here != self.looked || leaves {
             self.looked = here;
             let arsenal = world.get::<Arsenal>(self.hero)?;
             let level = world.get::<Growth>(self.hero)?.level;
             let fit = sight.life > 0.6 && arsenal.flasks >= 1.5;
             // Whoever knows such games first learns to fight.
-            if fit && (level > 2 || self.person == Person::New) {
+            let bold = fit && (level > 2 || self.person == Person::New);
+            if bold || leaves {
                 let journey = world.resource::<Journey>();
                 let map = place(self.chapter);
-                let is_exit = |at: Vec2| map.exits().any(|exit| exit.at().distance(at) < 1.0);
+                let is_exit = |at: Vec2| map.exits().any(|(_, exit)| exit.at().distance(at) < 1.0);
                 for (way, site) in roads_from(world, sight.at, PATH) {
                     let known = way[0].distance(sight.at) < SEEN || is_exit(way[0]);
-                    let done = journey.is_quiet(site.square) || self.weighed.contains(&site.square);
-                    if !known || done {
+                    let must = sought.iter().any(|own| own.site.square == site.square);
+                    let weighed = self.weighed.contains(&site.square) && !must;
+                    if !known || journey.is_quiet(site.square) || weighed || !(bold || must) {
                         continue;
                     }
                     self.weighed.push(site.square);
                     // The farther from the story, the less it tempts.
-                    if self
-                        .dice
-                        .chance(self.habits.curious / (1 + self.deep) as f32)
-                    {
+                    let share = self.habits.curious / (1 + self.deep) as f32;
+                    if must || self.dice.chance(share) {
                         self.deep += 1;
                         self.trail.extend(&way);
                         self.road = way.into_iter().chain([site.at]).collect();
@@ -676,11 +685,16 @@ impl Player {
     }
 
     /// Nothing moves any more: tries something else, and remembers where that was.
-    fn give_up(&mut self, sight: &Sight) {
+    fn give_up(&mut self, world: &World, sight: &Sight) {
+        let whom = match self.errand {
+            Some(Errand::Stalk(body)) => self.foes.get(world, body).ok(),
+            _ => None,
+        };
+        let whom = whom.map(|(_, foe, _, there)| format!(" {} {:.1}", foe.id, there.translation));
         self.snags.push(Snag {
             time: self.now,
             at: sight.at,
-            what: format!("{:?}", self.errand),
+            what: format!("{:?}{}", self.errand, whom.unwrap_or_default()),
         });
         self.mark.1 = self.now;
         self.tries = 0;

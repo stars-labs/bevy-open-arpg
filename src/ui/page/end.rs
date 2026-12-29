@@ -240,12 +240,26 @@ pub fn told(root: &mut ChildSpawnerCommands, open: &Open) {
                 });
             }
         });
-        kit.button(
-            c,
-            L("回到标题", "Back to the Title").get(),
-            Act::Wish(Wish::Leave),
-            kit.of(320.0, 230.0),
-            true,
+        c.spawn(Node {
+            flex_wrap: FlexWrap::Wrap,
+            justify_content: JustifyContent::Center,
+            row_gap: Val::Px(8.0),
+            ..row(kit.of(16.0, 10.0))
+        })
+        .with_children(|ways| {
+            for (words, wish) in [
+                (L("再走一次这条路", "Walk the Road Again"), Wish::Again),
+                (L("回到标题", "Back to the Title"), Wish::Leave),
+            ] {
+                let wide = kit.of(300.0, 200.0);
+                kit.button(ways, words.get(), Act::Wish(wish), wide, true);
+            }
+        });
+        let more = L(
+            "你带着一切上路，而死者也随你变强。",
+            "You keep all you have, and the dead have grown with you.",
         );
+        let ink = kit.text(16.0).of(DIM).lit();
+        c.spawn(kit.write(if upright { ink.centred() } else { ink }, more.get()));
     });
 }
