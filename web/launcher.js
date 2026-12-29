@@ -4,9 +4,10 @@ const copy = {
   en: {intro:'Descend into the Ashen Reliquary. Shape your build. Defy the Hollow.', start:'Begin journey', loading:'Preparing…', ready:'Choose your descent.', resources:'Preparing saved resources…', engine:'Starting the engine…', world:'Preparing the menu…', error:'Unable to start. Check your connection and try again.', retry:'Retry', gpu:'WebGPU is unavailable. Try a browser with WebGPU support.', download:(a,b)=>`Engine · ${a}${b ? ' / '+b : ''} MB`},
   'zh-CN': {intro:'踏入灰烬圣所，构筑流派，挑战空洞之主。', start:'开始旅程', loading:'准备中…', ready:'选择你的远征。', resources:'正在准备已保存的资源…', engine:'正在启动引擎…', world:'正在准备主菜单…', error:'启动失败，请检查网络后重试。', retry:'重试', gpu:'当前浏览器无法使用 WebGPU，请换用支持 WebGPU 的浏览器。', download:(a,b)=>`引擎 · ${a}${b ? ' / '+b : ''} MB`},
 };
-let language='en', phase='ready', busy=false, engineStarted=false, received=0, total=0;
-try { language=new URLSearchParams(location.search).get('lang') || localStorage.getItem('open-arpg-language') || 'en'; } catch {}
-if (!copy[language]) language='en';
+const spoken=/^zh/i.test(navigator.language||'')?'zh-CN':'en';
+let language=spoken, phase='ready', busy=false, engineStarted=false, received=0, total=0;
+try { language=new URLSearchParams(location.search).get('lang') || localStorage.getItem('open-arpg-language') || spoken; } catch {}
+if (!copy[language]) language=spoken;
 function render() {
   const t=copy[language];
   document.documentElement.lang=language;
