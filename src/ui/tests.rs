@@ -12,15 +12,15 @@ use super::tip::{Facts, Tip};
 use super::title::Books;
 use crate::chapter::ChapterId;
 use crate::data::load_ron;
-use crate::hero::{ClassId, branches};
+use crate::hero::{ClassId, Hero, branches};
 use crate::lang::{Both, Lang};
 use crate::loot::{Gear, Place};
 use crate::options::Options;
-use crate::quest::{Journey, Speech};
+use crate::quest::{Journey, Speech, Usable};
 use crate::record::Record;
 use crate::settings::Settings;
 use crate::wish::Wish;
-use crate::world::{ViewRig, place};
+use crate::world::{ViewRig, find_site, place};
 use crate::{GameState, Page, app};
 use bevy::camera::RenderTargetInfo;
 use bevy::ecs::hierarchy::ChildOf;
@@ -148,6 +148,16 @@ impl Room {
         journey.note_use("well");
         world.insert_resource(journey);
         self.rest();
+    }
+
+    /// How often a sign is seen.
+    fn signs(&mut self, name: &str) -> usize {
+        let world = self.app.world_mut();
+        let rect = world.resource::<Look>().sign_image(name, Color::WHITE).rect;
+        let mut all = world.query::<(&ImageNode, &InheritedVisibility)>();
+        let seen =
+            |(image, shown): &(&ImageNode, &InheritedVisibility)| image.rect == rect && shown.get();
+        all.iter(world).filter(seen).count()
     }
 
     fn go(&mut self, state: GameState) {
@@ -667,6 +677,29 @@ fn a_hero_who_owns_nothing_can_open_every_page() {
         room.window(WINDOWS[0], Lang::Chinese);
     }
     assert!(faults.is_empty(), "{}\n{}", faults.len(), faults.join("\n"));
+}
+
+/// What is found out in the wilderness stands at no named place of the map.
+#[test]
+fn a_chest_of_the_wilderness_is_marked_on_the_round_map() {
+    let mut room = Room::new(ClassId::Warden);
+    let world = room.app.world_mut();
+    let site = find_site(world, "chapel", Vec2::ZERO).expect("a chapel");
+    let (chest, _) = site.chest().expect("its chest");
+    let mut heroes = world.query_filtered::<&mut Transform, With<Hero>>();
+    let mut hero = heroes.single_mut(world).expect("the hero");
+    hero.translation = Vec3::new(chest.x + 2.0, hero.translation.y, chest.y);
+    // The land around is built first.
+    let start = Instant::now();
+    let mut things = world.query_filtered::<&Transform, With<Usable>>();
+    let there = |at: &Transform| at.translation.xz().distance(chest) < 0.1;
+    while !things.iter(room.app.world()).any(there) {
+        assert!(start.elapsed().as_secs() < 60, "no chest stands there");
+        room.app.update();
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    room.rest();
+    assert_eq!(room.signs("chest"), 1);
 }
 
 /// The characters a font file has a sign for.

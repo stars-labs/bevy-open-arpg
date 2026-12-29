@@ -109,9 +109,10 @@ impl Atlas {
         .reduce(|all, square| all.union(square))
     }
 
-    /// Whether the hero has seen a spot of the chart.
+    /// Whether nothing speaks against a sign there: the hero has seen the spot, or it lies
+    /// beyond the chart, where only what is near is there at all.
     pub fn knows(&self, at: Vec2) -> bool {
-        self.cell(at).is_some_and(|cell| self.cells[cell] > 0.0)
+        self.cell(at).is_none_or(|cell| self.cells[cell] > 0.0)
     }
 }
 
@@ -427,7 +428,7 @@ fn mark(
     chapter: Res<ActiveChapter>,
     journey: Res<Journey>,
     hero: Query<&Transform, With<Hero>>,
-    things: Query<&Usable>,
+    things: Query<(&Usable, &Transform)>,
     mut pins: Query<(
         &Pin,
         &mut Node,
@@ -445,8 +446,8 @@ fn mark(
     let dots = glass / reach(&form);
     let small = if form.touch { 0.72 } else { 1.0 };
     let mut signs = Vec::new();
-    for thing in &things {
-        let at = turned(thing.placing.spot(map).0);
+    for (thing, there) in &things {
+        let at = turned(there.translation.xz());
         let away = (at - here) * dots;
         let gone = thing.used.is_some() && !matches!(thing.placing.what, Thing::Well);
         if gone || away.length() > glass - 9.0 * small || !atlas.knows(at) {
