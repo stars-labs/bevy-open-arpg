@@ -4,7 +4,7 @@
 use super::Errand;
 use crate::chapter::ChapterId;
 use crate::foe::{Role, foe_kind, number_of};
-use crate::quest::{Bar, Journey, Thing, Want, tale};
+use crate::quest::{Bar, Journey, RIFT_PACK, Thing, Want, tale};
 use crate::world::{Pack, place};
 use bevy::prelude::*;
 
@@ -92,7 +92,7 @@ impl Story<'_> {
         let called = self
             .foes
             .iter()
-            .filter(|foe| foe.id == guard || (font && foe.at.distance(source.at) < 30.0));
+            .filter(|foe| foe.id == guard || (font && foe.pack == RIFT_PACK));
         match self.nearest(called, |foe| foe.at) {
             Some(foe) => Some((Errand::Stalk(foe.body), false)),
             None => self.use_of(&calls),

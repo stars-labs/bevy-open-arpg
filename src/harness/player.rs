@@ -198,6 +198,8 @@ pub struct Player {
     quiet: f32,
     hero: Entity,
     errand: Option<Errand>,
+    /// Until when something beside the way is gone for; 0 if the errand is the story's.
+    keep: f32,
     /// When the errand is thought over, and what has been given up until when.
     think: f32,
     dropped: HashMap<Entity, f32>,
@@ -253,6 +255,7 @@ impl Player {
             quiet: 10.0,
             hero,
             errand: None,
+            keep: 0.0,
             think: 0.0,
             dropped: HashMap::default(),
             road: VecDeque::new(),
@@ -395,7 +398,12 @@ impl Player {
         self.dropped.retain(|_, until| *until > self.now);
         // What was begun is finished, as long as it is there.
         let still = match self.errand {
-            Some(Errand::Fetch(thing, _)) => sight.lying.iter().any(|own| own.body == thing),
+            Some(Errand::Fetch(thing, _)) => self.goes_on(thing, world.get_entity(thing).is_ok()),
+            Some(Errand::Stalk(body)) => {
+                let found = self.foes.get(world, body);
+                let lives = found.is_ok_and(|(_, _, vitals, _)| !vitals.dead);
+                self.goes_on(body, lives)
+            }
             Some(Errand::Use(thing, _)) => {
                 let journey = world.resource::<Journey>();
                 let found = self.things.get(world, thing);
@@ -407,9 +415,11 @@ impl Player {
         if still {
             return None;
         }
+        self.keep = 0.0;
         let near = self.near_errand(world, sight);
         if near.is_some() || self.quiet < self.habits.breath {
             self.take_on(near);
+            self.keep = self.now + 9.0;
             return None;
         }
         if let Some(next) = self.wander(world, sight) {
@@ -425,6 +435,16 @@ impl Player {
         }
         self.take_on(next.map(|(errand, _)| errand));
         None
+    }
+
+    /// Somebody or something beside the way is gone for until the hero is there, even if it
+    /// leaves the picture meanwhile. What takes too long is let be.
+    fn goes_on(&mut self, own: Entity, there: bool) -> bool {
+        let late = self.now > self.keep;
+        if there && late && self.keep > 0.0 {
+            self.dropped.insert(own, self.now + 30.0);
+        }
+        there && !late
     }
 
     fn take_on(&mut self, errand: Option<Errand>) {

@@ -12,7 +12,7 @@ use crate::world::Ground;
 use bevy::prelude::*;
 
 /// Those who come out of a rift fight together.
-const PACK: u32 = BOSS_PACK + 1;
+pub const RIFT_PACK: u32 = BOSS_PACK + 1;
 const WAVES: u32 = 3;
 /// Seconds before a wave, and until the rift closes by itself.
 const BREATH: f32 = 1.6;
@@ -69,7 +69,7 @@ pub fn pour(
     for (entity, thing, mut rift, place) in &mut rifts {
         let living = || {
             foes.iter()
-                .filter(|(_, foe, v)| foe.pack == PACK && !v.dead)
+                .filter(|(_, foe, v)| foe.pack == RIFT_PACK && !v.dead)
         };
         rift.left -= dt;
         if rift.left <= 0.0 {
@@ -114,7 +114,7 @@ pub fn pour(
             let place = foe::Place {
                 at: ground.free_near(middle.xz() + way * dice.between(4.0, 6.5), 0.5),
                 level: rift.level,
-                pack: PACK,
+                pack: RIFT_PACK,
                 facing: (-way.x).atan2(-way.y),
                 rank: if rift.wave == WAVES && i == 0 {
                     Rank::Champion

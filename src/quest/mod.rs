@@ -8,6 +8,8 @@ mod tale;
 mod things;
 
 pub use folk::{person, speaker};
+#[cfg(feature = "harness")]
+pub use rift::RIFT_PACK;
 pub use rift::{RiftNews, Torn};
 pub use speech::{Speech, Voice};
 pub use tale::{Orders, Tale, Thing, Want, tale};
