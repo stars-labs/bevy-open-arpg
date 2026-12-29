@@ -1,0 +1,675 @@
+//! Above the middle: the boss, the enemy that is meant, the rift's clock, and great news.
+
+use crate::chapter::ActiveChapter;
+use crate::combat::Vitals;
+use crate::foe::{Curse, Foe, Mind, Rank};
+use crate::hero::{Focus, Risen, Skill};
+use crate::lang::L;
+use crate::quest::{Advanced, Journey, RiftNews, Torn, tale};
+use crate::ui::hud::bar::Tide;
+use crate::ui::hud::{Hud, Shown};
+use crate::ui::look::{
+    BLOOD, BONE, COLD, DIM, EMBER, Fill, Form, GOLD, Ink, Look, around, column, middle, row, spot,
+};
+use crate::ui::motion::{Comes, Goes, settle};
+use crate::ui::paint::{Fade, Feed};
+use crate::ui::parts::gilded;
+use crate::ui::tip::{Tip, slot_key, slot_name};
+use bevy::prelude::*;
+use std::collections::VecDeque;
+
+pub fn plugin(app: &mut App) {
+    app.init_resource::<Heralds>()
+        .add_message::<News>()
+        .add_systems(OnEnter(crate::GameState::Playing), set_out)
+        .add_systems(
+            Update,
+            (
+                listen.before(Shown),
+                (bosses, aimed, rift, herald)
+                    .after(Shown)
+                    .run_if(any_with_component::<Hud>),
+            )
+                .run_if(in_state(crate::GameState::Playing)),
+        );
+}
+
+/// The colour of a name.
+pub fn colour_of(rank: Rank) -> Color {
+    match rank {
+        Rank::Common => BONE,
+        Rank::Champion => COLD,
+        Rank::Elite => GOLD,
+        Rank::Boss => EMBER,
+    }
+}
+
+fn colour_of_curse(curse: Curse) -> Color {
+    let light = curse.light();
+    let most = light.max_element();
+    let soft = (light / most).lerp(Vec3::splat(0.9), 0.32);
+    Color::srgb(soft.x, soft.y, soft.z)
+}
+
+// ---- the boss
+
+/// The bar of a boss, and how long it stays after the end.
+#[derive(Component)]
+struct BossBar {
+    of: Entity,
+    stays: f32,
+}
+
+#[derive(Component)]
+struct BossFill;
+
+fn bosses(
+    mut commands: Commands,
+    time: Res<Time>,
+    look: Res<Look>,
+    form: Res<Form>,
+    hud: Single<Entity, With<Hud>>,
+    foes: Query<(Entity, &Foe, &Vitals, &Mind)>,
+    mut bars: Query<(Entity, &mut BossBar), Without<Goes>>,
+    mut fills: Query<(&mut Tide, &mut Feed), With<BossFill>>,
+) {
+    for (entity, mut bar) in &mut bars {
+        let foe = foes.get(bar.of);
+        let (share, barrier) = match &foe {
+            Ok((_, _, vitals, _)) if !vitals.dead => (vitals.share(), vitals.barrier / vitals.most),
+            _ => (0.0, 0.0),
+        };
+        for (mut tide, mut feed) in &mut fills {
+            tide.follow(share.clamp(0.0, 1.0), time.delta_secs());
+            *feed = tide.bar(barrier.clamp(0.0, 1.0), 0.0, 0.0, 0.92);
+        }
+        if share <= 0.0 {
+            bar.stays -= time.delta_secs();
+            if bar.stays <= 0.0 {
+                commands
+                    .entity(entity)
+                    .try_remove::<Comes>()
+                    .try_insert(Goes::to(0.0, -14.0).within(0.5));
+            }
+        }
+    }
+    if !bars.is_empty() {
+        return;
+    }
+    let awake = foes
+        .iter()
+        .find(|(_, foe, vitals, mind)| foe.rank == Rank::Boss && !vitals.dead && mind.fights());
+    let Some((boss, foe, ..)) = awake else {
+        return;
+    };
+    let k = if form.touch {
+        (form.size.x / 1400.0).clamp(0.34, 0.5)
+    } else {
+        1.0
+    };
+    let piece = look.known("boss");
+    let fill = piece.spot("fill");
+    let size = piece.size * k;
+    let name_size = if form.touch { 15.0 } else { 25.0 };
+    let bar = commands
+        .spawn((
+            Name::new("Boss"),
+            Node {
+                align_items: AlignItems::Center,
+                ..spot(
+                    (form.size.x - size.x) / 2.0,
+                    if form.touch { 2.0 } else { 14.0 },
+                    size.x,
+                    size.y,
+                )
+            },
+            BossBar {
+                of: boss,
+                stays: 1.6,
+            },
+            Comes::from(0.0, -30.0).within(0.4),
+        ))
+        .with_children(|b| {
+            b.spawn((
+                spot(
+                    (fill.x - fill.z) * k,
+                    fill.y * k - 8.0 * k,
+                    fill.z * 2.0 * k,
+                    16.0 * k,
+                ),
+                look.gauge(Fill::Life),
+                Feed::default(),
+                Tide::default(),
+                BossFill,
+            ));
+            b.spawn(look.scaled("boss", size / 2.0, k));
+            for turn in &foe.kind.turns {
+                let at = Vec2::new(fill.x - fill.z + fill.z * 2.0 * turn.below, fill.y) * k;
+                b.spawn((
+                    look.scaled("notch", at, k),
+                    Tip::Words(L("它在此时变招", "Here it changes its ways"), None),
+                ));
+            }
+            b.spawn(Node {
+                justify_content: JustifyContent::Center,
+                ..spot(-60.0, size.y - 10.0 * k, size.x + 120.0, name_size * 1.4)
+            })
+            .with_child((
+                look.write(
+                    Ink::title(name_size).of(GOLD).lit().one_line(),
+                    foe.kind.name.get(),
+                ),
+                gilded(),
+            ));
+        })
+        .id();
+    commands.entity(*hud).add_child(bar);
+}
+
+// ---- the enemy that is meant
+
+#[derive(Component)]
+struct Aimed {
+    of: Entity,
+    idle: f32,
+}
+
+#[derive(Component)]
+struct AimedFill;
+
+/// Seconds the bar of an enemy stays after the player has turned away.
+const LINGERS: f32 = 0.9;
+
+fn aimed(
+    mut commands: Commands,
+    time: Res<Time>,
+    look: Res<Look>,
+    form: Res<Form>,
+    focus: Res<Focus>,
+    hud: Single<Entity, With<Hud>>,
+    foes: Query<(&Foe, &Vitals)>,
+    bosses: Query<(), With<BossBar>>,
+    mut old: Query<(Entity, &mut Aimed, &mut Fade), Without<Goes>>,
+    mut fills: Query<(&mut Tide, &mut Feed), With<AimedFill>>,
+) {
+    let meant = focus
+        .foe
+        .filter(|foe| bosses.is_empty() && foes.get(*foe).is_ok_and(|(_, v)| !v.dead));
+    let mut stands = false;
+    for (entity, mut aimed, mut fade) in &mut old {
+        aimed.idle = if meant == Some(aimed.of) {
+            0.0
+        } else {
+            aimed.idle + time.delta_secs()
+        };
+        let other = meant.is_some_and(|foe| foe != aimed.of) || !bosses.is_empty();
+        let share = foes.get(aimed.of).map_or(
+            0.0,
+            |(_, vitals)| {
+                if vitals.dead { 0.0 } else { vitals.share() }
+            },
+        );
+        for (mut tide, mut feed) in &mut fills {
+            tide.follow(share.clamp(0.0, 1.0), time.delta_secs());
+            *feed = tide.bar(0.0, 0.0, 0.0, 0.85);
+        }
+        if other {
+            commands.entity(entity).try_despawn();
+            continue;
+        }
+        stands = true;
+        // Comes at once, goes softly.
+        let step = time.delta_secs() / if aimed.idle == 0.0 { 0.12 } else { 0.35 };
+        fade.0 = if aimed.idle < LINGERS {
+            (fade.0 + step).min(1.0)
+        } else {
+            fade.0 - step
+        };
+        if fade.0 <= 0.0 {
+            commands.entity(entity).try_despawn();
+        }
+    }
+    let Some(of) = meant.filter(|_| !stands) else {
+        return;
+    };
+    let Ok((foe, _)) = foes.get(of) else {
+        return;
+    };
+    let (wide, high, size, top) = if form.touch {
+        (190.0, 9.0, 13.0, 6.0)
+    } else {
+        (300.0, 12.0, 20.0, 24.0)
+    };
+    let place = commands
+        .spawn((
+            Name::new("Aimed"),
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px((form.size.x - 520.0) / 2.0),
+                top: Val::Px(top),
+                width: Val::Px(520.0),
+                align_items: AlignItems::Center,
+                ..column(size * 0.22)
+            },
+            Aimed { of, idle: 0.0 },
+            Fade(if old.is_empty() { 0.0 } else { 1.0 }),
+        ))
+        .with_children(|a| {
+            a.spawn(row(size * 0.4)).with_children(|n| {
+                let name = foe.kind.name.get();
+                let ink = Ink::strong(size).of(colour_of(foe.rank)).lit().one_line();
+                n.spawn(look.write(ink, name));
+                let ink = Ink::text(size * 0.82).of(DIM).lit().one_line();
+                n.spawn(look.write(ink, foe.level.to_string()));
+            });
+            a.spawn(Node {
+                width: Val::Px(wide),
+                height: Val::Px(high),
+                ..default()
+            })
+            .with_children(|g| {
+                g.spawn((
+                    middle(),
+                    look.gauge(Fill::Life),
+                    Feed::default(),
+                    Tide::default(),
+                    AimedFill,
+                ));
+                g.spawn(look.rim("gauge", Vec2::new(8.0, 9.0)));
+            });
+            let curses: Vec<Curse> = foe.curses.iter().flatten().copied().collect();
+            if !curses.is_empty() {
+                a.spawn(row(size * 0.7)).with_children(|c| {
+                    for curse in curses {
+                        let ink = Ink::text(size * 0.80).of(colour_of_curse(curse));
+                        c.spawn(look.write(ink.lit().one_line(), curse.word().get()));
+                    }
+                });
+            }
+        })
+        .id();
+    commands.entity(*hud).add_child(place);
+}
+
+// ---- the rift
+
+#[derive(Component)]
+struct RiftClock(u32);
+
+#[derive(Component)]
+struct RiftFill;
+
+#[derive(Component)]
+struct RiftTime;
+
+/// How much time is left before the rift closes by itself.
+fn rift(
+    mut commands: Commands,
+    look: Res<Look>,
+    form: Res<Form>,
+    hud: Single<Entity, With<Hud>>,
+    torn: Query<&Torn>,
+    old: Query<(Entity, &RiftClock), Without<Goes>>,
+    mut fills: Query<&mut Feed, With<RiftFill>>,
+    mut words: Query<&mut Text, With<RiftTime>>,
+    mut most: Local<f32>,
+) {
+    let Ok(torn) = torn.single() else {
+        for (entity, _) in &old {
+            commands
+                .entity(entity)
+                .try_remove::<Comes>()
+                .try_insert(Goes::to(0.0, -14.0).within(0.3));
+        }
+        *most = 0.0;
+        return;
+    };
+    *most = most.max(torn.left);
+    for mut feed in &mut fills {
+        let share = (torn.left / *most).clamp(0.0, 1.0);
+        feed.set_if_neq(Feed([1.0, share, share, 0.0, 0.0, 1.0, 0.0, 0.85]));
+    }
+    for mut text in &mut words {
+        let say = format!("{:.0}", torn.left.ceil());
+        if text.0 != say {
+            text.0 = say;
+        }
+    }
+    let mut stands = false;
+    for (entity, clock) in &old {
+        if clock.0 == torn.wave {
+            stands = true;
+        } else {
+            commands.entity(entity).try_despawn();
+        }
+    }
+    if stands {
+        return;
+    }
+    let (wide, size, top) = if form.touch {
+        (150.0, 13.0, 54.0)
+    } else {
+        (260.0, 18.0, 112.0)
+    };
+    let clock = commands
+        .spawn((
+            Name::new("Rift"),
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px((form.size.x - 520.0) / 2.0),
+                top: Val::Px(top),
+                width: Val::Px(520.0),
+                justify_content: JustifyContent::Center,
+                ..row(size * 0.7)
+            },
+            RiftClock(torn.wave),
+            Tip::Words(
+                L(
+                    "在裂隙合上之前击败猎手",
+                    "Defeat the hunters before the rift closes",
+                ),
+                None,
+            ),
+            Comes::from(0.0, -14.0),
+        ))
+        .with_children(|r| {
+            r.spawn(look.sign("rift", size * 1.7, EMBER));
+            let wave = format!("{}/{}", torn.wave.max(1), Torn::waves());
+            r.spawn(look.write(Ink::strong(size).of(BONE).lit().one_line(), wave));
+            r.spawn((
+                Node {
+                    width: Val::Px(wide),
+                    height: Val::Px(size * 0.5),
+                    ..default()
+                },
+                look.gauge(Fill::Learning),
+                Feed::default(),
+                RiftFill,
+            ));
+            r.spawn((
+                look.write(Ink::strong(size).of(GOLD).lit().one_line(), ""),
+                RiftTime,
+            ));
+        })
+        .id();
+    commands.entity(*hud).add_child(clock);
+}
+
+// ---- news
+
+/// Something the player hears of in large letters.
+#[derive(Message, Clone, Debug)]
+pub enum News {
+    /// A chapter begins.
+    Chapter,
+    Place(String),
+    Level {
+        level: u32,
+        skill: Option<&'static Skill>,
+        point: bool,
+    },
+    /// A step of the story is done; what comes next.
+    Step(String),
+    Wave(u32),
+    Closed(bool),
+}
+
+/// What is still to be told.
+#[derive(Resource, Default)]
+struct Heralds(VecDeque<News>);
+
+/// A hero who has just come sees where; one who comes back sees only the place.
+fn set_out(journey: Res<Journey>, mut heralds: ResMut<Heralds>) {
+    heralds.0.clear();
+    if journey.step == 0 {
+        heralds.0.push_back(News::Chapter);
+    }
+}
+
+fn listen(
+    chapter: Res<ActiveChapter>,
+    journey: Res<Journey>,
+    mut news: MessageReader<News>,
+    mut risen: MessageReader<Risen>,
+    mut advanced: MessageReader<Advanced>,
+    mut rifts: MessageReader<RiftNews>,
+    mut heralds: ResMut<Heralds>,
+) {
+    for risen in risen.read() {
+        // Several levels at once are one piece of news.
+        heralds.0.retain(|news| !matches!(news, News::Level { .. }));
+        heralds.0.push_back(News::Level {
+            level: risen.level,
+            skill: risen.skill,
+            point: risen.point,
+        });
+    }
+    for _ in advanced.read() {
+        heralds.0.retain(|news| !matches!(news, News::Step(_)));
+        let next = tale(chapter.0).steps.get(journey.step);
+        let next = next.map_or("", |step| step.goal.get());
+        heralds.0.push_back(News::Step(next.to_string()));
+    }
+    for news in rifts.read() {
+        heralds.0.push_back(match news {
+            RiftNews::Wave(wave) => News::Wave(*wave),
+            RiftNews::Won => News::Closed(true),
+            RiftNews::Lost => News::Closed(false),
+        });
+    }
+    for news in news.read() {
+        // A place is not worth waiting for.
+        if !matches!(news, News::Place(_)) || heralds.0.is_empty() {
+            heralds.0.push_back(news.clone());
+        }
+    }
+}
+
+/// A banner, how old it is and how long it stays.
+#[derive(Component)]
+struct Banner {
+    age: f32,
+    stays: f32,
+}
+
+fn herald(
+    mut commands: Commands,
+    time: Res<Time>,
+    look: Res<Look>,
+    form: Res<Form>,
+    chapter: Res<ActiveChapter>,
+    hud: Single<Entity, With<Hud>>,
+    mut heralds: ResMut<Heralds>,
+    mut old: Query<(Entity, &mut Banner, &mut Fade, &mut UiTransform)>,
+) {
+    let mut busy = false;
+    for (entity, mut banner, mut fade, mut place) in &mut old {
+        banner.age += time.delta_secs();
+        // Something else waits: what has been read makes room.
+        let stays = if heralds.0.is_empty() {
+            banner.stays
+        } else {
+            banner.stays.min(1.7)
+        };
+        let come = settle(banner.age / 0.30);
+        let go = ((stays - banner.age) / 0.35).clamp(0.0, 1.0);
+        fade.0 = come * go;
+        place.scale = Vec2::splat(1.05 - 0.05 * come);
+        if banner.age >= stays {
+            commands.entity(entity).try_despawn();
+        } else {
+            busy = true;
+        }
+    }
+    if busy {
+        return;
+    }
+    let Some(news) = heralds.0.pop_front() else {
+        return;
+    };
+    let k = if form.touch { 0.56 } else { 1.0 };
+    let stays = match news {
+        News::Chapter => 5.0,
+        News::Place(_) | News::Wave(_) => 2.4,
+        _ => 3.4,
+    };
+    let dark = Color::srgba(0.004, 0.005, 0.010, 0.62);
+    let clear = Color::srgba(0.004, 0.005, 0.010, 0.0);
+    let place = commands
+        .spawn((
+            Name::new("Banner"),
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px((form.size.x - 980.0 * k) / 2.0),
+                top: Val::Px(if form.touch { 72.0 } else { 148.0 }),
+                width: Val::Px(980.0 * k),
+                padding: UiRect::axes(Val::Px(60.0 * k), Val::Px(30.0 * k)),
+                align_items: AlignItems::Center,
+                ..column(6.0 * k)
+            },
+            BackgroundGradient::from(RadialGradient {
+                position: UiPosition::CENTER,
+                shape: RadialGradientShape::Ellipse(Val::Percent(50.0), Val::Percent(50.0)),
+                stops: vec![
+                    ColorStop::percent(dark, 0.0),
+                    ColorStop::percent(dark.with_alpha(0.40), 45.0),
+                    ColorStop::percent(clear, 100.0),
+                ],
+                ..default()
+            }),
+            Banner { age: 0.0, stays },
+            Fade(0.0),
+            UiTransform::default(),
+        ))
+        .with_children(|b| {
+            let small = |words: &str, colour| {
+                look.write(
+                    Ink::text(21.0 * k.max(0.62)).of(colour).lit().centred(),
+                    words,
+                )
+            };
+            let large = |words: &str, size: f32| {
+                (
+                    look.write(Ink::title(size * k).of(GOLD).lit().one_line(), words),
+                    gilded(),
+                )
+            };
+            match &news {
+                News::Chapter => {
+                    let number = match chapter.0 {
+                        crate::chapter::ChapterId::AshenReliquary => L("第一章", "Chapter One"),
+                        crate::chapter::ChapterId::HollowBastion => L("第二章", "Chapter Two"),
+                    };
+                    b.spawn(small(number.get(), DIM));
+                    b.spawn(large(tale(chapter.0).title.get(), 62.0));
+                    flourish(b, &look, k);
+                    b.spawn(small(tale(chapter.0).tale.get(), BONE));
+                }
+                News::Place(name) => {
+                    b.spawn(large(name, 46.0));
+                    flourish(b, &look, k);
+                }
+                News::Level {
+                    level,
+                    skill,
+                    point,
+                } => {
+                    let words = match crate::lang::Lang::current() {
+                        crate::lang::Lang::Chinese => format!("{level} 级"),
+                        crate::lang::Lang::English => format!("Level {level}"),
+                    };
+                    b.spawn(large(&words, 52.0));
+                    flourish(b, &look, k);
+                    if let Some(skill) = skill {
+                        gained(b, &look, k, skill);
+                    } else if *point {
+                        let words = L("获得一点天赋", "One talent point to spend");
+                        b.spawn(row(10.0 * k)).with_children(|r| {
+                            r.spawn(look.sign("skills", 30.0 * k, GOLD));
+                            r.spawn(small(words.get(), BONE));
+                        });
+                    }
+                }
+                News::Step(next) => {
+                    b.spawn(small(L("已达成", "It is done").get(), GOLD));
+                    flourish(b, &look, k);
+                    if !next.is_empty() {
+                        b.spawn(look.write(
+                            Ink::strong(29.0 * k.max(0.6)).of(BONE).lit().centred(),
+                            next.clone(),
+                        ));
+                    }
+                }
+                News::Wave(wave) => {
+                    let words = match crate::lang::Lang::current() {
+                        crate::lang::Lang::Chinese => format!("第 {wave} 波"),
+                        crate::lang::Lang::English => format!("Wave {wave}"),
+                    };
+                    b.spawn(large(&words, 44.0));
+                    flourish(b, &look, k);
+                }
+                News::Closed(won) => {
+                    let (words, colour) = if *won {
+                        (L("裂隙已合上", "The rift is closed"), GOLD)
+                    } else {
+                        (L("裂隙吞没了一切", "The rift has swallowed it all"), BLOOD)
+                    };
+                    let ink = Ink::title(44.0 * k).of(colour).lit().one_line();
+                    b.spawn(look.write(ink, words.get()));
+                    flourish(b, &look, k);
+                }
+            }
+        })
+        .id();
+    commands.entity(*hud).add_child(place);
+}
+
+fn flourish(parent: &mut ChildSpawnerCommands, look: &Look, k: f32) {
+    let piece = look.known("flourish");
+    let size = piece.size * k * 0.72;
+    parent
+        .spawn(Node {
+            width: Val::Px(size.x),
+            height: Val::Px(size.y),
+            flex_shrink: 0.0,
+            ..default()
+        })
+        .with_child(look.scaled("flourish", size / 2.0, k * 0.72));
+}
+
+/// The skill a level has opened, with its key.
+fn gained(parent: &mut ChildSpawnerCommands, look: &Look, k: f32, skill: &'static Skill) {
+    parent.spawn(row(16.0 * k)).with_children(|r| {
+        let side = 76.0 * k;
+        r.spawn(Node {
+            width: Val::Px(side),
+            height: Val::Px(side),
+            ..default()
+        })
+        .with_children(|s| {
+            let half = look.known("round_m").spot("glass").z * k + 1.0;
+            s.spawn((
+                around(Vec2::splat(side / 2.0), half),
+                MaterialNode(look.skills.clone()),
+                Feed([
+                    1.0,
+                    look.skill_index(skill.id),
+                    0.0,
+                    1.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                ]),
+            ));
+            s.spawn(look.scaled("round_m", Vec2::splat(side / 2.0), k));
+        });
+        r.spawn(column(2.0)).with_children(|c| {
+            let ink = Ink::strong(25.0 * k.max(0.6)).of(BONE).lit().one_line();
+            c.spawn(look.write(ink, skill.name.get()));
+            let words = format!("{}  {}", slot_name(skill.slot).get(), slot_key(skill.slot));
+            let ink = Ink::text(18.0 * k.max(0.66)).of(DIM).lit().one_line();
+            c.spawn(look.write(ink, words));
+        });
+    });
+}

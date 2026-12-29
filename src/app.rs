@@ -4,7 +4,7 @@ use crate::chapter::{ActiveChapter, ChapterId};
 use crate::options::{Options, RenderProfile, Smoke};
 use crate::settings::{Quality, Settings};
 use crate::{
-    GameState, Page, actor, combat, foe, fx, hero, input, loot, quest, record, settings, sound,
+    GameState, Page, actor, combat, foe, fx, hero, input, loot, quest, record, settings, sound, ui,
     wish, world,
 };
 use bevy::anti_alias::AntiAliasPlugin;
@@ -103,6 +103,9 @@ pub(crate) fn build(options: Options) -> App {
             actor::ActorRenderPlugin,
             fx::FxPlugin,
             quest::QuestRenderPlugin,
+            ui::InterfacePlugin {
+                touch: options.touch,
+            },
         ))
         .add_systems(Startup, camera)
         .add_systems(Update, fit_quality.run_if(resource_changed::<Settings>));
@@ -300,9 +303,12 @@ fn fit_quality(
 fn finish_loading(
     stacking: Option<Res<world::Stacking>>,
     drawn: Option<Res<world::KitMeshes>>,
+    interface: Option<Res<ui::Ready>>,
     mut next: ResMut<NextState<GameState>>,
 ) {
-    if world::loaded(stacking.as_deref(), drawn.as_deref()) >= 1.0 {
+    if world::loaded(stacking.as_deref(), drawn.as_deref()) >= 1.0
+        && interface.is_none_or(|ready| ready.0 >= 1.0)
+    {
         next.set(GameState::Menu);
     }
 }

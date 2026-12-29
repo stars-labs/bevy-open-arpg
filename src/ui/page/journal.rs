@@ -1,0 +1,402 @@
+//! The way so far: the map in ink, what is to be done, wells to go to, and what was read.
+
+use super::{Open, block, list, room, tabs};
+use crate::Page;
+use crate::chapter::ChapterId;
+use crate::lang::L;
+use crate::quest::{Journey, Thing, goals, tale};
+use crate::ui::hud::bar::centred;
+use crate::ui::hud::map::{name_of, sign_of, turned};
+use crate::ui::look::{BONE, EMBER, FAINT, GOLD, Ink, LEAF, TEAL, around, column, row};
+use crate::ui::paint::Feed;
+use crate::ui::parts::{Kit, LIGHT, gilded};
+use crate::ui::press::{Act, Glows, Pick, Stops};
+use crate::ui::tip::Tip;
+use crate::wish::Wish;
+use crate::world::{Map, place};
+use bevy::prelude::*;
+
+/// Places that are written on the map once they were seen.
+const NAMED: [&str; 5] = ["camp", "ossuary", "chapel", "cloister", "nave"];
+const INK: Color = Color::srgb(0.16, 0.10, 0.07);
+
+pub fn draw(root: &mut ChildSpawnerCommands, open: &Open) {
+    let kit = open.kit();
+    let form = &kit.form;
+    let whole = room(form, 1240.0, 800.0);
+    if form.tall() {
+        let side = open.desk.side;
+        block(root, &kit, whole, 6.0, |c, room| {
+            let of = |i| Act::Pick(Pick::Side(i));
+            kit.choice(
+                c,
+                &[
+                    (L("地图", "Map"), side == 0, of(0)),
+                    (L("日志", "Journal"), side == 1, of(1)),
+                ],
+                110.0,
+            );
+            let left = Vec2::new(room.x, room.y - 50.0);
+            if side == 0 {
+                sheet(c, open, &kit, left);
+            } else {
+                c.spawn(list(open, "journal", 6.0, Some(left)))
+                    .with_children(|l| story(l, open, &kit));
+            }
+        });
+    } else {
+        let wide = kit.of(770.0, whole.height() * 1.18);
+        let left = Rect::new(whole.min.x, whole.min.y, whole.min.x + wide, whole.max.y);
+        let right = Rect::new(
+            left.max.x + kit.of(14.0, 6.0),
+            whole.min.y,
+            whole.max.x,
+            whole.max.y,
+        );
+        block(root, &kit, left, 0.0, |c, room| sheet(c, open, &kit, room));
+        block(root, &kit, right, 8.0, |c, room| {
+            c.spawn(list(open, "journal", kit.of(9.0, 5.0), Some(room)))
+                .with_children(|l| story(l, open, &kit));
+        });
+    }
+    tabs(root, &kit, Page::Journal);
+    if let Pick::Leaf(index) = open.desk.pick {
+        leaf(root, open, &kit, index);
+    }
+}
+
+/// Where the hero stands on the map; it is drawn from the numbers of the frame.
+fn here(open: &Open) -> Option<Vec2> {
+    open.places
+        .single()
+        .ok()
+        .map(|place| place.translation.xz())
+}
+
+/// The map of the chapter on its old sheet.
+fn sheet(parent: &mut ChildSpawnerCommands, open: &Open, kit: &Kit, size: Vec2) {
+    let chapter = open.chapter.0;
+    let map: &Map = place(chapter);
+    let land = open.atlas.land;
+    let centre = land.center();
+    // All of it fits onto the sheet, with a margin of bare paper.
+    let half = (land.width() / 2.0).max(land.height() / 2.0 * size.x / size.y) * 1.05;
+    let dots = size.x / 2.0 / half;
+    let to = |at: Vec2| size / 2.0 + (turned(at) - centre) * dots;
+    let seen = |at: Vec2| open.atlas.knows(turned(at));
+    parent
+        .spawn((
+            Node {
+                width: Val::Px(size.x),
+                height: Val::Px(size.y),
+                flex_shrink: 0.0,
+                ..default()
+            },
+            MaterialNode(open.atlas.chart.clone()),
+            Feed([1.0, 1.0, centre.x, centre.y, half, 0.0, 0.0, 0.0]),
+        ))
+        .with_children(|m| {
+            let mut names: Vec<Vec2> = Vec::new();
+            let sites = open.atlas.sites.iter().map(|site| site.at);
+            let zones = NAMED.iter().map(|name| map.anchor(name).at());
+            for at in zones.chain(sites) {
+                let point = to(at);
+                if !seen(at)
+                    || names
+                        .iter()
+                        .any(|other| other.distance(point) < kit.of(46.0, 34.0))
+                {
+                    continue;
+                }
+                names.push(point);
+                let wide = kit.of(190.0, 120.0);
+                let x = point.x.clamp(wide / 2.0, size.x - wide / 2.0);
+                m.spawn(centred(
+                    Vec2::new(x, point.y + kit.of(30.0, 17.0)),
+                    wide,
+                    24.0,
+                ))
+                .with_child(kit.write(
+                    Ink::strong(kit.of(17.0, 12.0)).of(INK).centred().one_line(),
+                    name_of(chapter, map, at, &open.atlas.sites).get(),
+                ));
+            }
+            let tale = tale(chapter);
+            for placing in &tale.things {
+                let at = placing.spot(map).0;
+                let well = matches!(placing.what, Thing::Well);
+                let used = open.journey.has_used(placing.at);
+                if !seen(at) || (used && !well) {
+                    continue;
+                }
+                let Some((sign, colour)) = sign_of(&placing.what) else {
+                    continue;
+                };
+                let side = kit.of(
+                    if well { 38.0 } else { 27.0 },
+                    if well { 44.0 } else { 19.0 },
+                );
+                let mut pin = m.spawn(around(to(at), side / 2.0));
+                if well {
+                    let name = name_of(chapter, map, at, &open.atlas.sites);
+                    if used {
+                        pin.insert((go_to(placing.at), Tip::Words(name, None)));
+                    } else {
+                        let words = L("还没有点亮的灰井", "An ash well that is not lit yet");
+                        pin.insert(Tip::Words(words, None));
+                    }
+                }
+                pin.with_children(|p| {
+                    let middle = Vec2::splat(side / 2.0);
+                    if well {
+                        let k = kit.of(38.0, 28.0) / 44.0;
+                        let mut ring = p.spawn(kit.scaled("round_s", middle, k));
+                        if used {
+                            ring.insert(LIGHT);
+                        }
+                        let colour = if used { TEAL } else { FAINT };
+                        p.spawn((around(middle, 11.0 * k), kit.sign_image(sign, colour)));
+                    } else {
+                        p.spawn((
+                            around(middle, side / 2.0),
+                            kit.sign_image(sign, darker(colour)),
+                        ));
+                    }
+                });
+            }
+            for goal in goals(&open.journey, tale, map) {
+                m.spawn((
+                    around(to(goal), kit.of(15.0, 11.0)),
+                    kit.sign_image("diamond", Color::srgb(0.86, 0.27, 0.05)),
+                ));
+            }
+            if let Some(at) = here(open) {
+                m.spawn((
+                    around(to(at), kit.of(17.0, 13.0)),
+                    kit.sign_image("person", Color::srgb(0.55, 0.06, 0.03)),
+                    Tip::Words(L("你在这里", "You are here"), None),
+                ));
+            }
+        });
+}
+
+/// A sign in ink instead of light.
+fn darker(colour: Color) -> Color {
+    let c = colour.to_srgba();
+    Color::srgb(c.red * 0.42, c.green * 0.34, c.blue * 0.30)
+}
+
+fn go_to(well: &str) -> Act {
+    let words = L(
+        "踏入灰井，前往那里？",
+        "Step into the ash well and go there?",
+    );
+    Act::Ask(Box::new(Act::Wish(Wish::Travel(well.to_string()))), words)
+}
+
+/// The way back to the first well, if it knows the hero.
+pub fn home(journey: &Journey, chapter: ChapterId) -> Option<Act> {
+    let mut things = tale(chapter).things.iter();
+    let well = things.find(|placing| matches!(placing.what, Thing::Well))?;
+    journey.has_used(well.at).then(|| go_to(well.at))
+}
+
+/// Everything in words.
+fn story(parent: &mut ChildSpawnerCommands, open: &Open, kit: &Kit) {
+    let chapter = open.chapter.0;
+    let map: &Map = place(chapter);
+    let tale = tale(chapter);
+    parent.spawn((
+        kit.write(kit.title(25.0).of(GOLD), tale.title.get()),
+        gilded(),
+        Node {
+            flex_shrink: 0.0,
+            ..default()
+        },
+    ));
+    kit.rule(parent);
+    let steps = tale.steps.iter().enumerate().take(open.journey.step + 1);
+    // The newest stands first.
+    for (index, step) in steps.collect::<Vec<_>>().into_iter().rev() {
+        let runs = index == open.journey.step;
+        parent
+            .spawn(Node {
+                align_items: AlignItems::FlexStart,
+                flex_shrink: 0.0,
+                ..row(kit.of(10.0, 7.0))
+            })
+            .with_children(|r| {
+                let (sign, colour) = if runs {
+                    ("diamond", EMBER)
+                } else {
+                    ("check", LEAF)
+                };
+                r.spawn((
+                    kit.sign(sign, kit.of(19.0, 15.0), colour),
+                    UiTransform::from_xy(Val::Px(0.0), Val::Px(kit.of(4.0, 3.0))),
+                ));
+                let ink = if runs {
+                    kit.strong(18.0).of(BONE)
+                } else {
+                    kit.text(16.0).of(FAINT)
+                };
+                r.spawn((
+                    kit.write(ink, step.goal.get()),
+                    Node {
+                        flex_shrink: 1.0,
+                        flex_grow: 1.0,
+                        ..default()
+                    },
+                ));
+                let (done, all) = open.journey.progress(&step.want);
+                if runs && all > 1 {
+                    r.spawn(kit.write(
+                        kit.strong(18.0).of(GOLD).one_line(),
+                        format!("{done} / {all}"),
+                    ));
+                }
+            });
+    }
+    part(parent, kit, L("灰井", "Ash Wells"));
+    let lit = tale
+        .things
+        .iter()
+        .filter(|placing| matches!(placing.what, Thing::Well) && open.journey.has_used(placing.at));
+    let mut any = false;
+    for well in lit {
+        any = true;
+        let at = well.spot(map).0;
+        let name = name_of(chapter, map, at, &open.atlas.sites);
+        line(parent, kit, "well", TEAL, name.get(), go_to(well.at));
+    }
+    if !any {
+        let words = L(
+            "点亮的灰井可以带你往返。",
+            "Ash wells that you have lit carry you back and forth.",
+        );
+        parent.spawn(kit.write(kit.text(15.0).of(FAINT), words.get()));
+    }
+    part(parent, kit, L("残页", "Pages"));
+    let read: Vec<usize> = open
+        .record
+        .pages
+        .iter()
+        .filter(|(of, _)| *of == chapter)
+        .map(|(_, page)| *page)
+        .collect();
+    for (index, page) in tale.pages.iter().enumerate() {
+        if read.contains(&index) {
+            line(
+                parent,
+                kit,
+                "read",
+                GOLD,
+                page.name.get(),
+                Act::Pick(Pick::Leaf(index)),
+            );
+        }
+    }
+    let missing = tale.pages.len() - read.len().min(tale.pages.len());
+    if missing > 0 {
+        let words = match crate::lang::Lang::current() {
+            crate::lang::Lang::Chinese => format!("还有 {missing} 页散落在外"),
+            crate::lang::Lang::English => format!("{missing} more lie scattered"),
+        };
+        parent.spawn(kit.write(kit.text(15.0).of(FAINT), words));
+    }
+}
+
+/// The name of a part of the journal.
+fn part(parent: &mut ChildSpawnerCommands, kit: &Kit, words: L) {
+    parent
+        .spawn(Node {
+            margin: UiRect::top(Val::Px(kit.of(12.0, 6.0))),
+            flex_shrink: 0.0,
+            ..column(2.0)
+        })
+        .with_children(|p| {
+            p.spawn(kit.write(kit.strong(18.0).of(GOLD).one_line(), words.get()));
+            kit.rule(p);
+        });
+}
+
+/// A line that can be pressed.
+fn line(
+    parent: &mut ChildSpawnerCommands,
+    kit: &Kit,
+    sign: &str,
+    colour: Color,
+    words: &str,
+    act: Act,
+) {
+    parent
+        .spawn((
+            Node {
+                min_height: Val::Px(kit.of(40.0, 44.0)),
+                padding: UiRect::horizontal(Val::Px(12.0)),
+                flex_shrink: 0.0,
+                ..row(11.0)
+            },
+            act,
+        ))
+        .with_children(|l| {
+            l.spawn((
+                kit.frame("slot"),
+                Glows {
+                    number: 0,
+                    from: 0.35,
+                    to: 1.0,
+                },
+            ))
+            .insert(Feed([
+                0.35,
+                kit.index("slot"),
+                0.0,
+                1.0,
+                1.0,
+                1.0,
+                1.0,
+                0.4,
+            ]));
+            l.spawn(kit.sign(sign, kit.of(21.0, 18.0), colour));
+            l.spawn(kit.write(kit.text(17.0).of(BONE).one_line(), words));
+        });
+}
+
+/// A page that was found, as it was found.
+fn leaf(root: &mut ChildSpawnerCommands, open: &Open, kit: &Kit, index: usize) {
+    let Some(page) = tale(open.chapter.0).pages.get(index) else {
+        return;
+    };
+    kit.over(root, 40, Act::Pick(Pick::Nothing), |kit, p| {
+        let wide = kit.of(560.0, 460.0f32).min(kit.form.size.x - 24.0);
+        p.spawn((
+            Node {
+                width: Val::Px(wide),
+                max_height: Val::Px(kit.form.size.y - 24.0),
+                padding: UiRect::axes(Val::Px(kit.of(62.0, 40.0)), Val::Px(kit.of(56.0, 32.0))),
+                ..column(kit.of(16.0, 9.0))
+            },
+            Stops,
+        ))
+        .with_children(|sheet| {
+            sheet.spawn((
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: Val::Px(0.0),
+                    top: Val::Px(0.0),
+                    width: Val::Percent(100.0),
+                    height: Val::Percent(100.0),
+                    ..default()
+                },
+                ImageNode::new(kit.leaf.clone()),
+            ));
+            sheet.spawn(kit.write(kit.title(24.0).of(INK).centred(), page.name.get()));
+            sheet
+                .spawn(list(open, "leaf", 0.0, None))
+                .with_children(|l| {
+                    l.spawn(kit.write(kit.text(18.0).of(INK), page.text.get()));
+                });
+        });
+    });
+}

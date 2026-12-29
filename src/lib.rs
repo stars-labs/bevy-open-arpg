@@ -2,7 +2,7 @@
 
 mod actor;
 mod app;
-#[cfg(any(test, feature = "harness"))]
+#[cfg(test)]
 mod arena;
 mod chapter;
 mod combat;
@@ -22,6 +22,7 @@ mod quest;
 mod record;
 mod settings;
 mod sound;
+mod ui;
 mod wish;
 mod world;
 

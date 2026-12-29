@@ -300,6 +300,34 @@ impl Item {
         }
     }
 
+    /// One of every kind and of every legend.
+    #[cfg(test)]
+    pub fn every_kind() -> Vec<Self> {
+        let hoard = hoard();
+        let plain = hoard.bases.iter().map(|base| (base, None));
+        let legends = hoard.legends.iter().map(|legend| {
+            let base = hoard.bases.iter().find(|base| base.place == legend.place);
+            (
+                base.expect("a kind for every place"),
+                Some(legend.id.to_string()),
+            )
+        });
+        let all = plain.chain(legends).map(|(base, legend)| Self {
+            base: base.id.to_string(),
+            level: base.from,
+            rarity: if legend.is_some() {
+                Rarity::Legendary
+            } else {
+                Rarity::Common
+            },
+            extras: Vec::new(),
+            legend,
+            called: (0, 0),
+            new: false,
+        });
+        all.collect()
+    }
+
     /// Makes something new that the class can use.
     pub fn make(dice: &mut Dice, class: ClassId, level: u32, rarity: Rarity) -> Self {
         let place = Place::ALL[dice

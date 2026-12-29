@@ -1,0 +1,207 @@
+//! The hero has fallen; the story is told.
+
+use super::Open;
+use crate::GameState;
+use crate::combat::Hurt;
+use crate::foe::Foe;
+use crate::hero::Hero;
+use crate::lang::{L, Lang};
+use crate::loot::Rarity;
+use crate::quest::tale;
+use crate::ui::look::{BONE, DIM, GOLD, Look, column, row};
+use crate::ui::motion::Comes;
+use crate::ui::paint::Gilt;
+use crate::ui::parts::{Kit, gilded};
+use crate::ui::press::Act;
+use crate::ui::tip;
+use crate::wish::Wish;
+use bevy::prelude::*;
+
+/// What has felled the hero.
+#[derive(Resource, Clone, Debug, Default)]
+pub struct Felled(Option<String>);
+
+pub fn plugin(app: &mut App) {
+    app.init_resource::<Felled>().add_systems(
+        Update,
+        watch
+            .before(super::Turned)
+            .run_if(in_state(GameState::Playing)),
+    );
+}
+
+/// Remembers who struck last: the one who fells the hero may be gone when it is told.
+fn watch(
+    mut hurts: MessageReader<Hurt>,
+    hero: Query<Entity, With<Hero>>,
+    foes: Query<&Foe>,
+    mut felled: ResMut<Felled>,
+) {
+    let Ok(hero) = hero.single() else {
+        return;
+    };
+    for hurt in hurts.read() {
+        if hurt.to != hero {
+            continue;
+        }
+        if let Some(foe) = hurt.by.and_then(|by| foes.get(by).ok()) {
+            felled.0 = Some(foe.name());
+        }
+    }
+}
+
+/// A great word in the middle of the night.
+fn great(parent: &mut ChildSpawnerCommands, kit: &Kit, words: &str, gilt: Gilt) {
+    let look: &Look = kit.look;
+    parent.spawn((
+        look.write(kit.title(68.0).lit().centred().one_line(), words),
+        gilt,
+        Comes::softly().within(0.5).grown(1.06),
+    ));
+    let piece = kit.known("flourish").size * kit.of(0.8, 0.5);
+    parent
+        .spawn(Node {
+            width: Val::Px(piece.x),
+            height: Val::Px(piece.y),
+            flex_shrink: 0.0,
+            ..default()
+        })
+        .with_child(kit.scaled("flourish", piece / 2.0, kit.of(0.8, 0.5)));
+}
+
+fn whole(gap: f32) -> Node {
+    Node {
+        width: Val::Percent(100.0),
+        height: Val::Percent(100.0),
+        align_items: AlignItems::Center,
+        justify_content: JustifyContent::Center,
+        padding: UiRect::horizontal(Val::Px(12.0)),
+        ..column(gap)
+    }
+}
+
+pub fn fallen(root: &mut ChildSpawnerCommands, open: &Open) {
+    let kit = open.kit();
+    let blood = Gilt {
+        top: Color::srgb(1.0, 0.55, 0.40).to_linear(),
+        middle: Color::srgb(0.78, 0.14, 0.09).to_linear(),
+        bottom: Color::srgb(0.34, 0.03, 0.03).to_linear(),
+    };
+    root.spawn(whole(kit.of(20.0, 9.0))).with_children(|c| {
+        great(c, &kit, L("你倒下了", "You Have Fallen").get(), blood);
+        if let Some(by) = &open.last.0 {
+            let words = match Lang::current() {
+                Lang::Chinese => format!("{by}夺走了你最后一口气"),
+                Lang::English => format!("{by} took your last breath"),
+            };
+            c.spawn(kit.write(kit.text(21.0).of(BONE).lit().centred(), words));
+        }
+        c.spawn(
+            kit.write(
+                kit.text(17.0).of(DIM).lit().centred(),
+                L(
+                    "灰烬记得每一个名字。火还没有熄灭。",
+                    "The ash remembers every name. The fire has not gone out.",
+                )
+                .get(),
+            ),
+        );
+        c.spawn(Node {
+            margin: UiRect::top(Val::Px(kit.of(30.0, 10.0))),
+            align_items: AlignItems::Center,
+            ..column(kit.of(14.0, 9.0))
+        })
+        .with_children(|b| {
+            let wide = kit.of(320.0, 250.0);
+            kit.button(
+                b,
+                L("从余烬中站起", "Rise from the Embers").get(),
+                Act::Wish(Wish::Rise),
+                wide,
+                true,
+            );
+            kit.button(
+                b,
+                L("回到标题", "Back to the Title").get(),
+                Act::Wish(Wish::Leave),
+                wide,
+                true,
+            );
+        });
+    });
+}
+
+/// The way in numbers.
+pub fn told(root: &mut ChildSpawnerCommands, open: &Open) {
+    let kit = open.kit();
+    let Ok((arsenal, _, _, growth, gear, ..)) = open.facts.hero.single() else {
+        return;
+    };
+    let tale = tale(open.chapter.0);
+    crate::ui::title::dawn(root, &open.paintings);
+    root.spawn(whole(kit.of(18.0, 7.0))).with_children(|c| {
+        great(c, &kit, L("灰烬安息", "The Ash Rests").get(), gilded());
+        c.spawn(kit.write(
+            kit.text(19.0).of(BONE).lit().centred(),
+            L(
+                "钟声停了。井边的灯还亮着，有人在等你回去。",
+                "The bells are still. The lamp by the well burns on, and somebody waits for you there.",
+            )
+            .get(),
+        ));
+        let minutes = (open.record.time / 60.0).round() as u64;
+        let time = match Lang::current() {
+            Lang::Chinese if minutes < 60 => format!("{minutes} 分钟"),
+            Lang::Chinese => format!("{} 小时 {} 分", minutes / 60, minutes % 60),
+            Lang::English if minutes < 60 => format!("{minutes} min"),
+            Lang::English => format!("{} h {} min", minutes / 60, minutes % 60),
+        };
+        let legends = gear
+            .all_worn()
+            .chain(&gear.bag)
+            .filter(|item| item.rarity == Rarity::Legendary)
+            .count();
+        let numbers = [
+            (L("英雄", "Hero"), arsenal.class.name.get().to_string()),
+            (L("等级", "Level"), growth.level.to_string()),
+            (L("旅途", "Time"), time),
+            (L("金币", "Gold"), tip::number(gear.gold as f32)),
+            (L("传说装备", "Legends"), legends.to_string()),
+            (
+                L("残页", "Pages"),
+                format!("{} / {}", open.record.pages.len(), tale.pages.len()),
+            ),
+        ];
+        c.spawn(Node {
+            flex_wrap: FlexWrap::Wrap,
+            justify_content: JustifyContent::Center,
+            max_width: Val::Px(kit.of(860.0, 520.0)),
+            row_gap: Val::Px(kit.of(20.0, 8.0)),
+            margin: UiRect::vertical(Val::Px(kit.of(22.0, 6.0))),
+            ..row(kit.of(26.0, 14.0))
+        })
+        .with_children(|r| {
+            for (name, value) in numbers {
+                r.spawn(Node {
+                    width: Val::Px(kit.of(250.0, 110.0)),
+                    align_items: AlignItems::Center,
+                    ..column(2.0)
+                })
+                .with_children(|n| {
+                    n.spawn((
+                        kit.write(kit.strong(30.0).lit().one_line().of(GOLD), value),
+                        gilded(),
+                    ));
+                    n.spawn(kit.write(kit.text(16.0).of(DIM).lit().one_line(), name.get()));
+                });
+            }
+        });
+        kit.button(
+            c,
+            L("回到标题", "Back to the Title").get(),
+            Act::Wish(Wish::Leave),
+            kit.of(320.0, 230.0),
+            true,
+        );
+    });
+}

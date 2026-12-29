@@ -22,6 +22,36 @@ impl Gear {
         gear
     }
 
+    /// Something of everything, to look at: dressed from head to foot, so many things in
+    /// the bag, and gold.
+    #[cfg(any(test, feature = "harness"))]
+    pub fn fill(&mut self, class: ClassId, level: u32, count: usize) {
+        let mut dice = crate::dice::Dice::new(0xBA6);
+        for place in Place::ALL {
+            let rarity = if place == Place::Weapon {
+                Rarity::Legendary
+            } else {
+                Rarity::Rare
+            };
+            let item = Item::make_for(&mut dice, class, level, rarity, place);
+            let place = item.place();
+            self.worn[place as usize] = Some(item);
+        }
+        let mixed = [
+            Rarity::Rare,
+            Rarity::Magic,
+            Rarity::Common,
+            Rarity::Legendary,
+        ];
+        self.bag = (0..count)
+            .map(|i| {
+                let level = level + u32::from(i % 9 == 7);
+                Item::make(&mut dice, class, level, mixed[i % mixed.len()])
+            })
+            .collect();
+        self.gold = 4_820;
+    }
+
     pub fn worn(&self, place: Place) -> Option<&Item> {
         self.worn[place as usize].as_ref()
     }
