@@ -219,6 +219,18 @@ fn a_mighty_blow_throws_the_unbalanced_on_their_backs() {
 }
 
 #[test]
+fn a_ring_strikes_those_it_carries_along_only_once() {
+    let (mut arena, targets) = field(Ground::flat(1), &[(0.0, 3.0)]);
+    strike(
+        &mut arena,
+        r#"(clip: "roar", windup: 0.2, recovery: 0.2, push: 12, what: Wave(range: 14, speed: 7))"#,
+        Vec2::Y,
+    );
+    arena.run(2.5);
+    assert_eq!(arena.struck(targets[0]), 1);
+}
+
+#[test]
 fn a_whirl_strikes_as_often_as_it_turns() {
     let (mut arena, targets) = field(Ground::flat(1), &[(1.5, 0.0)]);
     strike(
