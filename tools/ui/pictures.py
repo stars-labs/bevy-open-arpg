@@ -5,7 +5,7 @@ of the classes, the faces of those who speak, and the two sheets of paper.
     python3 tools/ui/pictures.py heroes tools/ui/paintings <out dir>
     python3 tools/ui/pictures.py faces  <folder painted by paint.py> <out dir>
     python3 tools/ui/pictures.py paper  <folder painted by paint.py> <out dir>
-    python3 tools/ui/pictures.py dawn   <folder painted by paint.py> <out dir>
+    python3 tools/ui/pictures.py places <folder painted by paint.py> <out dir>
 """
 
 import sys
@@ -21,7 +21,7 @@ PAPER = {
     "leaf": ((560, 720), "vellum_1", (0.82, 0.69, 0.50)),
     "sheet": ((1100, 1140), "parchment_2", (1.75, 1.62, 1.45)),
 }
-DAWN = 1
+PLACES = {"dawn": 1, "bastion": 1}
 HEROES = ("warden", "stalker", "embercaller", "soulbinder")
 
 
@@ -68,21 +68,26 @@ def title(source, out):
     save(depth, out / "title_depth.webp", 92)
 
 
-def dawn(source, out):
-    """The morning behind the last words; its depths follow from the picture itself."""
-    painting = Image.open(source / f"dawn_{DAWN}.png").convert("RGB")
-    save(painting, out / "dawn.webp", 88)
-    a = np.asarray(painting, np.float32)[::2, ::2] / 255
-    y = np.mgrid[0 : a.shape[0], 0 : a.shape[1]][0] / a.shape[0]
-    near = 0.15 + 0.85 * np.clip((y - 0.55) / 0.45, 0, 1) ** 0.9
-    fire = np.clip((a[..., 0] - a[..., 2] - 0.16) * 2.6, 0, 1) * np.clip(a.max(-1) * 1.7 - 0.45, 0, 1)
-    fog = 0.85 * np.clip((y - 0.42) / 0.16, 0, 1) * np.clip((1.12 - y) / 0.4, 0, 1)
+def places(source, out):
+    """The morning behind the last words, and what one sees on the way into the second
+    chapter; their depths follow from the pictures themselves."""
+    for name, seed in PLACES.items():
+        path = source / f"{name}_{seed}.png"
+        if not path.exists():
+            continue
+        painting = Image.open(path).convert("RGB")
+        save(painting, out / f"{name}.webp", 88)
+        a = np.asarray(painting, np.float32)[::2, ::2] / 255
+        y = np.mgrid[0 : a.shape[0], 0 : a.shape[1]][0] / a.shape[0]
+        near = 0.15 + 0.85 * np.clip((y - 0.55) / 0.45, 0, 1) ** 0.9
+        fire = np.clip((a[..., 0] - a[..., 2] - 0.16) * 2.6, 0, 1) * np.clip(a.max(-1) * 1.7 - 0.45, 0, 1)
+        fog = 0.85 * np.clip((y - 0.42) / 0.16, 0, 1) * np.clip((1.12 - y) / 0.4, 0, 1)
 
-    def soft(field, by):
-        picture = Image.fromarray((np.clip(field, 0, 1) * 255).astype(np.uint8))
-        return picture.filter(ImageFilter.GaussianBlur(by))
+        def soft(field, by):
+            picture = Image.fromarray((np.clip(field, 0, 1) * 255).astype(np.uint8))
+            return picture.filter(ImageFilter.GaussianBlur(by))
 
-    save(Image.merge("RGB", (soft(near, 9), soft(fire, 5), soft(fog, 8))), out / "dawn_depth.webp", 92)
+        save(Image.merge("RGB", (soft(near, 9), soft(fire, 5), soft(fog, 8))), out / f"{name}_depth.webp", 92)
 
 
 def heroes(source, out):
@@ -143,4 +148,4 @@ def paper(source, out):
 if __name__ == "__main__":
     kind, source, out = sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3])
     out.mkdir(parents=True, exist_ok=True)
-    {"title": title, "heroes": heroes, "faces": faces, "paper": paper, "dawn": dawn}[kind](source, out)
+    {"title": title, "heroes": heroes, "faces": faces, "paper": paper, "places": places}[kind](source, out)

@@ -1,15 +1,17 @@
 """Puts the icons of the interface into three pictures and writes down where each lies.
 
-    python3 tools/ui/icons.py <things folder> <out dir>
+    python3 tools/ui/icons.py <out dir> [things folder]
 
 skills.webp   the paintings in tools/ui/skills, all cut to the same size; the ring they lie in
               and its shadow are drawn by assets/shaders/ui_icon.wgsl
-things.webp   what tools/ui/things.py has rendered, with the light that falls out of it
+things.webp   what tools/ui/things.py has rendered, with the light that falls out of it;
+              without that folder it stays as it is
 signs.webp    the glyphs in tools/ui/signs (white on black) and some drawn here, carved: they
               get a lit upper left edge and are tinted by the game
 ui_icons.ron  their names in order, for assets/data
 """
 
+import re
 import sys
 from pathlib import Path
 
@@ -169,26 +171,73 @@ def stairs(d):
         d.polygon([(70 + i * 100, 440), (70 + i * 100, 330 - i * 84), (106 + i * 100, 294 - i * 84), (142 + i * 100, 330 - i * 84), (142 + i * 100, 440)], fill=255)
 
 
+def curve(a, b, c, steps=24):
+    """The points of an arc from a to c that bends towards b."""
+    ts = [i / steps for i in range(steps + 1)]
+    return [tuple((1 - t) ** 2 * p + 2 * t * (1 - t) * q + t * t * r for p, q, r in zip(a, b, c)) for t in ts]
+
+
+def three_waves(d):
+    """Three cuts of a blade, each wider than the one before."""
+    for x, r, inner, less in ((236, 216, 196, 200), (166, 160, 130, 148), (110, 106, 82, 98)):
+        d.ellipse((x - r, 256 - r, x + r, 256 + r), fill=255)
+        d.ellipse((inner - less, 256 - less, inner + less, 256 + less), fill=0)
+
+
+def scythe(d):
+    d.line([(396, 490), (330, 40)], fill=255, width=34)
+    d.line([(352, 300), (432, 276)], fill=255, width=26)
+    d.polygon(curve((352, 44), (120, 10), (26, 236)) + curve((26, 236), (150, 112), (352, 142)), fill=255)
+
+
+def deep_fissure(d):
+    """A slab of ground that has burst from above."""
+    d.polygon([(20, 150), (196, 150), (222, 214), (182, 268), (240, 330), (228, 404), (20, 404)], fill=255)
+    d.polygon([(492, 150), (322, 150), (300, 220), (262, 262), (292, 326), (252, 404), (492, 404)], fill=255)
+    d.line([(188, 266), (132, 282), (104, 262), (66, 276)], fill=0, width=13, joint="curve")
+    d.line([(286, 322), (346, 310), (376, 332), (428, 318)], fill=0, width=13, joint="curve")
+
+
+def soul_armour(d):
+    """Breastplate, tassets and layered shoulders."""
+    half = [(256, 150), *curve((256, 150), (206, 140), (198, 84)), (164, 84), *curve((164, 84), (184, 170), (136, 216))]
+    half += [*curve((136, 216), (138, 300), (176, 352)), (256, 376)]
+    dome = curve((152, 92), (52, 84), (34, 196)) + [(126, 206)] + curve((126, 206), (168, 170), (152, 92))
+    plates = [half, dome, [(36, 210), (126, 220), (120, 254), (46, 246)], [(50, 260), (118, 268), (110, 300), (62, 294)]]
+    plates += [[(172, 368), (256, 392), (256, 430), (160, 406)], [(156, 420), (256, 446), (256, 492), (140, 462)]]
+    for plate in plates:
+        for turned in (plate, [(S - x, y) for x, y in plate]):
+            d.polygon(turned, fill=255)
+    d.line([(256, 150), (256, 500)], fill=0, width=12)
+    for side in (1, -1):
+        d.line([(256 + side * (x - 256), y) for x, y in curve((252, 262), (196, 276), (160, 226))], fill=0, width=10)
+
+
 def evade(d):
     for x in (44, 220):
         d.polygon([(x, 84), (x + 96, 84), (x + 244, 256), (x + 96, 428), (x, 428), (x + 118, 256)], fill=255)
 
 
-DRAWN = {"evade": evade, "mouse_left": mouse(-1), "mouse_right": mouse(1), "finger": finger, "close": close, "arrow": arrow, "diamond": diamond, "check": check, "stairs": stairs}
+DRAWN = {"three_waves": three_waves, "scythe": scythe, "deep_fissure": deep_fissure, "soul_armour": soul_armour, "evade": evade, "mouse_left": mouse(-1), "mouse_right": mouse(1), "finger": finger, "close": close, "arrow": arrow, "diamond": diamond, "check": check, "stairs": stairs}
 
 
 def main():
-    things, out = Path(sys.argv[1]), Path(sys.argv[2])
+    out = Path(sys.argv[1])
     out.mkdir(parents=True, exist_ok=True)
     signs = {path.stem: Image.open(path) for path in sorted((HERE / "signs").glob("*.webp"))}
     signs |= {name: drawn(build) for name, build in DRAWN.items()}
-    rendered = sorted(things.glob("*.png"))
-    names = {"skills": SKILLS, "things": [p.stem for p in rendered], "signs": list(signs)}
+    names = {"skills": SKILLS, "things": [], "signs": list(signs)}
     sheets = {
         "skills": sheet([skill(name) for name in SKILLS], COLUMNS["skills"], SKILL),
-        "things": sheet([thing(path) for path in rendered], COLUMNS["things"], THING),
         "signs": sheet([carve(glyph) for glyph in signs.values()], COLUMNS["signs"], SIGN),
     }
+    if len(sys.argv) > 2:
+        rendered = sorted(Path(sys.argv[2]).glob("*.png"))
+        names["things"] = [path.stem for path in rendered]
+        sheets["things"] = sheet([thing(path) for path in rendered], COLUMNS["things"], THING)
+    else:
+        known = (HERE / "../../assets/data/ui_icons.ron").read_text()
+        names["things"] = re.findall(r'"([^"]+)"', known.split("things: [")[1].split("]")[0])
     for name, picture in sheets.items():
         picture.save(out / f"{name}.webp", quality=90 if name == "skills" else 92, method=6, exact=True)
         print(f"{name}.webp: {picture.size[0]} x {picture.size[1]}, {len(names[name])} pictures, {(out / f'{name}.webp').stat().st_size // 1024} KB")
