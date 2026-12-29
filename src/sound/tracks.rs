@@ -15,7 +15,7 @@ use bevy::prelude::*;
 
 /// Everything this file asks for.
 #[cfg(test)]
-pub const NAMES: [&str; 12] = [
+pub const NAMES: [&str; 13] = [
     "music_menu",
     "music_reliquary",
     "music_fight",
@@ -27,6 +27,7 @@ pub const NAMES: [&str; 12] = [
     "air_wild",
     "air_bastion",
     "fire_loop",
+    "water_loop",
     "low_life",
 ];
 
@@ -48,6 +49,16 @@ pub struct Tracks {
     playing: HashMap<&'static str, (Entity, f32)>,
     danger: f32,
     victory: f32,
+}
+
+/// How near the black water around the bastion is heard in its places.
+fn lapping(zone: Option<&str>) -> f32 {
+    match zone {
+        Some("shore" | "causeway" | "drowned") => 1.0,
+        Some("gate" | "rampart" | "font") => 0.55,
+        Some("garden" | "matron") => 0.35,
+        _ => 0.0,
+    }
 }
 
 /// What should be heard now, and how loud.
@@ -81,21 +92,23 @@ fn wanted(
     } else {
         (0.45, 0.7)
     };
+    let mut all = vec![(air, near)];
+    let water = if first { 0.0 } else { lapping(zone) };
+    if water > 0.0 {
+        all.push(("water_loop", water * near));
+    }
     if victory {
-        return vec![(air, near)];
+        return all;
     }
     if boss {
-        let music = if first { "music_boss" } else { "music_boss_2" };
-        return vec![(air, near), (music, loud)];
+        all.push((if first { "music_boss" } else { "music_boss_2" }, loud));
+        return all;
     }
     // The drums run along with the calm piece from its beginning, unheard: both have one
     // key and one pace, and stay together.
     let (calm_share, drums) = if fight { (0.8, 1.0) } else { (1.0, 0.0) };
-    vec![
-        (air, near),
-        (calm, loud * calm_share),
-        (DRUMS, loud * drums),
-    ]
+    all.extend([(calm, loud * calm_share), (DRUMS, loud * drums)]);
+    all
 }
 
 pub fn conduct(

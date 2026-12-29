@@ -71,11 +71,11 @@ def measure(job):
 
 if __name__ == "__main__":
     table = build.TABLE.read_text()
-    rows = re.findall(r'"(\w+)": \(files: (\d+), gain: ([\d.]+)[^)]*?(, turns: true)?\)', table)
+    rows = re.findall(r'"(\w+)": \(files: (\d+), gain: ([\d.]+)', table)
     print("name             n   secs   LUFS   peak attack centre   <80 -250  -1k  -4k  >4k  alike seam")
     wrong = [f"{name}: not in the table" for name in build.SOUNDS if name not in {r[0] for r in rows}]
     with ProcessPoolExecutor() as pool:
-        for text, bad in pool.map(measure, [(a, int(b), float(c), bool(d)) for a, b, c, d in rows]):
+        for text, bad in pool.map(measure, [(a, int(b), float(c), build.SOUNDS[a].turns) for a, b, c in rows]):
             print(text)
             wrong += bad
     files = list(build.OUT.iterdir())

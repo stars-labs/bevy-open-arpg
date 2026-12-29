@@ -17,7 +17,7 @@ use crate::foe::Foe;
 use crate::hero::{Arsenal, FLASKS, Growth, Sheet, Stat};
 use crate::input::Intent;
 use crate::loot::{Gear, ROOM};
-use crate::quest::{Journey, Near, Thing, Usable};
+use crate::quest::{self, Journey, Near, Thing, Usable};
 use crate::wish::Wish;
 use crate::world::{Ground, place, roads_from};
 use bevy::platform::collections::HashMap;
@@ -225,7 +225,17 @@ pub struct Player {
 
 impl Player {
     pub fn new(arena: &mut Arena, person: Person, taste: Taste, seed: u64) -> Self {
-        let world = arena.app.world_mut();
+        Self::in_place_of(arena.app.world_mut(), arena.hero, person, taste, seed)
+    }
+
+    /// Takes the hero of a game that is already running.
+    pub fn in_place_of(
+        world: &mut World,
+        hero: Entity,
+        person: Person,
+        taste: Taste,
+        seed: u64,
+    ) -> Self {
         let mut habits = person.habits();
         habits.curious = taste.wander.unwrap_or(habits.curious);
         Self {
@@ -241,7 +251,7 @@ impl Player {
             chapter: ChapterId::default(),
             now: 0.0,
             quiet: 10.0,
-            hero: arena.hero,
+            hero,
             errand: None,
             think: 0.0,
             dropped: HashMap::default(),
@@ -269,8 +279,10 @@ impl Player {
 
     /// Plays one frame: looks at the picture and moves the hands.
     pub fn play(&mut self, arena: &mut Arena) {
-        let hero = arena.hero;
-        let world = arena.app.world_mut();
+        self.act(arena.app.world_mut(), arena.hero);
+    }
+
+    pub fn act(&mut self, world: &mut World, hero: Entity) {
         if hero != self.hero {
             self.wake_up(hero);
         }
@@ -293,6 +305,7 @@ impl Player {
                     world.resource_mut::<NextState<Page>>().set(Page::None);
                 }
             }
+            Page::End => {}
             _ => world.resource_mut::<NextState<Page>>().set(Page::None),
         }
         *world.resource_mut::<Intent>() = intent;
@@ -457,7 +470,7 @@ impl Player {
                 }
             }
             Thing::Rift { .. } => practised && level >= 4 && life > 0.7 && arsenal.flasks >= 2.0,
-            Thing::Folk(id) => id == "vey" && business,
+            Thing::Folk(id) => business && quest::person(id).is_some_and(|who| who.trades),
             _ => false,
         };
         let ground = world.resource::<Ground>();

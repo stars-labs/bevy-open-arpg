@@ -217,7 +217,9 @@ impl<'a> Watch<'a> {
 
     /// Whether the hero has left the chapter.
     pub fn is_over(&self, arena: &Arena) -> bool {
-        arena.app.world().resource::<ActiveChapter>().0 != self.run.chapter
+        let world = arena.app.world();
+        let told = *world.resource::<State<Page>>().get() == Page::End;
+        told || world.resource::<ActiveChapter>().0 != self.run.chapter
     }
 
     pub fn close(&mut self, end: End) {

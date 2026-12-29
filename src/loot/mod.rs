@@ -7,7 +7,7 @@ mod shop;
 
 pub use drop::{Drop, Find, Looted, Luck, drop_beside, toss};
 pub use gear::{Gear, ROOM};
-pub use item::{Base, Item, Legend, Place, Rarity};
+pub use item::{Item, Place, Rarity};
 pub use shop::Stock;
 
 use crate::combat::BlowSet;

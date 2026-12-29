@@ -533,7 +533,14 @@ pub fn perform(
                         0.0
                     };
                     let way = Vec2::from_angle((volley.spread * share).to_radians()).rotate(way);
-                    commands.spawn(Shot::new(load, volley, at, way, active.prey, body.radius));
+                    commands.spawn(Shot::bundle(
+                        load,
+                        volley,
+                        at,
+                        way,
+                        active.prey,
+                        body.radius,
+                    ));
                 }
             }
             What::Blast(mut blast) => {
@@ -545,11 +552,11 @@ pub fn perform(
                     } else {
                         aim + dice.spot(blast.scatter)
                     };
-                    commands.spawn(Zone::new(load, blast, spot, i));
+                    commands.spawn(Zone::bundle(load, blast, spot, i));
                 }
             }
             What::Wave { range, speed } => {
-                commands.spawn(Wave::new(load, range, speed, at));
+                commands.spawn(Wave::bundle(load, range, speed, at));
             }
             What::Ward { radius, share } => {
                 let friends = targets.iter().filter(|(to, own, _, place)| {

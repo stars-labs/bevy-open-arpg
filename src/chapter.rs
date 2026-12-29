@@ -15,10 +15,17 @@ impl ChapterId {
     #[cfg(test)]
     pub const ALL: [Self; 2] = [Self::AshenReliquary, Self::HollowBastion];
 
+    pub fn number(self) -> L {
+        match self {
+            Self::AshenReliquary => L("第一章", "Chapter One"),
+            Self::HollowBastion => L("第二章", "Chapter Two"),
+        }
+    }
+
     pub fn title(self) -> L {
         match self {
             Self::AshenReliquary => L("灰烬圣匣", "The Ashen Reliquary"),
-            Self::HollowBastion => L("空洞堡垒", "The Hollow Bastion"),
+            Self::HollowBastion => L("空寂堡垒", "The Hollow Bastion"),
         }
     }
 

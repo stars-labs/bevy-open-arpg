@@ -25,6 +25,7 @@ pub struct Mood {
     air: Vec4,
     focus: Vec4,
     ledge: Vec4,
+    depths: Vec4,
 }
 
 /// Where the moon stands: behind the scene, so that figures get a bright rim and wet
@@ -59,6 +60,9 @@ struct Place {
     mist_thick: f32,
     mist_floor: f32,
     mist_fall: f32,
+    /// How much of the depths below the way the sea of fog hides.
+    #[serde(default = "all")]
+    sea: f32,
     /// What the distance fades into, and how soon.
     haze: Rgb,
     haze_thick: f32,
@@ -72,6 +76,10 @@ struct Place {
     /// The light the hero carries.
     lantern: Rgb,
     lumens: f32,
+}
+
+fn all() -> f32 {
+    1.0
 }
 
 /// The mood of a moment and the hero's own light.
@@ -96,6 +104,7 @@ impl Light {
                 air: Vec4::new(place.mist_floor, place.mist_fall, 0.10, -0.06),
                 focus: Vec4::new(0.0, OPENING, place.wet, 0.0),
                 ledge: with(place.ledge, place.ledges),
+                depths: Vec4::new(place.sea, 0.0, 0.0, 0.0),
             },
             lantern: with(place.lantern, place.lumens),
         }
@@ -115,6 +124,7 @@ impl Light {
                 air: a.air.lerp(b.air, share),
                 focus: a.focus.lerp(b.focus, share),
                 ledge: a.ledge.lerp(b.ledge, share),
+                depths: a.depths.lerp(b.depths, share),
             },
             lantern: self.lantern.lerp(to.lantern, share),
         }
@@ -180,6 +190,7 @@ pub fn set_mood(
     handles: Res<WorldMaterials>,
     mut moods: ResMut<Moods>,
     mut current: ResMut<Mood>,
+    mut background: ResMut<ClearColor>,
     mut grounds: ResMut<Assets<GroundMaterial>>,
     mut kits: ResMut<Assets<KitMaterial>>,
 ) {
@@ -192,9 +203,12 @@ pub fn set_mood(
 
     let mut mood = light.mood;
     mood.focus.x = rig.distance();
+    // Nobody has to be seen while it shows a place: the walls there stay whole.
+    mood.focus.y = OPENING.lerp(-40.0, rig.away());
     mood.focus.w = stand.y;
     mood.air.x += stand.y;
     *current = mood;
+    background.0 = Color::linear_rgb(mood.haze.x, mood.haze.y, mood.haze.z);
     if let Some(mut ground) = grounds.get_mut(&handles.ground) {
         ground.mood = mood;
     }

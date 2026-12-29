@@ -4,7 +4,7 @@ use super::rift::Torn;
 use super::tale::{Gift, Thing, tale};
 use super::things::{Awakened, Usable, Used, Waking};
 use super::{Journey, RiftNews};
-use crate::chapter::ActiveChapter;
+use crate::chapter::{ActiveChapter, ChapterId};
 use crate::combat::Kind;
 use crate::fx::{Form, Fx, Hue, Mark, Mote, Sign, Workshop, anywhere, flat, hue_of};
 use crate::hero::Hero;
@@ -16,6 +16,10 @@ use std::f32::consts::{PI, TAU};
 const HUB: Vec3 = Vec3::new(0.0, 2.6, -1.0);
 const RADIUS: f32 = 3.9;
 const ROLL: f32 = 8.2;
+/// Breaths that pass in a second, and metres before the font at which they are seen
+/// going into it.
+const BREATHS: f32 = 0.7;
+const CLOSE: f32 = 13.0;
 /// Seconds until the wheel begins to move, and until it stands again.
 const HEAVE: f32 = 1.3;
 const STILL: f32 = 4.6;
@@ -33,6 +37,8 @@ pub enum Part {
     Socket(usize),
     /// Stones around the way.
     Ring,
+    /// What shines in the water of the font until it is put out.
+    Breath,
 }
 
 fn light_of(gift: Gift) -> Vec3 {
@@ -42,6 +48,14 @@ fn light_of(gift: Gift) -> Vec3 {
         Gift::Ward => Vec3::new(0.24, 0.55, 1.35),
         Gift::Plenty => Vec3::new(0.20, 1.15, 0.45),
     }
+}
+
+/// The fire of the abbey, the breath of the bastion.
+fn hue_here(chapter: &ActiveChapter) -> Hue {
+    hue_of(match chapter.0 {
+        ChapterId::AshenReliquary => Kind::Ember,
+        ChapterId::HollowBastion => Kind::Soul,
+    })
 }
 
 /// Which of the seals of its chapter a thing is.
@@ -82,7 +96,11 @@ pub fn furnish(
         let still = Transform::default();
         match &thing.placing.what {
             Thing::Seal { .. } => {
-                let piece = format!("seal_{}", number_of(*chapter, thing.placing.at));
+                let kind = match chapter.0 {
+                    ChapterId::AshenReliquary => "seal",
+                    ChapterId::HollowBastion => "choir_seal",
+                };
+                let piece = format!("{kind}_{}", number_of(*chapter, thing.placing.at));
                 hang(&piece, Part::Floats(1.72), still, entity);
             }
             Thing::Shrine(gift) => {
@@ -111,6 +129,9 @@ pub fn furnish(
             Thing::Way { .. } => {
                 let place = Transform::from_xyz(0.0, 2.15, 0.0);
                 hang("way_ring", Part::Ring, place, entity);
+            }
+            Thing::Font { .. } => {
+                hang("font_light", Part::Breath, still, entity);
             }
             Thing::Folk(_)
             | Thing::Well
@@ -187,6 +208,10 @@ pub fn play(
                 show = thing.bar(&journey).is_none();
                 place.rotation = Quat::from_rotation_z((now * 0.13).sin() * 0.05);
             }
+            Part::Breath => {
+                show = !journey.has_cleared(thing.placing.at);
+                place.rotation = Quat::from_rotation_y(-now * 0.35);
+            }
         }
         let wanted = if show {
             Visibility::Inherited
@@ -197,9 +222,50 @@ pub fn play(
     }
 }
 
+/// The breaths of the dying pass the hero on their way to the font, and point to it.
+pub fn pass_by(
+    time: Res<Time>,
+    chapter: Res<ActiveChapter>,
+    journey: Res<Journey>,
+    hero: Query<&Transform, With<Hero>>,
+    mut fx: Fx,
+) {
+    let Ok(hero) = hero.single() else { return };
+    let mut open = tale(chapter.0)
+        .things
+        .iter()
+        .filter(|own| matches!(own.what, Thing::Font { .. }) && !journey.has_cleared(own.at));
+    let Some(font) = open.next() else { return };
+    let here = hero.translation.xz();
+    let way = place(chapter.0).anchor(font.at).at() - here;
+    let far = way.length();
+    if far < CLOSE || !fx.motes.dice.chance(time.delta_secs() * BREATHS) {
+        return;
+    }
+    let way = way / far;
+    let body = hue_of(Kind::Soul).body;
+    let dice = &mut fx.motes.dice;
+    let from = here - way * dice.between(4.0, 10.0) + way.perp() * dice.between(-7.0, 7.0);
+    let from = flat(from) + Vec3::Y * (hero.translation.y + dice.between(0.7, 1.7));
+    let speed = flat(way) * dice.between(1.7, 2.5) + Vec3::Y * dice.between(-0.05, 0.12);
+    for k in 0..4 {
+        // A head and what trails behind it.
+        let share = 1.0 - k as f32 * 0.22;
+        fx.motes.add(
+            Mote::new(Form::Wisp, from - speed.normalize() * 0.26 * k as f32)
+                .speed(speed, 0.0)
+                .life(6.5)
+                .size(0.07 * share, 0.05 * share)
+                .tall(3.4)
+                .light(body * 0.42 * share, body * 0.16 * share),
+        );
+    }
+}
+
 /// Light and motes around what can be used.
 pub fn glimmer(
     time: Res<Time>,
+    chapter: Res<ActiveChapter>,
     journey: Res<Journey>,
     mut fx: Fx,
     hero: Query<&Transform, With<Hero>>,
@@ -207,7 +273,7 @@ pub fn glimmer(
 ) {
     let Ok(hero) = hero.single() else { return };
     let dt = time.delta_secs();
-    let ember = hue_of(Kind::Ember);
+    let hue = hue_here(&chapter);
     for (thing, place, torn) in &things {
         let at = place.translation;
         if at.distance(hero.translation) > 26.0 {
@@ -216,7 +282,7 @@ pub fn glimmer(
         let waits = thing.used.is_none();
         match &thing.placing.what {
             Thing::Seal { .. } if waits => {
-                hallow(&mut fx, at, 1.7, ember.body * 0.5, dt);
+                hallow(&mut fx, at, 1.7, hue.body * 0.5, dt);
             }
             Thing::Shrine(gift) if waits => {
                 hallow(&mut fx, at, 1.45, light_of(*gift) * 0.8, dt);
@@ -249,12 +315,17 @@ pub fn glimmer(
                     _ => {}
                 }
             }
-            Thing::Rift { .. } => rift(&mut fx, at, waits || torn.is_some(), torn.is_some(), dt),
+            Thing::Rift { .. } if waits || torn.is_some() => {
+                rift(&mut fx, at, torn.is_some(), hue, dt);
+            }
+            Thing::Font { .. } if !journey.has_cleared(thing.placing.at) => {
+                breaths(&mut fx, at, torn.is_some(), dt);
+            }
             Thing::Gate { .. } => {
                 if let Some(used) = thing.used
                     && used < STILL + 1.0
                 {
-                    door_moves(&mut fx, at, used, dt, ember);
+                    door_moves(&mut fx, at, used, dt, hue);
                 }
             }
             Thing::Way { .. } if thing.bar(&journey).is_none() => way_opens(&mut fx, at, dt),
@@ -302,12 +373,32 @@ fn hallow(fx: &mut Fx, at: Vec3, high: f32, light: Vec3, dt: f32) {
     }
 }
 
-/// A torn place glows, and burns while it is open.
-fn rift(fx: &mut Fx, at: Vec3, alive: bool, open: bool, dt: f32) {
-    if !alive {
-        return;
+/// The last breaths of the drowned circle over the basin; they hurry while it goes out.
+fn breaths(fx: &mut Fx, at: Vec3, open: bool, dt: f32) {
+    let hue = hue_of(Kind::Soul);
+    let strength = if open { 1.0 } else { 0.45 };
+    if fx.motes.dice.chance(dt * 26.0 * strength) {
+        let out = Vec2::from_angle(fx.motes.dice.between(0.0, TAU));
+        let from = at + flat(out * fx.motes.dice.between(0.3, 1.9)) + Vec3::Y * 1.0;
+        let along = flat(out.perp()) * (0.5 + 1.3 * strength);
+        let high = fx.motes.dice.between(1.2, 2.6);
+        fx.motes.add(
+            Mote::new(Form::Wisp, from)
+                .speed(along + Vec3::Y * (0.4 + strength * 0.9), 0.2)
+                .life(2.2)
+                .size(0.05, 0.02)
+                .tall(high)
+                .light(hue.body * 0.9, hue.body * 0.2),
+        );
     }
-    let hue = hue_of(Kind::Ember);
+    if fx.motes.dice.chance(dt * 12.0) {
+        let from = at + flat(fx.motes.dice.spot(2.0)) + Vec3::Y * 1.0;
+        fx.motes.add(rising(from, hue.body, 0.7));
+    }
+}
+
+/// A torn place glows, and burns while it is open.
+fn rift(fx: &mut Fx, at: Vec3, open: bool, hue: Hue, dt: f32) {
     let strength = if open { 1.0 } else { 0.4 };
     let pool = Mark::round(Sign::Pool, at.xz(), 3.2).light(hue.body * 0.5 * strength);
     fx.marks.show(pool);
@@ -384,6 +475,7 @@ fn way_opens(fx: &mut Fx, at: Vec3, dt: f32) {
 
 /// The moment something is used.
 pub fn answer(
+    chapter: Res<ActiveChapter>,
     mut used: MessageReader<Used>,
     mut woken: MessageReader<Awakened>,
     mut news: MessageReader<RiftNews>,
@@ -393,7 +485,7 @@ pub fn answer(
     rifts: Query<(&Usable, &Transform), Without<Hero>>,
 ) {
     let Ok(hero) = hero.single() else { return };
-    let ember = hue_of(Kind::Ember);
+    let ember = hue_here(&chapter);
     let me = hero.translation;
     for Used { thing, at } in used.read() {
         match thing {
@@ -436,10 +528,13 @@ pub fn answer(
                 fx.view.glance(*at + Vec3::Y * 1.9, 25.0, 34.0, 3.4);
                 fx.shake(*at, 0.5);
             }
-            Thing::Altar { .. } => {
+            Thing::Altar { stands, .. } => {
                 fx.smoke(*at + Vec3::Y * 1.3, 0.4, 16, 0.8, 0.0);
                 fx.embers(*at + Vec3::Y * 1.4, 0.5, 30, ember);
-                fx.view.glance(*at + Vec3::Z * 3.4, 15.5, 40.0, 2.6);
+                // Where the boss rises, and a little of the altar.
+                let rises = place(chapter.0).anchor(stands).at();
+                let stage = at.lerp(Vec3::new(rises.x, at.y, rises.y), 0.77);
+                fx.view.glance(stage, 15.5, 40.0, 2.6);
             }
             Thing::Rift { .. } => {
                 ring(&mut fx, *at, 6.0, ember.body);
@@ -448,6 +543,14 @@ pub fn answer(
                 fx.flashes
                     .add(*at + Vec3::Y * 1.4, ember.lamp, 2_200_000.0, 14.0, 0.9);
                 fx.shake(*at, 0.8);
+            }
+            Thing::Font { .. } => {
+                ring(&mut fx, *at, 8.0, ember.body);
+                burst(&mut fx, *at + Vec3::Y * 1.2, ember.body, 60);
+                column(&mut fx, *at, ember.body, 1.4);
+                fx.flashes
+                    .add(*at + Vec3::Y * 1.6, ember.lamp, 2_200_000.0, 16.0, 1.2);
+                fx.shake(*at, 0.7);
             }
             Thing::Folk(_) | Thing::Way { .. } => {}
         }
@@ -473,9 +576,9 @@ pub fn answer(
         fx.shake(at, 1.0);
     }
     for word in news.read() {
-        let open = rifts
-            .iter()
-            .filter(|(thing, _)| matches!(thing.placing.what, Thing::Rift { .. }));
+        let open = rifts.iter().filter(|(thing, _)| {
+            matches!(thing.placing.what, Thing::Rift { .. } | Thing::Font { .. })
+        });
         for (_, place) in open {
             let at = place.translation;
             let strength = if *word == RiftNews::Lost { 2.6 } else { 5.0 };
@@ -519,9 +622,14 @@ fn burst(fx: &mut Fx, at: Vec3, light: Vec3, count: usize) {
 }
 
 /// The ground before a boss breaks out of it.
-pub fn stir(time: Res<Time>, mut fx: Fx, waking: Query<(&Waking, &Transform)>) {
+pub fn stir(
+    time: Res<Time>,
+    chapter: Res<ActiveChapter>,
+    mut fx: Fx,
+    waking: Query<(&Waking, &Transform)>,
+) {
     let dt = time.delta_secs();
-    let hue = hue_of(Kind::Ember);
+    let hue = hue_here(&chapter);
     for (waking, place) in &waking {
         let at = place.translation;
         let near = waking.nearing();
@@ -546,20 +654,33 @@ pub fn stir(time: Res<Time>, mut fx: Fx, waking: Query<(&Waking, &Transform)>) {
     }
 }
 
-/// The fire of an altar that was put out stays out.
+/// Metres a second in which the dark runs from a seal that was taken.
+const DARKENS: f32 = 13.0;
+
+/// Metres around a used thing in which nothing burns any more.
+fn dark(thing: &Usable, journey: &Journey) -> f32 {
+    let used = thing.used.unwrap_or(0.0);
+    match thing.placing.what {
+        Thing::Altar { .. } if used > 0.25 => 3.6,
+        Thing::Font { .. } if journey.has_cleared(thing.placing.at) => 3.6,
+        Thing::Seal { darkens, .. } => (used * DARKENS).min(darkens),
+        _ => 0.0,
+    }
+}
+
+/// What was put out stays out.
 pub fn quench(
+    journey: Res<Journey>,
     things: Query<(&Usable, &Transform)>,
     mut fires: Query<(&GlobalTransform, &mut Visibility), With<Burning>>,
 ) {
     for (thing, place) in &things {
-        let Thing::Altar { .. } = thing.placing.what else {
-            continue;
-        };
-        if thing.used.is_none_or(|used| used < 0.25) {
+        let dark = dark(thing, &journey);
+        if dark == 0.0 {
             continue;
         }
         for (fire, mut sight) in &mut fires {
-            if fire.translation().xz().distance(place.translation.xz()) < 3.6 {
+            if fire.translation().xz().distance(place.translation.xz()) < dark {
                 sight.set_if_neq(Visibility::Hidden);
             }
         }

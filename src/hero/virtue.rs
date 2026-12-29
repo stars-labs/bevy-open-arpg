@@ -138,7 +138,7 @@ pub fn answer(
                     shake: 90.0,
                     ..load(1.6, Kind::Ember, "unburnt", burning)
                 };
-                commands.spawn(Zone::new(ring, burst(5.0, 0.0), at, 0));
+                commands.spawn(Zone::bundle(ring, burst(5.0, 0.0), at, 0));
             }
             if hurt.drain {
                 continue;
@@ -171,7 +171,7 @@ pub fn answer(
             memory.basics += 1;
             if has(Virtue::ThirdStrike) && memory.basics.is_multiple_of(3) {
                 let fire = load(0.9, Kind::Ember, "third_strike", burning);
-                commands.spawn(Zone::new(fire, burst(2.6, 0.0), there, 0));
+                commands.spawn(Zone::bundle(fire, burst(2.6, 0.0), there, 0));
             }
         }
         memory.blows += 1;
@@ -181,7 +181,7 @@ pub fn answer(
                 shake: 120.0,
                 ..load(0.8, Kind::Soul, "bell", default())
             };
-            commands.spawn(Zone::new(ring, burst(5.0, 0.0), at, 0));
+            commands.spawn(Zone::bundle(ring, burst(5.0, 0.0), at, 0));
             tolled.write(Tolled(place.translation));
         }
         if has(Virtue::FrostCrit) && hurt.crit && memory.clock - memory.frost_at > 0.3 {
@@ -191,7 +191,7 @@ pub fn answer(
                 ..default()
             };
             let ice = load(0.6, Kind::Frost, "frost_crit", gift);
-            commands.spawn(Zone::new(ice, burst(2.8, 0.0), there, 0));
+            commands.spawn(Zone::bundle(ice, burst(2.8, 0.0), there, 0));
         }
         if has(Virtue::Chain) && dice.chance(0.25) {
             let mut passed = vec![hurt.to];
@@ -250,7 +250,7 @@ pub fn answer(
                 burst: 0.0,
                 seek: 340.0,
             };
-            commands.spawn(Shot::new(
+            commands.spawn(Shot::bundle(
                 soul,
                 volley,
                 fallen.at.xz(),
@@ -270,7 +270,7 @@ pub fn answer(
                 push: 0.0,
                 ..load(0.7, Kind::Ember, "ember_path", burning)
             };
-            commands.spawn(Zone::new(fire, burst(1.15, 2.5), at, 0));
+            commands.spawn(Zone::bundle(fire, burst(1.15, 2.5), at, 0));
         }
     } else {
         memory.trail = None;

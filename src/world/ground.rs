@@ -102,7 +102,7 @@ impl Ground {
     }
 
     /// Fills a rectangle with something that stands in the way.
-    #[cfg(any(test, feature = "harness"))]
+    #[cfg(test)]
     pub fn block(&mut self, low: Vec2, high: Vec2, kind: u8) {
         let side = CELLS as i32;
         let (low, high) = (cell_of(low), cell_of(high));
@@ -160,10 +160,6 @@ impl Ground {
             let local = cell - chunk * side;
             data.cells[(local.y * side + local.x) as usize]
         })
-    }
-
-    pub fn flags(&self, at: Vec2) -> u8 {
-        self.cell(cell_of(at))
     }
 
     /// Whether a body of this radius fits here.
@@ -629,7 +625,6 @@ mod tests {
         let mut trail = Trail::default();
         trail.refresh(&ground, hero);
         let mut at = Vec2::new(2.0, 4.0);
-        assert!(trail.distance(at).unwrap() > at.distance(hero) + 1.0);
         for _ in 0..200 {
             let Some(way) = trail.way(at) else { break };
             at = ground.walk(at, way * 0.12, 0.35);

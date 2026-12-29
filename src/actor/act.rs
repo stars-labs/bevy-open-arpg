@@ -81,10 +81,14 @@ pub struct Act {
 impl Act {
     /// Stands about in its own way.
     pub fn standing(clip: &'static str) -> Self {
-        Self {
-            posture: Some(Posture { clip, still: None }),
-            ..default()
-        }
+        let mut act = Self::default();
+        act.stand(clip);
+        act
+    }
+
+    /// From now on it waits like this.
+    pub fn stand(&mut self, clip: &'static str) {
+        self.posture = Some(Posture { clip, still: None });
     }
 
     pub fn begin(&mut self, deed: Deed) {

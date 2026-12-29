@@ -6,12 +6,14 @@
 //! | `bench SECS` | let it run and print how long the frames take |
 //! | `shot NAME` | save one frame |
 //! | `rec NAME SECS [EVERY]` | save every EVERY-th step of a stretch (default 2 = 30 fps) |
+//! | `watch PERSON NAME SECS [EVERY]` | a simulated player (`new`, `practised`, `good`) plays on; saves every EVERY-th step (default 300) |
 //! | `key CODE`, `down CODE`, `up CODE` | tap, press, release a key (`KeyQ`, `Escape`, `F3`) |
 //! | `mouse X Y`, `mouse off` | put the cursor on a screen position |
 //! | `aim X Z` | keep the cursor over a point of the ground |
 //! | `click`/`hold`/`release` `[left\|right]` | mouse buttons |
 //! | `touch down\|move\|up X Y [ID]` | fingers |
 //! | `play [CHAPTER]` | skip the menus into a chapter |
+//! | `door title\|chapter`, `door open` | wait before it while half of its files never arrive; let them arrive |
 //! | `hero CLASS LEVEL` | who sets out with the next `play` |
 //! | `story STEP` | the next `play` begins as if all steps before had been done |
 //! | `tp X Z` | put the hero somewhere |
@@ -19,22 +21,33 @@
 //! | `foe KIND X Z [LEVEL] [champion\|elite]` | an enemy, X to the right and Z towards the camera of the hero |
 //! | `lamps` | print every lamp that burns within 16 m of the hero: place, lumens, range |
 //! | `god` | the hero cannot fall and never lacks anything |
+//! | `calm` | no enemy of the map comes, and the view stays with the hero |
 //! | `skill NAME` | choose a skill for its key |
 //! | `eye DISTANCE PITCH` | bring the camera closer; no words: back to normal |
+//! | `over WORDS` | move the cursor to what bears these words, whose explanation does, or that does this (`Bag(3`) |
+//! | `press WORDS` | the same, and click it |
+//! | `page NAME` | open a page of the game: `hero`, `skills`, `journal`, `trade`, `pause`, `fallen`, `end`, `none` |
+//! | `bag COUNT` | dress the hero and put COUNT things and some gold into the bag |
+//! | `lang zh\|en` | the language of everything |
+//! | `life SHARE` | how much life the hero has left |
 //! | `strip FIGURE CLIP COUNT [TURN [RIGHT [LEFT]]]` | one figure many times: a clip from its beginning to its end, with weapons in the hands (`-`: none) |
 
-use crate::GameState;
+use super::player::Person;
 use crate::actor::{Act, Body, Looks, Marks, Posture};
 use crate::chapter::{ActiveChapter, ChapterId};
 use crate::combat::Vitals;
 use crate::dice::Dice;
-use crate::door::enter_chapter;
+use crate::door::{Bound, enter_chapter};
 use crate::foe::{self, Rank};
-use crate::hero::{Arsenal, ClassId, Hero};
+use crate::hero::{Arsenal, ClassId, Growth, Hero};
+use crate::lang::Lang;
+use crate::loot::Gear;
 use crate::quest::{Journey, tale};
 use crate::record::Record;
+use crate::settings::Settings;
 use crate::wish::Wish;
 use crate::world::{Ground, ViewRig, find_site, from_screen};
+use crate::{GameState, Page};
 use bevy::{ecs::system::RunSystemOnce, input::touch::TouchPhase, prelude::*};
 
 pub enum Command {
@@ -42,6 +55,12 @@ pub enum Command {
     Bench(f32),
     Shot(String),
     Record {
+        name: String,
+        seconds: f32,
+        every: u32,
+    },
+    Watch {
+        person: Person,
         name: String,
         seconds: f32,
         every: u32,
@@ -54,12 +73,16 @@ pub enum Command {
     Release(MouseButton),
     /// `None` takes the cursor off the window.
     Mouse(Option<Vec2>),
+    Over(String),
+    Press(String),
     Aim(Vec2),
     Touch {
         phase: TouchPhase,
         position: Vec2,
         id: u64,
     },
+    /// Stays shut before the title or the chapter; `None` opens it.
+    Door(Option<Bound>),
     World(WorldChange),
 }
 
@@ -73,6 +96,11 @@ pub enum WorldChange {
     Foe(String, Vec2, u32, Rank),
     Lamps,
     God,
+    Calm,
+    Page(Page),
+    Bag(usize),
+    Lang(Lang),
+    Life(f32),
     Skill(String),
     Eye(f32, f32),
     Strip {
@@ -109,8 +137,13 @@ impl WorldChange {
             }
             Self::Hero(class, level) => world.insert_resource(Record::new(class, level)),
             Self::Story(step) => {
+                let chapter = world.resource::<ActiveChapter>().0;
+                let journey = Journey::at_step(tale(chapter), step);
                 let mut record = world.resource_mut::<Record>();
-                record.journey = Journey::at_step(tale(record.chapter), step);
+                record.chapter = chapter;
+                record.journey = journey.clone();
+                // The running journey is written into the record whenever it changes.
+                world.insert_resource(journey);
             }
             Self::Foe(id, offset, level, rank) => {
                 let mut hero = world.query_filtered::<&Transform, With<Hero>>();
@@ -141,6 +174,25 @@ impl WorldChange {
                     if sight.get() && light.intensity > 0.0 && at.distance(hero) < 16.0 {
                         println!("{at:.1} {:.0} lm {:.1} m", light.intensity, light.range);
                     }
+                }
+            }
+            Self::Calm => {
+                world.resource_mut::<foe::Packs>().dismiss();
+                let tale = tale(world.resource::<ActiveChapter>().0);
+                world.resource_mut::<Journey>().see_all(tale);
+            }
+            Self::Page(page) => world.resource_mut::<NextState<Page>>().set(page),
+            Self::Lang(lang) => world.resource_mut::<Settings>().lang = lang,
+            Self::Life(share) => {
+                let mut hero = world.query_filtered::<&mut Vitals, With<Hero>>();
+                for mut vitals in hero.iter_mut(world) {
+                    vitals.life = vitals.most * share;
+                }
+            }
+            Self::Bag(count) => {
+                let mut hero = world.query::<(&mut Gear, &Arsenal, &Growth)>();
+                for (mut gear, arsenal, growth) in hero.iter_mut(world) {
+                    gear.fill(arsenal.class.id, growth.level, count);
                 }
             }
             Self::God => {
@@ -256,6 +308,12 @@ fn parse_command(command: &str) -> Option<Command> {
             seconds: number(1)?,
             every: number(2).map_or(2, |every| (every as u32).max(1)),
         },
+        "watch" => Command::Watch {
+            person: Person::parse(rest.first()?)?,
+            name: rest.get(1)?.to_string(),
+            seconds: number(2)?,
+            every: number(3).map_or(300, |every| (every as u32).max(1)),
+        },
         "key" => Command::Tap(key()?),
         "down" => Command::KeyDown(key()?),
         "up" => Command::KeyUp(key()?),
@@ -265,6 +323,8 @@ fn parse_command(command: &str) -> Option<Command> {
         "mouse" if rest == ["off"] => Command::Mouse(None),
         "mouse" => Command::Mouse(Some(point()?)),
         "aim" => Command::Aim(point()?),
+        "over" => Command::Over(rest.join(" ")),
+        "press" => Command::Press(rest.join(" ")),
         "touch" => Command::Touch {
             phase: match *rest.first()? {
                 "down" => TouchPhase::Started,
@@ -279,6 +339,12 @@ fn parse_command(command: &str) -> Option<Command> {
             Some(number) => ChapterId::parse(number)?,
             None => ChapterId::AshenReliquary,
         })),
+        "door" => Command::Door(match *rest.first()? {
+            "title" => Some(Bound::Title),
+            "chapter" => Some(Bound::Chapter),
+            "open" => None,
+            _ => return None,
+        }),
         "eye" => Command::World(WorldChange::Eye(
             number(0).unwrap_or(19.5),
             number(1).unwrap_or(42.0),
@@ -312,6 +378,25 @@ fn parse_command(command: &str) -> Option<Command> {
         "story" => Command::World(WorldChange::Story(number(0)? as usize)),
         "lamps" => Command::World(WorldChange::Lamps),
         "god" => Command::World(WorldChange::God),
+        "calm" => Command::World(WorldChange::Calm),
+        "page" => Command::World(WorldChange::Page(match *rest.first()? {
+            "none" => Page::None,
+            "pause" => Page::Pause,
+            "hero" => Page::Hero,
+            "skills" => Page::Skills,
+            "journal" => Page::Journal,
+            "trade" => Page::Trade,
+            "fallen" => Page::Fallen,
+            "end" => Page::End,
+            _ => return None,
+        })),
+        "bag" => Command::World(WorldChange::Bag(number(0)? as usize)),
+        "lang" => Command::World(WorldChange::Lang(match *rest.first()? {
+            "zh" => Lang::Chinese,
+            "en" => Lang::English,
+            _ => return None,
+        })),
+        "life" => Command::World(WorldChange::Life(number(0)?)),
         "skill" => Command::World(WorldChange::Skill(rest.first()?.to_string())),
         _ => return None,
     })

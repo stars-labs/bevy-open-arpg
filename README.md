@@ -46,18 +46,21 @@ cargo run --release
 Bevy lists the [packages Linux needs](https://github.com/bevyengine/bevy/blob/main/docs/linux_dependencies.md);
 with Nix, `nix develop` brings them all.
 
-| | Keyboard and mouse | Gamepad |
-| --- | --- | --- |
-| Walk | WASD, or hold the left button on the ground | left stick |
-| Strike | left button on an enemy; right button on the spot | X |
-| Skills | Q, E, R, and C for the great one | Y, right shoulder and trigger; left trigger |
-| Evade | Shift | B |
-| Drink | F | left shoulder |
-| Use, talk | Space | A |
-| Hero, skills, journal, map | I, K, J, M | – |
-| Pause | Escape | – |
+| | Keyboard and mouse | Gamepad | Phone and tablet |
+| --- | --- | --- | --- |
+| Walk | WASD, or hold the left button on the ground | left stick | left thumb, anywhere |
+| Strike | left button on an enemy; right button on the spot | X | the large button |
+| Skills | Q, E, R, and C for the great one | Y, right shoulder and trigger; left trigger | the arc around it |
+| Evade | Shift | B | its button |
+| Drink | F | left shoulder | its button |
+| Use, talk, read | Space | A | the button that appears |
+| Nearer, farther | wheel | – | two fingers |
+| Way home | T | – | on the map |
+| Hero, skills, journal and map | I, K, J, M | – | signs at the upper edge |
+| Pause, close | Escape | – | sign at the upper edge |
 
-Phones have a stick that appears under the left thumb and buttons on the right.
+Rest the pointer on anything, or hold a finger on it, and it explains itself. Language, loudness,
+quality, shaking and damage numbers are in the options, reached from the title and from the pause.
 
 Options of the command line:
 

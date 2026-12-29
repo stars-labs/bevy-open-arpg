@@ -12,7 +12,7 @@ import math
 import numpy as np
 
 # Surfaces, in the order of `KIND` in assets/shaders/kit.wgsl.
-ASHLAR, MASONRY, CLIFF, PLANKS, BARK, SLATES, IRON, BRONZE, COALS, WAX, CLOTH, BONE, GOLD, MARBLE, STRAW, STEEL, GLOW = range(17)
+ASHLAR, MASONRY, CLIFF, PLANKS, BARK, SLATES, IRON, BRONZE, COALS, WAX, CLOTH, BONE, GOLD, MARBLE, STRAW, STEEL, GLOW, SHADE = range(18)
 
 UP = np.array([0.0, 1.0, 0.0])
 

@@ -20,7 +20,7 @@ pub struct Wave {
 }
 
 impl Wave {
-    pub fn new(load: Payload, range: f32, speed: f32, at: Vec2) -> impl Bundle {
+    pub fn bundle(load: Payload, range: f32, speed: f32, at: Vec2) -> impl Bundle {
         (
             Self {
                 load,

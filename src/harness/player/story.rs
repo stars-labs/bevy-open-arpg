@@ -44,7 +44,10 @@ fn is_boss(id: &str) -> bool {
 impl Story<'_> {
     pub fn next(&self) -> Option<Next> {
         match &tale(self.chapter).steps.get(self.journey.step)?.want {
-            Want::Talk(who) => self.use_of(&|own| matches!(own.what, Thing::Folk(id) if id == who)),
+            Want::Talk(all) => self.use_of(&|own| match own.what {
+                Thing::Folk(id) => all.contains(id) && !self.journey.has_used(id),
+                _ => false,
+            }),
             Want::Clear(packs) => {
                 let open = packs.iter().filter(|pack| !self.journey.has_cleared(pack));
                 self.clear(self.nearest(open.map(|pack| self.pack(pack)), |pack| pack.at())?)
@@ -53,6 +56,7 @@ impl Story<'_> {
             Want::Use(name) => self.use_of(&|own| own.name == name),
             Want::Slay(boss) => self.overcome(boss),
             Want::Leave => self.use_of(&|own| matches!(own.what, Thing::Way { .. })),
+            Want::End => None,
         }
     }
 
@@ -61,25 +65,36 @@ impl Story<'_> {
         let open = self.things.iter().filter(|own| own.bar != Some(Bar::Spent));
         let own = self.nearest(open.filter(|own| fits(own)), |own| own.at)?;
         match (&own.bar, own.what) {
-            (Some(Bar::Guarded), Thing::Seal { guard } | Thing::Altar { guard, .. }) => {
+            (Some(Bar::Guarded), Thing::Seal { guard, .. } | Thing::Altar { guard, .. }) => {
                 self.overcome(guard)
             }
             (Some(Bar::Sealed(_)), _) => self.use_of(&|own| matches!(own.what, Thing::Seal { .. })),
             _ => {
-                let great = matches!(own.what, Thing::Altar { .. });
+                let great = matches!(own.what, Thing::Altar { .. } | Thing::Font { .. });
                 Some((Errand::Use(own.thing, own.at), great))
             }
         }
     }
 
-    /// Brings down whoever stands in the way: a boss that is called at an altar, or a pack.
+    /// Brings down whoever stands in the way: a boss that is called at an altar, those who
+    /// come out of a font, or a pack.
     fn overcome(&self, guard: &str) -> Option<Next> {
-        let calls = |own: &Stand| matches!(own.what, Thing::Altar { boss, .. } if boss == guard);
-        if !self.things.iter().any(calls) {
+        let calls = |own: &Stand| match own.what {
+            Thing::Altar { boss, .. } => boss == guard,
+            Thing::Font { .. } => own.name == guard,
+            _ => false,
+        };
+        let Some(source) = self.things.iter().find(|own| calls(own)) else {
             return self.clear(self.pack(guard));
-        }
-        match self.foes.iter().find(|foe| foe.id == guard) {
-            Some(boss) => Some((Errand::Stalk(boss.body), false)),
+        };
+        // Whoever has been called has to fall.
+        let font = matches!(source.what, Thing::Font { .. }) && source.bar == Some(Bar::Spent);
+        let called = self
+            .foes
+            .iter()
+            .filter(|foe| foe.id == guard || (font && foe.at.distance(source.at) < 30.0));
+        match self.nearest(called, |foe| foe.at) {
+            Some(foe) => Some((Errand::Stalk(foe.body), false)),
             None => self.use_of(&calls),
         }
     }

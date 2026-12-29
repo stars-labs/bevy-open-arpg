@@ -5,7 +5,7 @@ use crate::options::{Options, RenderProfile, Smoke};
 use crate::settings::{Quality, Settings};
 use crate::{
     GameState, Page, actor, combat, door, foe, fx, hero, input, loot, quest, record, settings,
-    sound, wish, world,
+    sound, ui, wish, world,
 };
 use bevy::anti_alias::AntiAliasPlugin;
 use bevy::anti_alias::smaa::{Smaa, SmaaPreset};
@@ -78,8 +78,7 @@ pub(crate) fn build(options: Options) -> App {
             bevy::diagnostic::FrameTimeDiagnosticsPlugin::default(),
         ));
     }
-    app.insert_resource(ClearColor(Color::srgb(0.004, 0.005, 0.010)))
-        .insert_resource(GlobalAmbientLight::NONE)
+    app.insert_resource(GlobalAmbientLight::NONE)
         .init_resource::<ActiveChapter>()
         .init_state::<GameState>()
         .init_state::<Page>()
@@ -109,6 +108,9 @@ pub(crate) fn build(options: Options) -> App {
             fx::FxPlugin,
             quest::QuestRenderPlugin,
             door::CurtainPlugin,
+            ui::InterfacePlugin {
+                touch: options.touch,
+            },
         ))
         .add_systems(Startup, camera)
         .add_systems(Update, fit_quality.run_if(resource_changed::<Settings>));

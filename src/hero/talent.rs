@@ -96,7 +96,7 @@ fn skill_of(class: ClassId, id: &str) -> &'static Skill {
 impl Twist {
     fn text(self, skill: &Skill) -> String {
         let name = skill.name.get();
-        let text = match self {
+        match self {
             Self::Wider(share) => L("{}的范围扩大 {}%。", "{} reaches {}% wider.")
                 .get()
                 .replacen("{}", name, 1)
@@ -126,8 +126,7 @@ impl Twist {
                 .get()
                 .replacen("{}", name, 1)
                 .replacen("{}", &percent(share), 1),
-        };
-        text
+        }
     }
 
     /// Works the change into the attack of the skill.

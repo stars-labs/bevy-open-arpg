@@ -20,6 +20,8 @@ pub enum Wish {
     TakeOff(Place),
     /// Throws a thing of the bag on the ground.
     Discard(usize),
+    /// Has looked at a thing of the bag: it is new no longer.
+    Seen(usize),
     Sell(usize),
     /// Sells everything in the bag that is not rarer than this.
     SellUpTo(Rarity),
@@ -103,6 +105,14 @@ fn own(
                     drop_beside(&mut commands, &mut dice, &ground, find, place.translation);
                 }
                 there
+            }
+            Wish::Seen(index) => {
+                let item = gear.bypass_change_detection().bag.get_mut(*index);
+                let news = item.is_some_and(|item| std::mem::take(&mut item.new));
+                if news {
+                    gear.set_changed();
+                }
+                news
             }
             Wish::Sell(index) => gear.sell(*index).is_some(),
             Wish::SellUpTo(rarity) => gear.sell_up_to(*rarity) > 0,
@@ -258,6 +268,17 @@ mod tests {
         assert_eq!(gear.bag.len(), 1);
         assert!(gear.worn(Place::Helm).is_some());
         assert!(gear.bag.len() <= ROOM);
+    }
+
+    #[test]
+    fn a_thing_is_new_until_it_was_looked_at() {
+        let mut arena = Arena::new(ClassId::Warden, 2, Ground::flat(2), 3);
+        let item = Item::make(&mut Dice::new(5), ClassId::Warden, 2, Rarity::Magic);
+        arena.change::<Gear>(arena.hero, |gear| gear.receive(item).unwrap());
+        assert!(arena.get::<Gear>(arena.hero).bag[0].new);
+        assert!(ask(&mut arena, Wish::Seen(0)));
+        assert!(!arena.get::<Gear>(arena.hero).bag[0].new);
+        assert!(!ask(&mut arena, Wish::Seen(0)), "it was seen before");
     }
 
     #[test]

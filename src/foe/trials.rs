@@ -1,13 +1,14 @@
 //! Enemies on a flat field: do they behave like a pack?
 
 use super::mind::State;
-use super::{Foe, Mind, Role, foe_kind};
+use super::{Foe, Mind, Role, kinds};
 use crate::GameState;
 use crate::actor::{Act, Body};
 use crate::arena::Arena;
 use crate::chapter::ChapterId;
 use crate::combat::Vitals;
 use crate::hero::{Arsenal, ClassId};
+use crate::quest::{Speech, Voice};
 use crate::world::{Ground, TALL};
 use bevy::prelude::*;
 
@@ -172,21 +173,33 @@ fn a_body_falls_to_ashes() {
 
 #[test]
 fn every_foe_of_the_data_finds_something_to_do() {
-    for id in [
-        "skeleton",
-        "acolyte",
-        "bonestalker",
-        "marksman",
-        "brute",
-        "vhal",
-        "malrec",
-    ] {
-        let mut arena = patient(Ground::flat(1));
-        arena.foe(id, Vec2::new(0.0, 7.0), 1);
-        arena.run(14.0);
-        assert!(foe_kind(id).1.role != Role::Thief);
-        assert!(arena.struck(arena.hero) >= 2, "{id} never hits");
-    }
+    let mut idle: Vec<&String> = kinds()
+        .iter()
+        .filter(|(_, kind)| kind.role != Role::Thief)
+        .filter(|(id, _)| {
+            let mut arena = patient(Ground::flat(1));
+            arena.foe(id, Vec2::new(0.0, 7.0), 1);
+            arena.run(14.0);
+            arena.struck(arena.hero) < 2
+        })
+        .map(|(id, _)| id)
+        .collect();
+    idle.sort();
+    assert!(idle.is_empty(), "{idle:?} never hit");
+}
+
+#[test]
+fn a_great_one_is_heard_when_it_changes_its_way_of_fighting() {
+    let mut arena = patient(Ground::flat(1));
+    let boss = arena.foe("vhal", Vec2::new(0.0, 6.0), 1);
+    arena.run(2.0);
+    arena.change::<Vitals>(boss, |vitals| vitals.life = vitals.most * 0.5);
+    arena.run(0.5);
+    let voice = arena.app.world().resource::<Speech>().current();
+    assert!(
+        matches!(voice, Some((Voice::Of(who), _)) if who == "vhal"),
+        "{voice:?}"
+    );
 }
 
 #[test]

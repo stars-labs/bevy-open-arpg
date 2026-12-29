@@ -125,8 +125,7 @@ def table(gains, old=""):
             lines += [*([""] if group else []), f"    // {s.group}"]
             group = s.group
         gain = f"{known.get(name, 0.5):.3f}".rstrip("0").ljust(3, "0")
-        turns = ", turns: true" if s.turns else ""
-        lines.append(f'    "{name}": (files: {s.files}, gain: {gain}, pitch: {float(s.pitch)}, reach: {float(s.reach)}, most: {s.most}, gap: {float(s.gap)}{turns}),')
+        lines.append(f'    "{name}": (files: {s.files}, gain: {gain}, pitch: {float(s.pitch)}, reach: {float(s.reach)}, most: {s.most}, gap: {float(s.gap)}),')
     return "\n".join([*lines, "}", ""])
 
 

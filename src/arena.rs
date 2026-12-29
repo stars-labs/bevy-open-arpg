@@ -9,8 +9,9 @@ use crate::foe::{self, FoePlugin};
 use crate::hero::{ClassId, Hero, HeroPlugin};
 use crate::input::Intent;
 use crate::loot::LootPlugin;
-use crate::quest::{Journey, QuestPlugin};
+use crate::quest::{Journey, QuestPlugin, Speech};
 use crate::record::{self, Record};
+use crate::settings::Settings;
 use crate::wish;
 use crate::world::{self, Ground};
 use crate::{GameState, Page};
@@ -64,6 +65,8 @@ impl Arena {
             .init_resource::<ActiveChapter>()
             .init_resource::<Intent>()
             .init_resource::<Journey>()
+            .init_resource::<Speech>()
+            .init_resource::<Settings>()
             .init_resource::<world::ViewRig>()
             .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(
                 STEP,
@@ -75,7 +78,6 @@ impl Arena {
                 LootPlugin,
                 HeroPlugin,
                 record::plugin,
-                crate::settings::plugin,
                 wish::plugin,
                 crate::door::plugin,
             ))

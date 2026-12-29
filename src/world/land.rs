@@ -273,12 +273,11 @@ mod tests {
 
     #[test]
     fn the_place_has_roads_out_into_the_wilderness() {
-        let land = Land::new(
-            Arc::new(Kit::load()),
-            crate::world::place(crate::chapter::ChapterId::AshenReliquary),
-            0x0A5E,
-        );
-        assert_eq!(land.ways_out().count(), land.map.exits().count());
-        assert!(land.ways_out().count() >= 2);
+        use crate::chapter::ChapterId::{AshenReliquary, HollowBastion};
+        for (chapter, seed) in [(AshenReliquary, 0x0A5E), (HollowBastion, 0x4011)] {
+            let land = Land::new(Arc::new(Kit::load()), crate::world::place(chapter), seed);
+            assert_eq!(land.ways_out().count(), land.map.exits().count());
+            assert!(land.ways_out().count() >= 2, "{}", land.map.name);
+        }
     }
 }

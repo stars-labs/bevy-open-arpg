@@ -33,7 +33,7 @@ pub struct Fallen {
 }
 
 impl Zone {
-    pub fn new(load: Payload, blast: Blast, at: Vec2, index: u32) -> impl Bundle {
+    pub fn bundle(load: Payload, blast: Blast, at: Vec2, index: u32) -> impl Bundle {
         (
             Self {
                 load,

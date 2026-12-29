@@ -56,31 +56,47 @@ impl Material for FireMaterial {
     }
 }
 
+/// The light of fire, and that of the breaths in the font.
+const WARM: Color = Color::linear_rgb(1.0, 0.66, 0.37);
+const COLD: Color = Color::linear_rgb(0.26, 0.95, 0.86);
+
 /// How a burning piece looks and how far it lights.
 struct Burn {
-    /// Height and width of the flame; none for a lamp behind glass.
+    /// Height and width of the flame; none for a lamp behind glass and for candles whose
+    /// flames are part of their form.
     flame: Option<Vec2>,
     lumens: f32,
     range: f32,
     /// Radius of what shines; wet stones mirror it this large.
     size: f32,
+    colour: Color,
+    /// Whether the things around it throw shadows.
+    shadows: bool,
 }
 
 fn burn(piece: &str) -> Burn {
-    let (flame, lumens, range, size) =
-        match piece.trim_end_matches(|c: char| c == '_' || c.is_numeric()) {
-            "brazier" => (Some(Vec2::new(1.05, 0.72)), 430_000.0, 9.0, 0.25),
-            "firebowl" => (Some(Vec2::new(2.3, 1.75)), 1_050_000.0, 12.5, 0.55),
-            "campfire" => (Some(Vec2::new(1.35, 1.05)), 1_500_000.0, 15.0, 0.35),
-            "altar" => (Some(Vec2::new(1.6, 1.15)), 850_000.0, 12.0, 0.40),
-            "candles" => (Some(Vec2::new(0.13, 0.05)), 42_000.0, 5.0, 0.06),
-            _ => (None, 220_000.0, 8.0, 0.08),
-        };
+    let name = piece.trim_end_matches(|c: char| c == '_' || c.is_numeric());
+    let (flame, lumens, range, size) = match name {
+        "brazier" => (Some(Vec2::new(1.05, 0.72)), 430_000.0, 9.0, 0.25),
+        "firebowl" => (Some(Vec2::new(2.3, 1.75)), 1_050_000.0, 12.5, 0.55),
+        "campfire" => (Some(Vec2::new(1.35, 1.05)), 1_500_000.0, 15.0, 0.35),
+        "altar" => (Some(Vec2::new(1.6, 1.15)), 850_000.0, 12.0, 0.40),
+        "candles" => (Some(Vec2::new(0.13, 0.05)), 42_000.0, 5.0, 0.06),
+        "candle_floor" | "candle_drift" => (None, 75_000.0, 5.5, 0.20),
+        "candle_bank" => (None, 190_000.0, 8.0, 0.30),
+        "candle_tree" => (None, 140_000.0, 7.5, 0.20),
+        "crown_fallen" => (None, 100_000.0, 6.0, 0.30),
+        "font_basin" => (None, 1_900_000.0, 18.0, 0.80),
+        _ => (None, 220_000.0, 8.0, 0.08),
+    };
+    let font = name == "font_basin";
     Burn {
         flame,
         lumens,
         range,
         size,
+        colour: if font { COLD } else { WARM },
+        shadows: font,
     }
 }
 
@@ -109,11 +125,11 @@ impl Fires {
         let burn = burn(&part.name);
         commands.spawn((
             PointLight {
-                color: Color::linear_rgb(1.0, 0.66, 0.37),
+                color: burn.colour,
                 intensity: burn.lumens,
                 range: burn.range,
                 radius: burn.size,
-                shadow_maps_enabled: false,
+                shadow_maps_enabled: burn.shadows,
                 ..default()
             },
             Transform::from_translation(

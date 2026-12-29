@@ -199,6 +199,6 @@ pub fn last_words(
             every: 0.0,
             stay: 0.0,
         };
-        commands.spawn(Zone::new(frost, blast, at, 0));
+        commands.spawn(Zone::bundle(frost, blast, at, 0));
     }
 }

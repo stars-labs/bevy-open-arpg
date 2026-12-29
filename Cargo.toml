@@ -109,6 +109,11 @@ serde = { version = "1", features = ["derive"] }
 web-sys = { version = "0.3", features = ["Window", "Location", "Storage", "Document", "Element", "DomRect"] }
 js-sys = "0.3"
 
+[lints.clippy]
+# A system names everything it reads and writes in its parameters.
+too_many_arguments = "allow"
+type_complexity = "allow"
+
 [features]
 default = ["native"]
 # Bevy integrations that only build on native targets: accesskit_unix drags

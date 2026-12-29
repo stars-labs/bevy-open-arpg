@@ -26,6 +26,8 @@ const SLATES: i32 = 5;
 const CLOTH: i32 = 10;
 const MARBLE: i32 = 13;
 const STRAW: i32 = 14;
+// The surface that is never seen: roofs above the picture are nothing but their shadow.
+const SHADE: i32 = 17;
 
 // Blades and cloth have a face of their own on either side: their backs are not there.
 fn is_back(outside: bool, kind: i32) -> bool {
@@ -33,13 +35,21 @@ fn is_back(outside: bool, kind: i32) -> bool {
 }
 
 // What somebody carries has their marks in its tag and falls to ashes with them; walls and
-// roofs have none and open when they hide the hero. Trees, posts and lamps are slim enough.
-fn is_gone(tag: u32, kind: i32, p: vec3<f32>) -> bool {
+// roofs have none and open when they hide the hero. Trees, posts and lamps are slim enough,
+// and what reaches a man's chest is low enough: the kit adds a quarter to its kind. It takes
+// a quarter away where something wide opens whatever it is made of.
+fn is_gone(tag: u32, look: f32, p: vec3<f32>) -> bool {
+    let kind = i32(look + 0.5);
+    if kind == SHADE {
+        return true;
+    }
     if tag != 0u {
         return left(p, unpack4x8unorm(tag).y) < 0.0;
     }
-    let slim = kind != MARBLE && kind != CLOTH && (kind == BARK || kind > SLATES);
-    return !slim && opened(mood, p);
+    let mark = fract(look + 0.5);
+    let slim = mark > 0.4 && kind != MARBLE && kind != CLOTH && (kind == BARK || kind > SLATES);
+    let low = mark > 0.6 && p.y < mood.focus.w + 1.6;
+    return !slim && !low && opened(mood, p);
 }
 
 #ifdef PREPASS_PIPELINE
@@ -50,7 +60,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) outside: bool) -> FragmentO
 #ifdef NORMAL_PREPASS
     // Only the camera asks for normals: shadows of an opened wall stay whole.
     let kind = i32(in.uv_b.x + 0.5);
-    if is_back(outside, kind) || is_gone(get_tag(in.instance_index), kind, in.world_position.xyz) {
+    if is_back(outside, kind) || is_gone(get_tag(in.instance_index), in.uv_b.x, in.world_position.xyz) {
         discard;
     }
     out.normal = vec4(normalize(in.world_normal) * 0.5 + 0.5, 1.0);
@@ -63,6 +73,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) outside: bool) -> FragmentO
 #endif
 #else
 
+const BRONZE: i32 = 7;
 const COALS: i32 = 8;
 const WAX: i32 = 9;
 const STEEL: i32 = 15;
@@ -252,6 +263,16 @@ fn stone(in: VertexOutput, kind: i32, steps: Steps) -> Surface {
         metal = mix(metal, 0.15, eaten * 0.8);
         rough = mix(rough, 0.85, eaten);
         colour = mix(colour, colour * vec3(0.42, 0.33, 0.27), eaten);
+        if kind == BRONZE {
+            // Bronze whose tint is greener than red has stood in the rain: verdigris lies on
+            // its shoulders and has run down its sides.
+            let old = saturate((in.color.g / max(in.color.r, 0.01) - 1.0) * 2.2);
+            let runs = cloud(vec2(atan2(local.x, local.z) * 7.0, local.y * 0.7) + seed);
+            let crust = old * smoothstep(0.34, 0.62, runs * 0.75 + max(own.y, 0.0) * 0.30 + (cloud(local.xz * 3.1 + local.y * 2.3) - 0.5) * 0.5);
+            colour = mix(colour * mix(1.0, 0.42, old), vec3(0.085, 0.190, 0.165) * (0.45 + 1.1 * height), crust);
+            metal *= 1.0 - crust * 0.92;
+            rough = mix(rough, 0.86, crust);
+        }
     }
 
     var s: Surface;
@@ -272,9 +293,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) outside: bool) -> FragmentO
         dpdx(p), dpdy(p), dpdx(in.uv), dpdy(in.uv),
         length(fwidth(in.world_normal)) / max(length(fwidth(p)), 1e-4),
     );
-    let kind = clamp(i32(in.uv_b.x + 0.5), 0, 16);
+    let kind = i32(in.uv_b.x + 0.5);
     let tag = get_tag(in.instance_index);
-    if is_back(outside, kind) || is_gone(tag, kind, p) {
+    if is_back(outside, kind) || is_gone(tag, in.uv_b.x, p) {
         discard;
     }
     var at = p;

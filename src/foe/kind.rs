@@ -102,7 +102,6 @@ pub struct Turn {
     /// Who comes to help, and what is said.
     #[serde(default)]
     pub call: Vec<String>,
-    #[serde(default)]
     pub shout: Both,
 }
 

@@ -17,7 +17,7 @@ use crate::combat::{BlowSet, Hurt, Power, Side, Swing, Vitals};
 use crate::dice::Dice;
 use crate::hero::{Growth, Hero};
 use crate::lang::L;
-use crate::quest::{Journey, Orders, tale};
+use crate::quest::{Journey, Orders, Speech, tale};
 use crate::running;
 use crate::world::{Ground, NEAR, Reached, WorldBuilt, place};
 use bevy::prelude::*;
@@ -400,18 +400,21 @@ fn fall(
     }
 }
 
-/// Those a big one calls come from the edge of the fight.
+/// A big one is heard over everybody else, and those it calls come from the edge of the fight.
 fn answer(
     mut commands: Commands,
     mut called: MessageReader<Called>,
     mut dice: ResMut<Dice>,
+    mut speech: ResMut<Speech>,
     ground: Res<Ground>,
-    callers: Query<&Transform>,
+    callers: Query<(&Foe, &Transform)>,
 ) {
     for call in called.read() {
-        let Ok(place) = callers.get(call.by) else {
+        let Ok((caller, place)) = callers.get(call.by) else {
             continue;
         };
+        speech.hush();
+        speech.say(caller.id, &call.turn.shout);
         let middle = place.translation.xz();
         let begin = dice.between(0.0, std::f32::consts::TAU);
         for (i, id) in call.turn.call.iter().enumerate() {

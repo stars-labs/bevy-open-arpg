@@ -23,6 +23,7 @@ mod quest;
 mod record;
 mod settings;
 mod sound;
+mod ui;
 #[cfg(any(target_arch = "wasm32", test))]
 mod web;
 mod wish;

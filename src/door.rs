@@ -82,7 +82,9 @@ fn cast(chapter: ChapterId, class: ClassId) -> HashSet<&'static str> {
         match &placing.what {
             Thing::Folk(id) => all.extend(person(id).map(|person| person.figure)),
             Thing::Altar { boss, .. } => foes.push(boss),
-            Thing::Rift { call } => foes.extend(call.iter().map(String::as_str)),
+            Thing::Rift { call } | Thing::Font { call } => {
+                foes.extend(call.iter().map(String::as_str))
+            }
             _ => {}
         }
     }

@@ -15,11 +15,17 @@ mod script;
 pub use balance::balance;
 
 use crate::actor::{Looks, Rig};
-use crate::door::Curtain;
+use crate::chapter::ActiveChapter;
+use crate::dice::Dice;
+use crate::door::{Bound, Curtain, Needed, enter_chapter};
+use crate::hero::{Growth, Hero};
+use crate::input::{self, Intent};
 use crate::options::Options;
+use crate::quest::Journey;
 use crate::world::Ground;
-use crate::{GameState, app};
+use crate::{GameState, Page, app, ui};
 use bevy::{
+    asset::uuid_handle,
     camera::RenderTarget,
     input::{
         ButtonState,
@@ -37,6 +43,7 @@ use bevy::{
     ui::UiSystems,
     window::PrimaryWindow,
 };
+use player::{Person, Player, Taste};
 use script::{Command, Safe, keep_safe, parse};
 use std::{
     path::PathBuf,
@@ -45,6 +52,9 @@ use std::{
 
 /// Simulated frames per second.
 const STEPS: f32 = 60.0;
+
+/// A picture that nobody sends.
+const NEVER: Handle<Image> = uuid_handle!("6d0c2d5e-8f0a-4b7e-9a53-1c2f3e4d5b6a");
 
 /// The image the game camera draws into instead of a window.
 #[derive(Resource, Clone)]
@@ -59,6 +69,14 @@ enum Cursor {
     Away,
     Screen(Vec2),
     Ground(Vec3),
+}
+
+/// What the simulated player wants on this frame, instead of the keys and the mouse.
+#[derive(Resource)]
+struct Driven(Intent);
+
+fn drive(driven: Res<Driven>, mut intent: ResMut<Intent>) {
+    *intent = driven.0.clone();
 }
 
 pub fn capture(args: impl Iterator<Item = String>) {
@@ -118,6 +136,10 @@ impl Stage {
             )
             .add_systems(PreUpdate, aim_ui_at_image.after(UiSystems::Focus))
             .add_systems(PreUpdate, keep_safe.run_if(resource_exists::<Safe>))
+            .add_systems(
+                PreUpdate,
+                drive.after(input::read).run_if(resource_exists::<Driven>),
+            )
             .add_systems(PostStartup, draw_into_image);
         let window = app
             .world_mut()
@@ -151,6 +173,31 @@ impl Stage {
         self.step_by(Duration::from_secs_f32(1.0 / STEPS));
     }
 
+    /// Shuts the door to the title or the chapter, with half of what it needs still on the
+    /// way for ever, or lets everything arrive.
+    fn shut_door(&mut self, before: Option<Bound>) {
+        let world = self.app.world_mut();
+        let mut needed = world.resource_mut::<Needed>();
+        let Needed { title, chapter } = &mut *needed;
+        let never = NEVER.untyped();
+        for list in [title, chapter] {
+            list.retain(|one| *one != never);
+            if before.is_some() {
+                list.extend(vec![never.clone(); list.len()]);
+            }
+        }
+        match before {
+            Some(Bound::Title) => {
+                world.insert_resource(Bound::Title);
+                let mut next = world.resource_mut::<NextState<GameState>>();
+                next.set(GameState::Loading);
+            }
+            Some(Bound::Chapter) => enter_chapter(world),
+            None => self.load(),
+        }
+        self.app.update();
+    }
+
     /// The door is shut, the curtain is down, or somebody has no figure yet.
     fn waits(&mut self) -> bool {
         let world = self.app.world_mut();
@@ -168,6 +215,66 @@ impl Stage {
     fn advance(&mut self, seconds: f32) {
         for _ in 0..(seconds * STEPS).round() as u32 {
             self.app.update();
+        }
+    }
+
+    /// Lets a simulated player play on, films one of `every` steps and tells how the story
+    /// goes. Between two pictures nothing is drawn, so that long plays take little time.
+    fn watch(&mut self, person: Person, name: &str, seconds: f32, every: u32) {
+        const WARM: u32 = 3;
+        let folder = self.out.join(name);
+        std::fs::create_dir_all(&folder).expect("frame directory");
+        let mut player: Option<Player> = None;
+        let mut told = None;
+        for step in 0..(seconds * STEPS).round() as u32 {
+            if self.waits() {
+                self.draw(true);
+                self.load();
+            }
+            let world = self.app.world_mut();
+            let mut heroes = world.query_filtered::<(Entity, &Growth), With<Hero>>();
+            let Ok((hero, growth)) = heroes.single(world) else {
+                self.app.update();
+                continue;
+            };
+            let level = growth.level;
+            let page = *world.resource::<State<Page>>().get();
+            let story = world.resource::<Journey>().step;
+            let now = (world.resource::<ActiveChapter>().0, story, level, page);
+            if told.replace(now) != Some(now) {
+                let time = step / STEPS as u32;
+                println!("{:3}:{:02} {now:?}", time / 60, time % 60);
+            }
+            let last = page == Page::End;
+            let player = player.get_or_insert_with(|| {
+                let taste = Taste::by(&mut Dice::new(1));
+                Player::in_place_of(world, hero, person, taste, 1)
+            });
+            player.act(world, hero);
+            let intent = world.resource::<Intent>().clone();
+            world.insert_resource(Driven(intent));
+            let phase = step % every;
+            self.draw(last || phase + WARM >= every || phase == 0);
+            if last || phase == 0 {
+                self.save_frame(folder.join(format!("{:05}.jpg", step / every)));
+            }
+            self.app.update();
+            if last {
+                break;
+            }
+        }
+        for snag in player.iter().flat_map(|player| &player.snags) {
+            println!("stuck at {:.0} s, {}: {}", snag.time, snag.at, snag.what);
+        }
+        self.draw(true);
+        self.app.world_mut().remove_resource::<Driven>();
+    }
+
+    fn draw(&mut self, active: bool) {
+        let world = self.app.world_mut();
+        let mut cameras = world.query::<&mut Camera>();
+        for mut camera in cameras.iter_mut(world) {
+            camera.is_active = active;
         }
     }
 
@@ -273,6 +380,12 @@ impl Stage {
                     self.app.update();
                 }
             }
+            Command::Watch {
+                person,
+                name,
+                seconds,
+                every,
+            } => self.watch(person, &name, seconds, every),
             Command::Tap(key) => {
                 self.key(key, ButtonState::Pressed);
                 self.advance(2.0 / STEPS);
@@ -294,6 +407,15 @@ impl Stage {
                 self.app
                     .insert_resource(position.map_or(Cursor::Away, Cursor::Screen));
             }
+            Command::Over(words) => {
+                let at = ui::find(self.app.world_mut(), &words);
+                let at = at.unwrap_or_else(|| panic!("nothing says {words}"));
+                self.app.insert_resource(Cursor::Screen(at));
+            }
+            Command::Press(words) => {
+                self.run(Command::Over(words));
+                self.run(Command::Click(MouseButton::Left));
+            }
             Command::Aim(target) => {
                 let height = self.app.world().resource::<Ground>().height(target);
                 self.app
@@ -304,6 +426,7 @@ impl Stage {
                 position,
                 id,
             } => self.touch(phase, position, id),
+            Command::Door(before) => self.shut_door(before),
             Command::World(change) => {
                 change.apply(self.app.world_mut());
                 self.app.update();

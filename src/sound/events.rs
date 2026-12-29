@@ -408,8 +408,8 @@ pub fn fortunes(
                 cues.write(Cue::at("gate", used.at).after(0.8));
                 continue;
             }
-            Thing::Altar { .. } => "pyre",
-            Thing::Rift { .. } | Thing::Way { .. } => "portal",
+            Thing::Altar { sound, .. } => sound,
+            Thing::Rift { .. } | Thing::Font { .. } | Thing::Way { .. } => "portal",
         };
         cues.write(Cue::at(name, used.at));
     }
@@ -448,6 +448,7 @@ fn fall_of(item: &Item) -> &'static str {
 pub fn pages(mut granted: MessageReader<Granted>, mut cues: MessageWriter<Cue>) {
     for Granted { wish, done } in granted.read() {
         let name = match wish {
+            Wish::Seen(_) => continue,
             _ if !done => "ui_no",
             Wish::Wear(_) | Wish::TakeOff(Place::Weapon) => "equip_steel",
             Wish::TakeOff(_) | Wish::Discard(_) => "equip_cloth",

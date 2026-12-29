@@ -7,6 +7,23 @@ use bevy::input::mouse::{AccumulatedMouseScroll, MouseScrollUnit};
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
+/// What every key does. The interface takes the letters for its signs from here.
+pub mod key {
+    use bevy::prelude::KeyCode;
+
+    pub const SKILLS: [KeyCode; 3] = [KeyCode::KeyQ, KeyCode::KeyE, KeyCode::KeyR];
+    pub const GREAT: KeyCode = KeyCode::KeyC;
+    pub const EVADE: KeyCode = KeyCode::ShiftLeft;
+    pub const FLASK: KeyCode = KeyCode::KeyF;
+    pub const HOME: KeyCode = KeyCode::KeyT;
+    pub const USE: KeyCode = KeyCode::Space;
+    pub const HERO: KeyCode = KeyCode::KeyI;
+    pub const LEARN: KeyCode = KeyCode::KeyK;
+    pub const JOURNAL: KeyCode = KeyCode::KeyJ;
+    pub const MAP: KeyCode = KeyCode::KeyM;
+    pub const BACK: KeyCode = KeyCode::Escape;
+}
+
 pub struct InputPlugin;
 
 impl Plugin for InputPlugin {
@@ -62,7 +79,6 @@ pub struct Intent {
     pub zoom: f32,
     pub evade: bool,
     pub potion: bool,
-    pub portal: bool,
     pub interact: bool,
 }
 
@@ -74,7 +90,7 @@ fn forget(mut intent: ResMut<Intent>) {
     *intent = Intent::default();
 }
 
-fn read(
+pub fn read(
     keys: Res<ButtonInput<KeyCode>>,
     buttons: Res<ButtonInput<MouseButton>>,
     wheel: Res<AccumulatedMouseScroll>,
@@ -112,7 +128,7 @@ fn read(
             Press::of(&buttons, button)
         }
     };
-    let key = |key| Press::of(&keys, key);
+    let press = |key| Press::of(&keys, key);
     let notch = match wheel.unit {
         MouseScrollUnit::Line => 1.0,
         MouseScrollUnit::Pixel => MouseScrollUnit::SCROLL_UNIT_CONVERSION_FACTOR,
@@ -126,16 +142,11 @@ fn read(
         zoom: if taken.0 { 0.0 } else { wheel.delta.y / notch },
         main: mouse(MouseButton::Left),
         strike: mouse(MouseButton::Right).or(pad.strike),
-        skills: [
-            key(KeyCode::KeyQ).or(pad.skills[0]),
-            key(KeyCode::KeyE).or(pad.skills[1]),
-            key(KeyCode::KeyR).or(pad.skills[2]),
-        ],
-        ultimate: key(KeyCode::KeyC).or(key(KeyCode::KeyY)).or(pad.ultimate),
-        evade: key(KeyCode::ShiftLeft).or(key(KeyCode::Space)).new || pad.evade,
-        potion: key(KeyCode::KeyF).new || pad.potion,
-        portal: key(KeyCode::KeyT).new || pad.portal,
-        interact: key(KeyCode::KeyG).new || pad.interact,
+        skills: std::array::from_fn(|i| press(key::SKILLS[i]).or(pad.skills[i])),
+        ultimate: press(key::GREAT).or(pad.ultimate),
+        evade: press(key::EVADE).new || pad.evade,
+        potion: press(key::FLASK).new || pad.potion,
+        interact: press(key::USE).new || pad.interact,
     };
 }
 
@@ -147,7 +158,6 @@ struct PadWish {
     ultimate: Press,
     evade: bool,
     potion: bool,
-    portal: bool,
     interact: bool,
 }
 
@@ -172,7 +182,6 @@ impl PadWish {
         self.ultimate = self.ultimate.or(press(GamepadButton::LeftTrigger2));
         self.evade |= pad.just_pressed(GamepadButton::East);
         self.potion |= pad.just_pressed(GamepadButton::LeftTrigger);
-        self.portal |= pad.just_pressed(GamepadButton::DPadUp);
         self.interact |= pad.just_pressed(GamepadButton::South);
     }
 }

@@ -30,6 +30,7 @@ pub struct ViewRig {
     posed: Option<(f32, f32)>,
     settled: bool,
     glance: Option<Glance>,
+    stay: Option<Stay>,
     /// How hard the picture shakes, 0 to 1, and the clock of the shaking.
     tremor: f32,
     clock: f32,
@@ -47,8 +48,28 @@ struct Glance {
 /// Seconds the eye takes to go there, and to come back.
 const SWING: f32 = 1.1;
 
+/// A look that lasts until it is ended: the hero on their page.
+struct Stay {
+    at: Vec3,
+    distance: f32,
+    pitch: f32,
+    /// How much of the way there the eye has spent, 0 to 1.
+    spent: f32,
+    ends: bool,
+}
+
+impl Stay {
+    /// How far the eye has come there, 0 to 1.
+    fn share(&self) -> f32 {
+        self.spent * self.spent * (3.0 - 2.0 * self.spent)
+    }
+}
+
+/// Seconds the eye takes to come close, and to leave again.
+const NEARING: f32 = 0.4;
+
 impl Glance {
-    /// How far it has turned away from the hero, 0 to 1.
+    /// How far the eye has come, 0 to 1.
     fn share(&self) -> f32 {
         let back = 2.0 * SWING + self.hold - self.time;
         let t = (self.time.min(back) / SWING).clamp(0.0, 1.0);
@@ -65,6 +86,7 @@ impl Default for ViewRig {
             posed: None,
             settled: false,
             glance: None,
+            stay: None,
             tremor: 0.0,
             clock: 0.0,
         }
@@ -74,9 +96,23 @@ impl Default for ViewRig {
 impl ViewRig {
     /// Metres from the eye to what it looks at.
     pub fn distance(&self) -> f32 {
-        let usual = self.reach().0;
-        let glance = self.glance.as_ref();
-        glance.map_or(usual, |glance| usual.lerp(glance.distance, glance.share()))
+        let mut distance = self.reach().0;
+        if let Some(glance) = &self.glance {
+            distance = distance.lerp(glance.distance, glance.share());
+        }
+        if let Some(stay) = &self.stay {
+            distance = distance.lerp(stay.distance, stay.share());
+        }
+        distance
+    }
+
+    /// How far it has turned away from the hero to show another place, 0 to 1.
+    pub fn away(&self) -> f32 {
+        let elsewhere = |glance: &&Glance| glance.at.distance(self.focus) > 3.0;
+        self.glance
+            .as_ref()
+            .filter(elsewhere)
+            .map_or(0.0, Glance::share)
     }
 
     /// Metres to the hero and degrees it looks down.
@@ -91,6 +127,25 @@ impl ViewRig {
     pub fn jump(&mut self) {
         self.settled = false;
         self.glance = None;
+        self.stay = None;
+    }
+
+    /// Looks at a point from so many metres and degrees until it is told `None`.
+    pub fn stay(&mut self, stand: Option<(Vec3, f32, f32)>) {
+        let Some((at, distance, pitch)) = stand else {
+            if let Some(stay) = &mut self.stay {
+                stay.ends = true;
+            }
+            return;
+        };
+        let spent = self.stay.as_ref().map_or(0.0, |stay| stay.spent);
+        self.stay = Some(Stay {
+            at,
+            distance,
+            pitch,
+            spent,
+            ends: false,
+        });
     }
 
     /// Shows a place for some seconds.
@@ -102,6 +157,14 @@ impl ViewRig {
             hold,
             time: 0.0,
         });
+    }
+
+    /// Comes back to the hero before the time is up, if it is still away at that place.
+    pub fn look_back(&mut self, from: Vec3) {
+        if let Some(glance) = self.glance.as_mut().filter(|glance| glance.at == from) {
+            let back = SWING * 2.0 + glance.hold - glance.time.min(SWING);
+            glance.time = glance.time.max(back);
+        }
     }
 
     /// Begins close to something; then the eye rises to its place.
@@ -147,6 +210,10 @@ impl ViewRig {
             focus = focus.lerp(glance.at, share);
             pitch = pitch.lerp(glance.pitch, share);
         }
+        if let Some(stay) = &self.stay {
+            focus = focus.lerp(stay.at, stay.share());
+            pitch = pitch.lerp(stay.pitch, stay.share());
+        }
         let (sin, cos) = pitch.to_radians().sin_cos();
         let back = Vec3::new(-HEADING.x * cos, sin, -HEADING.y * cos) * distance;
         Transform::from_translation(focus + back).looking_at(focus, Vec3::Y)
@@ -188,6 +255,13 @@ pub fn follow_hero(
             rig.glance = None;
         }
     }
+    if let Some(stay) = &mut rig.stay {
+        let way = if stay.ends { -1.0 } else { 1.0 };
+        stay.spent = (stay.spent + way * time.delta_secs() / NEARING).clamp(0.0, 1.0);
+        if stay.ends && stay.spent == 0.0 {
+            rig.stay = None;
+        }
+    }
     let tremble = rig.tremble(time.delta_secs());
     *camera = rig.stand();
     camera.translation += tremble * settings.shaking;
@@ -217,6 +291,19 @@ mod tests {
         assert!(rig.stand().translation.distance(home.translation) > 8.0);
         rig.glance.as_mut().unwrap().time = 2.0 * SWING + 2.0;
         assert!(rig.stand().translation.distance(home.translation) < 1e-3);
+    }
+
+    #[test]
+    fn a_look_that_stays_ends_when_it_is_told_to() {
+        let mut rig = ViewRig::default();
+        let home = rig.stand();
+        rig.stay(Some((Vec3::Y, 4.0, 10.0)));
+        assert_eq!(rig.stand(), home);
+        rig.stay.as_mut().unwrap().spent = 1.0;
+        rig.stay(Some((Vec3::Y, 4.5, 10.0)));
+        assert!((rig.stand().translation.distance(Vec3::Y) - 4.5).abs() < 1e-3);
+        rig.stay(None);
+        assert!(rig.stay.as_ref().unwrap().ends);
     }
 
     #[test]

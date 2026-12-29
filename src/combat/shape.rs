@@ -65,23 +65,6 @@ impl Shape {
             Self::Lane { length, .. } => length,
         }
     }
-
-    /// The same outline, larger.
-    pub fn grown(self, by: f32) -> Self {
-        match self {
-            Self::Sweep { reach, arc } => Self::Sweep {
-                reach: reach * by,
-                arc,
-            },
-            Self::Ring { radius } => Self::Ring {
-                radius: radius * by,
-            },
-            Self::Lane { length, width } => Self::Lane {
-                length: length * by,
-                width: width * by,
-            },
-        }
-    }
 }
 
 #[cfg(test)]

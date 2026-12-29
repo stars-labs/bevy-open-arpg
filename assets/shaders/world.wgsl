@@ -18,7 +18,8 @@
 
 struct Mood {
     // Light from above, from the side and from below; sky.w = strength of the reflection,
-    // horizon.w = how much of a lamp's light the air throws back.
+    // horizon.w = how much of a lamp's light the air throws back, bounce.w = share of the
+    // moonlight on what faces the viewer.
     sky: vec4<f32>,
     horizon: vec4<f32>,
     // w = share of the moonlight that lies on what faces the viewer.
@@ -37,6 +38,8 @@ struct Mood {
     focus: vec4<f32>,
     // Colour of dust or moss on ledges; w = how much of it.
     ledge: vec4<f32>,
+    // How much of the depths below the way the sea of fog hides.
+    depths: vec4<f32>,
 }
 
 struct Scan {
@@ -131,7 +134,9 @@ fn air(mood: Mood, colour: vec3<f32>, p: vec3<f32>) -> vec3<f32> {
     let clear = smoothstep(2.5, 15.0, distance(p.xz, hero.xz));
     let veil = 1.0 - exp(-depth * smoothstep(0.22, 0.86, wisps) * mix(0.12, 1.0, clear));
     let behind = max(far - mood.focus.x - 4.0, 0.0);
-    let haze = 1.0 - exp(-behind * behind * mood.haze.w);
+    // Nothing is seen of the rim of the land.
+    let rim = smoothstep(25.0, 33.0, distance(p.xz, hero.xz));
+    let haze = max(1.0 - exp(-behind * behind * mood.haze.w), rim);
     var c = mix(mix(colour, mood.mist.rgb, veil), mood.haze.rgb, haze);
     // A sea of fog fills the gorges; its billows lie in two layers.
     if p.y < mood.focus.w - 2.5 {
@@ -143,7 +148,7 @@ fn air(mood: Mood, colour: vec3<f32>, p: vec3<f32>) -> vec3<f32> {
             let bulk = cloud(q.xz * 0.085 + slow + f32(i) * 13.0) * 0.7 + cloud(q.xz * 0.27 - slow * 1.7) * 0.3;
             let under = smoothstep(level + 1.2, level - 1.8, p.y);
             let light = mix(mood.mist.rgb * 0.55, mood.sky.rgb * 1.5, smoothstep(0.30, 0.72, bulk));
-            c = mix(c, light, under * smoothstep(0.18, 0.62, bulk + 0.12 * f32(1 - i)) * mix(0.95, 0.6, f32(i)));
+            c = mix(c, light, under * smoothstep(0.18, 0.62, bulk + 0.12 * f32(1 - i)) * mix(0.95, 0.6, f32(i)) * mood.depths.x);
         }
     }
     return c;
@@ -167,8 +172,10 @@ fn breach(mood: Mood, cell: vec3<f32>) -> f32 {
     let sight = (near - 1.6) * -forward.y / level;
     let stays = max(1.25, sight) + max(side - mood.focus.y, 0.0) * 1.5;
     let height = middle.y - (hero.y - 1.0) + hash21(cell.xz + cell.y * 17.0) * 0.5;
-    // A block shrinks as the hero comes near, it does not blink.
-    return min((height - stays) * 3.0, (near - 0.1) * 2.0);
+    // A block shrinks as the hero comes near, it does not blink. What stands right before
+    // the eye is not drawn at all.
+    let close = 5.5 - distance(middle, view.world_position.xyz);
+    return max(min((height - stays) * 3.0, (near - 0.1) * 2.0), close);
 }
 
 fn opened(mood: Mood, p: vec3<f32>) -> bool {

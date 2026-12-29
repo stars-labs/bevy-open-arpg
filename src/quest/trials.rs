@@ -1,14 +1,29 @@
 //! The story played without a picture, on the real map.
 
+use super::tale::Placing;
 use super::*;
 use crate::arena::Arena;
 use crate::chapter::ChapterId;
 use crate::hero::{Arsenal, ClassId, Growth, Slot, needed};
-use crate::world::{Ground, find_site, ground_of};
+use crate::world::{Ground, find_site, ground_of, on_foot};
 use bevy::platform::collections::HashMap;
 use std::collections::VecDeque;
 
-/// Puts the hero beside something and uses it.
+#[test]
+fn a_hand_reaches_everything_there_is_to_use() {
+    let far = |chapter: ChapterId, placing: &Placing| {
+        let (at, _) = placing.spot(place(chapter));
+        on_foot(chapter, at).distance(at) > placing.reach() - 0.3
+    };
+    let all = ChapterId::ALL.into_iter().flat_map(|chapter| {
+        let things = tale(chapter).things.iter();
+        things.map(move |own| (chapter, own))
+    });
+    let lost: Vec<_> = all.filter(|(chapter, own)| far(*chapter, own)).collect();
+    assert!(lost.is_empty(), "{lost:?}");
+}
+
+/// Puts the hero beside something, where a player can walk to, and uses it.
 fn go_and_use(arena: &mut Arena, thing: &str) {
     let world = arena.app.world_mut();
     let mut things = world.query::<(&Usable, &Transform)>();
@@ -17,7 +32,8 @@ fn go_and_use(arena: &mut Arena, thing: &str) {
         .find(|(own, _)| own.placing.at == thing)
         .map(|(_, place)| place.translation)
         .expect("the thing");
-    arena.put(there.xz() + Vec2::new(0.0, 1.6));
+    let chapter = arena.app.world().resource::<ActiveChapter>().0;
+    arena.put(on_foot(chapter, there.xz() + Vec2::new(0.0, 1.6)));
     arena.run(0.2);
     arena.intent().interact = true;
     arena.step();
@@ -27,8 +43,8 @@ fn go_and_use(arena: &mut Arena, thing: &str) {
 
 /// Lets everybody of a pack fall at once.
 fn beat(arena: &mut Arena, pack: &str) {
-    let map = place(ChapterId::AshenReliquary);
-    let at = map
+    let chapter = arena.app.world().resource::<ActiveChapter>().0;
+    let at = place(chapter)
         .packs
         .iter()
         .find(|own| own.name() == pack)
@@ -40,8 +56,16 @@ fn beat(arena: &mut Arena, pack: &str) {
     arena.run(0.2);
 }
 
+fn step(arena: &Arena) -> usize {
+    arena.app.world().resource::<Journey>().step
+}
+
+fn seals(arena: &Arena) -> usize {
+    arena.app.world().resource::<Journey>().seals
+}
+
 /// Metres on foot from here to every spot, half a metre apart.
-fn on_foot(ground: &Ground, from: Vec2) -> HashMap<IVec2, f32> {
+fn paces(ground: &Ground, from: Vec2) -> HashMap<IVec2, f32> {
     let spot = |node: IVec2| node.as_vec2() * 0.5;
     let start = (from * 2.0).round().as_ivec2();
     let mut found = HashMap::from_iter([(start, 0.0)]);
@@ -69,13 +93,14 @@ fn the_story_leads_everywhere_on_foot_and_without_a_long_way_round() {
         let things = tale(chapter).things.iter();
         let packs = map.packs.iter();
         let goals: Vec<(&str, Vec2, f32)> = things
-            .map(|own| (own.at, own.spot(map).0, things::reach(&own.what)))
+            .map(|own| (own.at, own.spot(map).0, own.reach()))
             .chain(packs.map(|pack| (pack.name(), pack.at(), 2.0)))
             .collect();
         let from = map.anchor("spawn").at();
         let low = goals.iter().fold(from, |low, goal| low.min(goal.1)) - 16.0;
         let high = goals.iter().fold(from, |high, goal| high.max(goal.1)) + 16.0;
-        let found = on_foot(&ground_of(chapter, low, high), from);
+        let found = paces(&ground_of(chapter, low, high), from);
+        let mut long = Vec::new();
         for (name, at, reach) in goals {
             let beside = found
                 .iter()
@@ -83,10 +108,14 @@ fn the_story_leads_everywhere_on_foot_and_without_a_long_way_round() {
                 .map(|(_, metres)| *metres)
                 .min_by(f32::total_cmp);
             let metres = beside.unwrap_or_else(|| panic!("{chapter:?}: no way to {name}"));
-            // Along a grid even a straight way is up to 1.4 times as long.
-            let most = from.distance(at) * 1.75 + 8.0;
-            assert!(metres < most, "{chapter:?}: {metres} m to {name}");
+            // Along a grid even a straight way is up to 1.4 times as long, and the causeways
+            // of the bastion wind over the water.
+            let straight = from.distance(at);
+            if metres > straight * 2.0 + 8.0 {
+                long.push(format!("{metres} m to {name}, {straight:.0} m away"));
+            }
         }
+        assert!(long.is_empty(), "{chapter:?}: {long:?}");
     }
 }
 
@@ -103,7 +132,6 @@ fn a_level_that_comes_from_reading_opens_its_skill() {
 #[test]
 fn the_first_chapter_can_be_walked_from_the_camp_to_the_end() {
     let mut arena = Arena::on_map(ClassId::Warden, 9, ChapterId::AshenReliquary, 11);
-    let step = |arena: &Arena| arena.app.world().resource::<Journey>().step;
     assert_eq!(step(&arena), 0);
     go_and_use(&mut arena, "spawn");
     assert_eq!(step(&arena), 1, "after talking");
@@ -114,7 +142,7 @@ fn the_first_chapter_can_be_walked_from_the_camp_to_the_end() {
     assert_eq!(step(&arena), 3, "after the crossing");
 
     go_and_use(&mut arena, "cache");
-    assert_eq!(arena.app.world().resource::<Journey>().seals, 0, "guarded");
+    assert_eq!(seals(&arena), 0, "guarded");
     for (pack, seal) in [
         ("cache", "cache"),
         ("chapel_b", "fortune"),
@@ -147,6 +175,68 @@ fn the_first_chapter_can_be_walked_from_the_camp_to_the_end() {
     let chapter = arena.app.world().resource::<ActiveChapter>().0;
     assert_eq!(chapter, ChapterId::HollowBastion);
     assert_eq!(step(&arena), 0);
+}
+
+#[test]
+fn the_second_chapter_can_be_walked_to_its_end() {
+    let mut arena = Arena::on_map(ClassId::Warden, 14, ChapterId::HollowBastion, 12);
+    for watchman in ["watchman_1", "watchman_2", "watchman_3"] {
+        assert_eq!(step(&arena), 0, "before {watchman}");
+        go_and_use(&mut arena, watchman);
+    }
+    assert_eq!(step(&arena), 1, "all three are free");
+    go_and_use(&mut arena, "captain");
+    assert_eq!(step(&arena), 2, "after the captain");
+
+    beat(&mut arena, "bells");
+    go_and_use(&mut arena, "great_bell");
+    assert_eq!(step(&arena), 2, "the bell asks for a seal");
+    go_and_use(&mut arena, "seal_choir");
+    assert_eq!(seals(&arena), 0, "guarded");
+    beat(&mut arena, "choir_b");
+    go_and_use(&mut arena, "seal_choir");
+    assert_eq!((step(&arena), seals(&arena)), (3, 1));
+    go_and_use(&mut arena, "great_bell");
+    arena.run(2.0);
+    assert_eq!(step(&arena), 4, "Vesper has come");
+    arena.strike_down(|foe| foe.rank == Rank::Boss);
+    arena.run(0.2);
+    assert_eq!(step(&arena), 5, "Vesper has fallen");
+
+    go_and_use(&mut arena, "seal_font");
+    assert_eq!(seals(&arena), 1, "the font still burns");
+    go_and_use(&mut arena, "font");
+    for _ in 0..90 {
+        arena.run(1.0);
+        arena.strike_down(|_| true);
+    }
+    go_and_use(&mut arena, "seal_font");
+    assert_eq!((step(&arena), seals(&arena)), (6, 2), "the font is out");
+
+    beat(&mut arena, "hall");
+    go_and_use(&mut arena, "throne");
+    assert_eq!(step(&arena), 6, "the throne asks for all three seals");
+    go_and_use(&mut arena, "seal_bell");
+    go_and_use(&mut arena, "throne");
+    arena.run(2.0);
+    assert_eq!((step(&arena), seals(&arena)), (7, 3), "Nyxara has come");
+    arena.strike_down(|foe| foe.rank == Rank::Boss);
+    arena.run(0.2);
+    let page = |arena: &Arena| *arena.app.world().resource::<State<Page>>().get();
+    assert_eq!((step(&arena), page(&arena)), (8, Page::None), "last words");
+    arena.run(80.0);
+    assert_eq!(
+        (step(&arena), page(&arena)),
+        (9, Page::End),
+        "the story is told"
+    );
+    arena
+        .app
+        .world_mut()
+        .resource_mut::<NextState<Page>>()
+        .set(Page::None);
+    arena.run(2.0);
+    assert_eq!(page(&arena), Page::None, "and is told once");
 }
 
 #[test]

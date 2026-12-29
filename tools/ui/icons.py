@@ -1,0 +1,204 @@
+"""Puts the icons of the interface into three pictures and writes down where each lies.
+
+    python3 tools/ui/icons.py <things folder> <out dir>
+
+skills.webp   the paintings in tools/ui/skills, all cut to the same size; the ring they lie in
+              and its shadow are drawn by assets/shaders/ui_icon.wgsl
+things.webp   what tools/ui/things.py has rendered, with the light that falls out of it
+signs.webp    the glyphs in tools/ui/signs (white on black) and some drawn here, carved: they
+              get a lit upper left edge and are tinted by the game
+ui_icons.ron  their names in order, for assets/data
+"""
+
+import sys
+from pathlib import Path
+
+import numpy as np
+from PIL import Image, ImageDraw
+from scipy import ndimage as nd
+
+HERE = Path(__file__).parent
+SKILL, THING, SIGN = 192, 176, 96
+COLUMNS = {"skills": 8, "things": 8, "signs": 16}
+
+# The first strike of a class, then its skills by level.
+SKILLS = """
+warden_basic rupture dash nova sunder leap roar verdict
+stalker_basic soulpiercer vault rain burst lunge fan storm
+embercaller_basic cinderfall ashstep frostring ashlance ward flamefan comet
+soulbinder_basic covenant recall volley sacrifice exchange bulwark choir
+""".split()
+
+
+def sheet(cells, columns, side):
+    rows = -(-len(cells) // columns)
+    out = np.zeros((rows * side, columns * side, 4), np.uint8)
+    for i, cell in enumerate(cells):
+        y, x = divmod(i, columns)
+        out[y * side : (y + 1) * side, x * side : (x + 1) * side] = cell
+    return Image.fromarray(out)
+
+
+def skill(name):
+    im = Image.open(HERE / "skills" / f"{name}.webp").convert("RGB")
+    side = min(im.size)
+    left, top = (im.width - side) // 2, (im.height - side) // 2
+    im = im.crop((left, top, left + side, top + side)).resize((SKILL, SKILL), Image.LANCZOS)
+    a = np.asarray(im, float) / 255
+    # The same depth in all of them: the darkest is dark, the brightest shines.
+    grey = a @ (0.30, 0.55, 0.15)
+    lo, hi = np.percentile(grey, (2, 99.3))
+    a = np.clip((a - lo * 0.8) / max(hi - lo * 0.8, 0.2), 0, 1) ** 0.96
+    return np.dstack([a * 255 + 0.5, np.full(grey.shape, 255)]).astype(np.uint8)
+
+
+def thing(path):
+    a = np.asarray(Image.open(path).convert("RGBA").resize((THING, THING), Image.LANCZOS), float) / 255
+    rgb, solid = a[..., :3], a[..., 3]
+    # What glows lights the air around it.
+    bright = np.clip((rgb.max(-1) - 0.72) * 3.4, 0, 1) * np.clip((rgb.max(-1) - rgb.min(-1) - 0.35) * 3, 0, 1) * solid
+    halo = sum(nd.gaussian_filter(bright, s) * k for s, k in ((3, 0.55), (8, 0.8)))
+    tone = np.dstack([nd.gaussian_filter(rgb[..., c] * bright, 8) for c in range(3)]) / (nd.gaussian_filter(bright, 8)[..., None] + 1e-4)
+    halo = np.clip(halo, 0, 0.75) * (1 - solid)
+    # A thin shadow parts it from the glass.
+    shade = np.clip(nd.gaussian_filter(solid, 2.4) * 0.9, 0, 1) * (1 - solid)
+    both = solid + (1 - solid) * np.maximum(halo, shade)
+    out = rgb * solid[..., None] + tone * halo[..., None]
+    out = out / np.maximum(both, 1e-4)[..., None]
+    # What runs out of the picture fades.
+    y, x = np.mgrid[0:THING, 0:THING] + 0.5
+    edge = np.clip(np.minimum.reduce([x, y, THING - x, THING - y]) / 7, 0, 1)
+    return (np.dstack([np.clip(out, 0, 1), both * edge]) * 255 + 0.5).astype(np.uint8)
+
+
+def carve(glyph):
+    """A white glyph on black becomes a sign of cast metal in neutral tones."""
+    big = SIGN * 4
+    a = np.asarray(glyph.convert("L"), float) / 255
+    lo, hi = np.percentile(a, 20), np.percentile(a, 99.5)
+    a = np.clip((a - lo) / max(hi - lo, 0.1), 0, 1)
+    solid = a > 0.5
+    # Specks are no part of it.
+    parts, count = nd.label(solid)
+    if count:
+        sizes = nd.sum(solid, parts, range(1, count + 1))
+        solid = np.isin(parts, 1 + np.flatnonzero(sizes > max(sizes.max() * 0.004, 12)))
+    a = np.where(nd.binary_dilation(solid, iterations=3), a, 0)
+    ys, xs = np.nonzero(a > 0.5)
+    y0, y1, x0, x1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
+    side = max(y1 - y0, x1 - x0)
+    room = np.zeros((side, side), np.float32)
+    oy, ox = (side - (y1 - y0)) // 2, (side - (x1 - x0)) // 2
+    room[oy : oy + y1 - y0, ox : ox + x1 - x0] = a[y0:y1, x0:x1]
+    inner = round(big * 0.90)
+    room = np.asarray(Image.fromarray((room * 255).astype(np.uint8)).resize((inner, inner), Image.LANCZOS), float) / 255
+    a = np.zeros((big, big))
+    m = (big - inner) // 2
+    a[m : m + inner, m : m + inner] = room
+    a = np.clip((nd.gaussian_filter(a, 1.6) - 0.5) * 3.2 + 0.5, 0, 1)
+    # Height: steep at the rim, flat inside.
+    deep = nd.distance_transform_edt(a > 0.5)
+    high = np.minimum(deep / 9.0, 1.0)
+    high = nd.gaussian_filter(1 - (1 - high) ** 2, 1.8)
+    gy, gx = np.gradient(high)
+    light = np.clip(0.80 - (gx + gy) * 4.2, 0.34, 1.0)
+    worn = nd.gaussian_filter(np.random.default_rng(7).normal(size=a.shape), 7) * 10
+    light = np.clip(light * (1 + 0.06 * worn), 0.30, 1.0)
+    shade = np.clip(nd.gaussian_filter(np.roll(a, (5, 4), (0, 1)), 7) * 1.25, 0, 1) * 0.72
+    both = a + (1 - a) * shade
+    tone = light * a / np.maximum(both, 1e-4)
+    out = np.dstack([tone, tone, tone, both])
+    # Down to its size, colours weighed by what is there.
+    out[..., :3] *= out[..., 3:]
+    out = out.reshape(SIGN, 4, SIGN, 4, 4).mean((1, 3))
+    out[..., :3] /= np.maximum(out[..., 3:], 1e-4)
+    return (np.clip(out, 0, 1) * 255 + 0.5).astype(np.uint8)
+
+
+# ---- signs that a ruler draws better than a brush
+
+S = 512
+
+
+def drawn(build):
+    im = Image.new("L", (S, S), 0)
+    build(ImageDraw.Draw(im))
+    return im
+
+
+def mouse(side):
+    def build(d):
+        d.rounded_rectangle((136, 40, 376, 472), 120, fill=255)
+        d.rounded_rectangle((162, 66, 350, 446), 94, fill=0)
+        d.rectangle((136, 206, 376, 230), fill=255)
+        d.rectangle((244, 50, 268, 216), fill=255)
+        x0, x1, corners = (178, 230, (True, False, False, False)) if side < 0 else (282, 334, (False, True, False, False))
+        d.rounded_rectangle((x0, 84, x1, 192), 46, fill=255, corners=corners)
+
+    return build
+
+
+def finger(d):
+    d.rounded_rectangle((212, 60, 292, 330), 40, fill=255)
+    d.rounded_rectangle((140, 250, 400, 462), 84, fill=255)
+    d.rounded_rectangle((104, 226, 184, 380), 38, fill=255)
+
+
+def close(d):
+    for a, b in (((110, 110), (402, 402)), ((402, 110), (110, 402))):
+        d.line((*a, *b), fill=255, width=50)
+    for x, y in ((110, 110), (402, 402), (402, 110), (110, 402)):
+        d.polygon([(x - 44, y), (x, y - 44), (x + 44, y), (x, y + 44)], fill=255)
+
+
+def arrow(d):
+    d.polygon([(256, 40), (430, 420), (256, 336), (82, 420)], fill=255)
+
+
+def diamond(d):
+    d.polygon([(256, 30), (400, 256), (256, 482), (112, 256)], fill=255)
+
+
+def check(d):
+    d.line([(96, 268), (216, 396), (424, 120)], fill=255, width=62, joint="curve")
+
+
+def stairs(d):
+    """Quality: bars that rise."""
+    for i in range(4):
+        d.polygon([(70 + i * 100, 440), (70 + i * 100, 330 - i * 84), (106 + i * 100, 294 - i * 84), (142 + i * 100, 330 - i * 84), (142 + i * 100, 440)], fill=255)
+
+
+def evade(d):
+    for x in (44, 220):
+        d.polygon([(x, 84), (x + 96, 84), (x + 244, 256), (x + 96, 428), (x, 428), (x + 118, 256)], fill=255)
+
+
+DRAWN = {"evade": evade, "mouse_left": mouse(-1), "mouse_right": mouse(1), "finger": finger, "close": close, "arrow": arrow, "diamond": diamond, "check": check, "stairs": stairs}
+
+
+def main():
+    things, out = Path(sys.argv[1]), Path(sys.argv[2])
+    out.mkdir(parents=True, exist_ok=True)
+    signs = {path.stem: Image.open(path) for path in sorted((HERE / "signs").glob("*.webp"))}
+    signs |= {name: drawn(build) for name, build in DRAWN.items()}
+    rendered = sorted(things.glob("*.png"))
+    names = {"skills": SKILLS, "things": [p.stem for p in rendered], "signs": list(signs)}
+    sheets = {
+        "skills": sheet([skill(name) for name in SKILLS], COLUMNS["skills"], SKILL),
+        "things": sheet([thing(path) for path in rendered], COLUMNS["things"], THING),
+        "signs": sheet([carve(glyph) for glyph in signs.values()], COLUMNS["signs"], SIGN),
+    }
+    for name, picture in sheets.items():
+        picture.save(out / f"{name}.webp", quality=90 if name == "skills" else 92, method=6, exact=True)
+        print(f"{name}.webp: {picture.size[0]} x {picture.size[1]}, {len(names[name])} pictures, {(out / f'{name}.webp').stat().st_size // 1024} KB")
+    lines = ["// The names of the icons in assets/images, in order. Written by tools/ui/icons.py.", "("]
+    for key, row in names.items():
+        lines.append(f"    {key}: [")
+        for i in range(0, len(row), COLUMNS[key]):
+            lines.append("        " + " ".join(f'"{name}",' for name in row[i : i + COLUMNS[key]]))
+        lines.append("    ],")
+    (out / "ui_icons.ron").write_text("\n".join([*lines, ")"]) + "\n")
+
+
+main()

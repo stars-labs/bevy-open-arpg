@@ -227,7 +227,6 @@ pub struct Hurt {
     pub kind: Kind,
     pub crit: bool,
     pub killed: bool,
-    pub staggered: bool,
     /// It would have been the end, but life came back.
     pub spared: bool,
     /// Burning or bleeding, not a blow.
@@ -330,7 +329,6 @@ pub fn land(
             kind: blow.kind,
             crit: blow.crit,
             killed,
-            staggered,
             spared: end == End::Spared,
             drain: false,
             source: blow.source,
@@ -401,7 +399,6 @@ pub fn endure(
                 kind,
                 crit: false,
                 killed,
-                staggered: false,
                 spared: end == End::Spared,
                 drain: true,
                 source: Source::Virtue,

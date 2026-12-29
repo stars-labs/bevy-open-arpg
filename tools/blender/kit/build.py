@@ -12,7 +12,8 @@ Writes into <out dir>:
 The ground plan is taken from the finished mesh: `low` cells are filled between
 0.30 m and 1.10 m (they stop feet), `tall` cells between 1.35 m and 1.75 m (they
 stop sight and shots too). Pieces marked `soft` stop nothing; pieces marked `held`
-are held, worn or move: no ground lies under them.
+are held, worn or move: no ground lies under them. Pieces marked `opens` are taken
+away in part where they would hide the hero, as walls are.
 """
 
 import json
@@ -27,6 +28,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
 import arms  # noqa: E402, F401  (adds its pieces)
+import bastion  # noqa: E402, F401
 import camp  # noqa: E402, F401
 import nature  # noqa: E402, F401
 import pieces  # noqa: E402
@@ -34,7 +36,7 @@ import ravens  # noqa: E402, F401
 import relics  # noqa: E402, F401
 import sculptures  # noqa: E402, F401
 import worn  # noqa: E402, F401
-from shapes import unit  # noqa: E402
+from shapes import GLOW, SHADE, unit  # noqa: E402
 
 CELL = 0.125
 LOW = (0.30, 1.10)
@@ -131,6 +133,14 @@ def work(name):
         f = f[np.linalg.norm(np.cross(b - a, c - a), axis=1) > 1e-7]
         held = meta.get("held")
         ao = occlusion(p, nrm, f, not held)
+        burning = mat[f[:, 0], 0] == GLOW
+        if meta.get("flames") and burning.any():
+            # Flames that can go out are a form of their own.
+            ids, g = np.unique(f[burning], return_inverse=True)
+            flames = (n + "_flames", p[ids], nrm[ids], uv[ids], tint[ids], mat[ids], g.reshape(-1, 3), ao[ids], None, {"held": True})
+            ids, g = np.unique(f[~burning], return_inverse=True)
+            p, nrm, uv, tint, mat, ao, f = p[ids], nrm[ids], uv[ids], tint[ids], mat[ids], ao[ids], g.reshape(-1, 3)
+            out.append(flames)
         out.append((n, p, nrm, uv, tint, mat, f, ao, None if held or meta.get("soft") else plan(p, f), meta))
     return out
 
@@ -146,9 +156,12 @@ def write_glb(path, built):
         accessors.append({"bufferView": len(views) - 1, "componentType": component, "count": count, "type": kind, **extra})
         return len(accessors) - 1
 
-    for n, p, nrm, uv, tint, mat, f, ao, *_ in built:
+    for n, p, nrm, uv, tint, mat, f, ao, _, meta in built:
         count = len(p)
         colour = np.column_stack([np.clip(tint / 1.6, 0, 1), ao])
+        # Kind of surface and seed. What is low stays whole between the hero and the camera: a quarter more.
+        # What is marked `opens` opens whatever it is made of: a quarter less.
+        mat = mat + [-0.25 if meta.get("opens") else 0.25 if p[:, 1].max() < 1.52 else 0.0, 0.0]
         attributes = {
             "POSITION": put(p.astype("<f4").tobytes(), "VEC3", 5126, 34962, count, min=p.min(0).tolist(), max=p.max(0).tolist()),
             "NORMAL": put((np.round(nrm * 127) / 127).astype("<f4").tobytes(), "VEC3", 5126, 34962, count),
@@ -189,7 +202,7 @@ def write_ron(path, built):
 SHOW = {  # colour, roughness, metal: only for the sheet
     0: (0.16, 0.8, 0), 1: (0.13, 0.8, 0), 2: (0.09, 0.9, 0), 3: (0.09, 0.8, 0), 4: (0.06, 0.9, 0), 5: (0.07, 0.6, 0), 6: (0.10, 0.45, 1),
     7: (0.45, 0.35, 1), 8: (1.0, 0.9, 0), 9: (0.65, 0.5, 0), 10: (0.35, 0.9, 0), 11: (0.5, 0.7, 0), 12: (0.9, 0.3, 1), 13: (0.4, 0.4, 0), 14: (0.22, 0.9, 0),
-    15: (0.6, 0.3, 1), 16: (1.0, 0.9, 0),
+    15: (0.6, 0.3, 1), 16: (1.0, 0.9, 0), 17: (0.02, 1.0, 0),
 }
 
 
@@ -279,7 +292,7 @@ def main():
     large = [b for b in held if np.ptp(b[1], 0).max() > 2.4]
     small = [b for b in held if np.ptp(b[1], 0).max() <= 2.4]
     for name, group, look in (
-        ("sheet", [b for b in built if not b[9].get("held")], {}),
+        ("sheet", [b for b in built if not b[9].get("held") and b[5][:, 0].min() != SHADE], {}),
         ("arms", small, dict(dx=1.7, dy=3.0, view=8, yaw=24, foot=1.4)),
         ("large", large, dict(columns=3, dx=8.6, dy=8.8, view=8, yaw=24, foot=4.3)),
     ):

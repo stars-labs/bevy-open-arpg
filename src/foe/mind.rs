@@ -375,9 +375,7 @@ pub fn decide(
                 } else {
                     RING
                 };
-                if !sees || distance > ring + 4.0 {
-                    hunt(kind.run)
-                } else if mind.turn && gap > reach * 0.9 {
+                if !sees || distance > ring + 4.0 || (mind.turn && gap > reach * 0.9) {
                     hunt(kind.run)
                 } else if mind.turn {
                     (around, kind.walk * 0.6)
