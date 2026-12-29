@@ -264,6 +264,30 @@ pub fn find_site(world: &World, plan: &str, from: Vec2) -> Option<Site> {
         .min_by(|a, b| a.at.distance(from).total_cmp(&b.at.distance(from)))
 }
 
+/// The roads that begin within some metres: the points each leads through, and the place at
+/// its end.
+#[cfg(feature = "harness")]
+pub fn roads_from(world: &World, from: Vec2, reach: f32) -> Vec<(Vec<Vec2>, Site)> {
+    let Some(realm) = world.get_resource::<Realm>() else {
+        return Vec::new();
+    };
+    let land = &realm.land;
+    let survey = land.survey(from - reach, from + reach);
+    let ways = survey.roads.iter().flat_map(|road| {
+        let there: Vec<Vec2> = road.way().collect();
+        let back = there.iter().rev().copied().collect();
+        [there, back]
+    });
+    ways.filter(|way| way[0].distance(from) < reach)
+        .filter_map(|way| {
+            let end = *way.last()?;
+            let near = land.sites_near(end, 16.0).into_iter();
+            let site = near.min_by(|a, b| a.at.distance(end).total_cmp(&b.at.distance(end)))?;
+            Some((way, site))
+        })
+        .collect()
+}
+
 /// A square of the world; everything drawn there hangs on it.
 #[derive(Component)]
 pub struct Chunk;

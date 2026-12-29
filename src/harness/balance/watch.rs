@@ -38,7 +38,6 @@ pub struct Fight {
     pub packs: Vec<u32>,
     pub foes: usize,
     pub rank: Rank,
-    pub boss: Option<&'static str>,
     /// The least share of life the hero had, and all that was lost.
     pub lowest: f32,
     pub lost: f32,
@@ -83,6 +82,8 @@ pub struct Run {
     pub levels: Vec<f32>,
     pub fights: Vec<Fight>,
     pub falls: Vec<Fell>,
+    /// How long champions and those above them stood after the first wound.
+    pub stood: Vec<(&'static str, Rank, f32)>,
     /// Shares of life that single blows cost, by who gave them.
     pub blows: HashMap<&'static str, Vec<f32>>,
     /// Damage done by plain strikes, skills, virtues and companions.
@@ -115,6 +116,7 @@ impl Run {
             levels: Vec::new(),
             fights: Vec::new(),
             falls: Vec::new(),
+            stood: Vec::new(),
             blows: HashMap::default(),
             dealt: [0.0; 4],
             uses: class.class().skills.iter().map(|s| (s.id, 0)).collect(),
@@ -159,6 +161,8 @@ pub struct Watch<'a> {
         &'static Transform,
     )>,
     fight: Option<Open>,
+    /// Champions and those above them who have been wounded, and when.
+    hunted: HashMap<Entity, f32>,
     hero: Entity,
     level: u32,
     step: usize,
@@ -195,6 +199,7 @@ impl<'a> Watch<'a> {
                 .map_or_else(default, Messages::get_cursor_current),
             foes: arena.app.world_mut().query(),
             fight: None,
+            hunted: HashMap::default(),
             hero: arena.hero,
             level,
             step: 0,
@@ -411,7 +416,13 @@ impl<'a> Watch<'a> {
                     let shares = self.run.blows.entry(foe.id).or_default();
                     shares.push(whole / vitals.most);
                 }
-            } else if world.get::<Foe>(hurt.to).is_some() {
+            } else if let Some(foe) = world.get::<Foe>(hurt.to) {
+                if foe.rank != Rank::Common {
+                    let since = *self.hunted.entry(hurt.to).or_insert(self.clock);
+                    if hurt.killed {
+                        self.run.stood.push((foe.id, foe.rank, self.clock - since));
+                    }
+                }
                 let kind = match hurt.source {
                     _ if hurt.by.is_some_and(|by| by != hero) => 3,
                     Source::Basic => 0,
@@ -447,9 +458,6 @@ impl<'a> Watch<'a> {
             }
             if rank(foe.rank) > rank(fight.rank) {
                 fight.rank = foe.rank;
-            }
-            if foe.rank == Rank::Boss {
-                fight.boss = Some(foe.id);
             }
             if fight.strikes.is_none() && foe.rank == Rank::Common {
                 fight.strikes = Some(strikes(world, hero, foe));

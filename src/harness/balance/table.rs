@@ -31,22 +31,22 @@ fn cell(value: Option<f32>, width: usize, digits: usize) -> String {
     }
 }
 
-/// Fights against one pack of that rank.
-fn single(runs: &[&Run], rank: Rank) -> impl Iterator<Item = f32> {
-    let fights: Vec<f32> = runs
-        .iter()
-        .flat_map(|run| &run.fights)
-        .filter(|fight| fight.rank == rank && fight.packs.len() == 1 && !fight.fell)
-        .filter(|fight| fight.foes > 1)
-        .map(|fight| fight.secs)
-        .collect();
-    fights.into_iter()
+/// Seconds of the fights against one pack, by who is the greatest in it.
+fn packs(runs: &[&Run], rank: Rank) -> Option<f32> {
+    let fights = runs.iter().flat_map(|run| &run.fights);
+    let fights = fights
+        .filter(|fight| fight.rank == rank && fight.packs.len() == 1)
+        .filter(|fight| fight.foes > 1 && !fight.fell);
+    middle(fights.map(|fight| fight.secs))
 }
 
-fn boss(runs: &[&Run], id: &str) -> Option<f32> {
-    let won = runs.iter().flat_map(|run| &run.fights);
-    let won = won.filter(|fight| fight.boss == Some(id) && !fight.fell);
-    middle(won.map(|fight| fight.secs))
+/// Seconds from the first wound to the last of those of whom that is true.
+fn stood(runs: &[&Run], of: impl Fn(&str, Rank) -> bool) -> Option<f32> {
+    let all = runs.iter().flat_map(|run| &run.stood);
+    middle(
+        all.filter(|(id, rank, _)| of(id, *rank))
+            .map(|(.., secs)| *secs),
+    )
 }
 
 /// The bosses of a chapter in the order in which they are met.
@@ -77,19 +77,22 @@ pub fn of_chapter(chapter: ChapterId, runs: &[Run]) {
     let bosses = bosses(chapter);
     println!("{chapter:?}");
     println!(
-        "{:<12}{:<10}{:>5}{:>6}{:>6}{:>6} |{:>6}{:>6}{:>6}{:>7}{:>7} |{:>6}{:>6}{:>6}{:>6} |{:>6}{:>6}{:>6}{:>6} |{:>6}{:>6}{:>6}{:>7}{:>6}",
+        "{:<12}{:<10}{:>5}{:>6}{:>6}{:>6} |{:>5}{:>5}{:>5} |{:>5}{:>5}{:>7}{:>7} |{:>5}{:>5}{:>6}{:>6}{:>6} |{:>6}{:>6}{:>5}{:>5} |{:>6}{:>6}{:>6}{:>6}{:>7}{:>6}",
         "class",
         "player",
         "done",
         "min",
         "falls",
         "level",
-        "plain",
-        "champ",
-        "elite",
+        "pack",
+        "+ch",
+        "+el",
+        "ch",
+        "el",
         bosses[0],
         bosses[1],
         "<40%",
+        "lost",
         "blow%",
         "1st%",
         "2nd%",
@@ -98,6 +101,7 @@ pub fn of_chapter(chapter: ChapterId, runs: &[Run]) {
         "dull",
         "dry",
         "flask",
+        "each",
         "worn",
         "rare",
         "legend",
@@ -153,25 +157,29 @@ fn line(class: &str, person: &str, runs: &[&Run]) {
     };
     let legends = runs.iter().filter(|run| run.first[1].is_some()).count();
     let low = fights.iter().filter(|fight| fight.lowest < 0.4).count();
+    let great: Vec<&&Fight> = fights.iter().filter(|fight| fight.foes > 2).collect();
     println!(
-        "{class:<12}{person:<10}{:>5}{}{}{} |{}{}{}{}{} |{:>6.0}{}{}{} |{}{}{}{} |{}{}{}{:>6.0}%{}",
+        "{class:<12}{person:<10}{:>5}{}{}{} |{}{}{} |{}{}{}{} |{:>5.0}{}{}{}{} |{}{}{}{} |{}{}{}{}{:>6.0}%{}",
         format!("{}/{}", done.len(), runs.len()),
         cell(mean(done.iter().map(|run| run.secs / 60.0)), 6, 1),
         cell(mean(runs.iter().map(|run| run.falls.len() as f32)), 6, 1),
         cell(mean(done.iter().map(|run| run.level() as f32)), 6, 1),
-        cell(middle(single(runs, Rank::Common)), 6, 0),
-        cell(middle(single(runs, Rank::Champion)), 6, 0),
-        cell(middle(single(runs, Rank::Elite)), 6, 0),
-        cell(boss(runs, bosses[0]), 7, 0),
-        cell(boss(runs, bosses[1]), 7, 0),
+        cell(packs(runs, Rank::Common), 5, 0),
+        cell(packs(runs, Rank::Champion), 5, 0),
+        cell(packs(runs, Rank::Elite), 5, 0),
+        cell(stood(runs, |_, rank| rank == Rank::Champion), 5, 0),
+        cell(stood(runs, |_, rank| rank == Rank::Elite), 5, 0),
+        cell(stood(runs, |id, _| id == bosses[0]), 7, 0),
+        cell(stood(runs, |id, _| id == bosses[1]), 7, 0),
         low as f32 / fights.len().max(1) as f32 * 100.0,
+        cell(mean(great.iter().map(|fight| fight.lost * 100.0)), 5, 0),
         cell(blow(runs, is_plain), 6, 1),
         cell(blow(runs, |id| id == bosses[0]), 6, 1),
         cell(blow(runs, |id| id == bosses[1]), 6, 1),
         cell(hits(true), 6, 1),
         cell(hits(false), 6, 1),
-        cell(fights.iter().map(|fight| fight.dull).reduce(f32::max), 6, 0),
-        cell(mean(fights.iter().map(|fight| fight.dry)), 6, 1),
+        cell(fights.iter().map(|fight| fight.dull).reduce(f32::max), 5, 0),
+        cell(mean(fights.iter().map(|fight| fight.dry)), 5, 1),
         cell(
             mean(
                 runs.iter()
@@ -181,6 +189,7 @@ fn line(class: &str, person: &str, runs: &[&Run]) {
             6,
             0
         ),
+        cell(mean(great.iter().map(|fight| fight.flasks as f32)), 6, 2),
         cell(every, 6, 1),
         cell(first(0), 6, 1),
         legends as f32 / runs.len() as f32 * 100.0,

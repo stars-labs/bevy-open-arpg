@@ -18,12 +18,16 @@ use crate::input::Intent;
 use crate::loot::{Gear, ROOM};
 use crate::quest::{Bar, Journey, Near, Thing, Usable, Want, tale};
 use crate::wish::Wish;
-use crate::world::{Ground, place};
+use crate::world::{Ground, place, roads_from};
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use chart::Feet;
 use eyes::{Eyes, Prize, Sight};
 use hands::Hands;
+use std::collections::VecDeque;
+
+/// Metres of the land that the map in the corner shows.
+const SEEN: f32 = 19.0;
 
 /// Who plays.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -56,6 +60,8 @@ impl Person {
                 need: 0.8,
                 great: 1.0,
                 tidy: 40.0,
+                breath: 2.5,
+                curious: 0.35,
             },
             Self::Practised => Habits {
                 react: 0.30,
@@ -69,6 +75,8 @@ impl Person {
                 need: 1.8,
                 great: 3.0,
                 tidy: 6.0,
+                breath: 1.2,
+                curious: 0.5,
             },
             Self::Good => Habits {
                 react: 0.20,
@@ -82,6 +90,8 @@ impl Person {
                 need: 1.8,
                 great: 4.5,
                 tidy: 3.0,
+                breath: 0.6,
+                curious: 0.5,
             },
         }
     }
@@ -111,6 +121,10 @@ struct Habits {
     great: f32,
     /// Seconds between two looks at bag and talents.
     tidy: f32,
+    /// Seconds after a fight until the way goes on.
+    breath: f32,
+    /// Share of the roads into the wilderness that are followed.
+    curious: f32,
 }
 
 /// What this player likes: which skills, runes and talents are chosen.
@@ -125,6 +139,9 @@ pub struct Taste {
     pub runes: [Option<bool>; 7],
     /// Slots that are never used.
     pub idle: [bool; 4],
+    /// Share of the roads into the wilderness that are followed, if it is not left to the
+    /// habits of the person.
+    pub wander: Option<f32>,
 }
 
 impl Taste {
@@ -135,6 +152,7 @@ impl Taste {
             later: std::array::from_fn(|_| dice.chance(0.5)),
             runes: std::array::from_fn(|_| Some(dice.chance(0.5))),
             idle: [false; 4],
+            wander: None,
         }
     }
 }
@@ -179,6 +197,13 @@ pub struct Player {
     /// When the errand is thought over, and what has been given up until when.
     think: f32,
     dropped: HashMap<Entity, f32>,
+    /// An old road that is being followed, all of them back to the story, and how many.
+    road: VecDeque<Vec2>,
+    trail: Vec<Vec2>,
+    deep: u32,
+    /// Places at the end of a road that have been thought about, and where that was last done.
+    weighed: Vec<IVec2>,
+    looked: IVec2,
     /// Where the hero was when they last got anywhere, and when.
     mark: (Vec2, f32),
     press: f32,
@@ -192,8 +217,10 @@ pub struct Player {
 impl Player {
     pub fn new(arena: &mut Arena, person: Person, taste: Taste, seed: u64) -> Self {
         let world = arena.app.world_mut();
+        let mut habits = person.habits();
+        habits.curious = taste.wander.unwrap_or(habits.curious);
         Self {
-            habits: person.habits(),
+            habits,
             person,
             taste,
             dice: Dice::new(seed ^ 0x9_1A7E),
@@ -209,6 +236,11 @@ impl Player {
             errand: None,
             think: 0.0,
             dropped: HashMap::default(),
+            road: VecDeque::new(),
+            trail: Vec::new(),
+            deep: 0,
+            weighed: Vec::new(),
+            looked: IVec2::MAX,
             mark: (Vec2::ZERO, 0.0),
             press: 0.0,
             tidy: 1.0,
@@ -265,12 +297,17 @@ impl Player {
         self.errand = None;
         self.think = self.now + self.habits.react;
         self.dropped.clear();
+        self.come_home();
         self.mark.1 = self.now;
         self.quiet = 10.0;
     }
 
     fn go_on(&mut self, world: &mut World, intent: &mut Intent) -> Option<Wish> {
-        self.chapter = world.resource::<ActiveChapter>().0;
+        let chapter = world.resource::<ActiveChapter>().0;
+        if chapter != self.chapter {
+            self.chapter = chapter;
+            self.weighed.clear();
+        }
         let sight = self.eyes.look(world, self.hero)?;
         if world.get::<Vitals>(self.hero)?.dead {
             return None;
@@ -319,7 +356,11 @@ impl Player {
             return None;
         }
         self.errand = self.near_errand(world, sight);
-        if self.errand.is_some() {
+        if self.errand.is_some() || self.quiet < self.habits.breath {
+            return None;
+        }
+        if let Some(next) = self.wander(world, sight) {
+            self.errand = Some(Errand::Go(next));
             return None;
         }
         let next = self.next_of_story(world, sight);
@@ -395,6 +436,59 @@ impl Player {
                 far(a.at).total_cmp(&far(b.at))
             })
             .map(|foe| Errand::Stalk(foe.body))
+    }
+
+    /// Follows an old road out into the wilderness now and then, and comes back the same way.
+    fn wander(&mut self, world: &World, sight: &Sight) -> Option<Vec2> {
+        while let Some(spot) = self.road.front().copied()
+            && spot.distance(sight.at) < 2.5
+        {
+            self.road.pop_front();
+            if self.road.is_empty() && self.trail.first() == Some(&spot) {
+                self.come_home();
+            }
+        }
+        if !self.road.is_empty() {
+            return self.road.front().copied();
+        }
+        let here = (sight.at / 5.0).floor().as_ivec2();
+        if here != self.looked {
+            self.looked = here;
+            let arsenal = world.get::<Arsenal>(self.hero)?;
+            let level = world.get::<Growth>(self.hero)?.level;
+            let fit = sight.life > 0.6 && arsenal.flasks >= 1.5;
+            // Whoever knows such games first learns to fight.
+            if fit && (level > 2 || self.person == Person::New) {
+                let journey = world.resource::<Journey>();
+                for (way, site) in roads_from(world, sight.at, SEEN) {
+                    if journey.is_quiet(site.square) || self.weighed.contains(&site.square) {
+                        continue;
+                    }
+                    self.weighed.push(site.square);
+                    // The farther from the story, the less it tempts.
+                    if self
+                        .dice
+                        .chance(self.habits.curious / (1 + self.deep) as f32)
+                    {
+                        self.deep += 1;
+                        self.trail.extend(&way);
+                        self.road = way.into_iter().chain([site.at]).collect();
+                        return self.road.front().copied();
+                    }
+                }
+            }
+        }
+        if self.trail.is_empty() {
+            return None;
+        }
+        self.road = self.trail.iter().rev().copied().collect();
+        self.road.front().copied()
+    }
+
+    fn come_home(&mut self) {
+        self.road.clear();
+        self.trail.clear();
+        self.deep = 0;
     }
 
     /// Where the story leads, and whether a great fight waits there.
@@ -539,6 +633,11 @@ impl Player {
         if let Some(Errand::Fetch(body, _) | Errand::Use(body, _) | Errand::Stalk(body)) = given_up
         {
             self.dropped.insert(body, self.now + 60.0);
+        }
+        // A stone lies on the road: on to the next stretch of it.
+        self.road.pop_front();
+        if self.road.is_empty() {
+            self.come_home();
         }
         self.feet = Feet::default();
     }

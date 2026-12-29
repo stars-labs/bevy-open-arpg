@@ -7,8 +7,9 @@
 //! balance still skeleton,skeleton --levels 1,5         how long somebody lasts who only stands
 //! balance worth --levels 14                            each skill, rune, talent, virtue against none
 //! ```
-//! All take `--class`, `--player`, `--seeds`, `--from`, `--threads`; `chapter` also `--only 1`
-//! or `--only 2`, and `--tell`.
+//! All take `--class`, `--player`, `--seeds`, `--from`, `--threads`; `chapter` also `--tell`,
+//! `--wander 0` (the share of the roads into the wilderness that are followed) and `--chapter 2`,
+//! which may stand in the variable CHAPTER as well.
 
 mod field;
 mod table;
@@ -42,8 +43,11 @@ struct Order {
     tell: bool,
     levels: Vec<u32>,
     rank: Rank,
-    /// Only parts whose name holds this, or only this chapter.
+    /// Only parts whose name holds this.
     only: String,
+    /// Only this chapter, 1 or 2; both if it is empty.
+    chapter: String,
+    wander: Option<f32>,
 }
 
 impl Order {
@@ -58,6 +62,8 @@ impl Order {
             levels: vec![1, 4, 8, 12],
             rank: Rank::Common,
             only: String::new(),
+            chapter: std::env::var("CHAPTER").unwrap_or_default(),
+            wander: None,
         };
         let (mut from, mut count) = (1, 8);
         let mut args = args.peekable();
@@ -94,6 +100,8 @@ impl Order {
                     }
                 }
                 "--only" => order.only = value(),
+                "--chapter" => order.chapter = value(),
+                "--wander" => order.wander = Some(value().parse().expect("a share")),
                 _ => panic!("what is {arg}?"),
             }
         }
@@ -130,7 +138,7 @@ fn chapter(order: &Order) {
         }
     }
     let both = [ChapterId::AshenReliquary, ChapterId::HollowBastion];
-    let chapters = match order.only.as_str() {
+    let chapters = match order.chapter.as_str() {
         "" => &both[..],
         "1" => &both[..1],
         "2" => &both[1..],
@@ -138,7 +146,7 @@ fn chapter(order: &Order) {
     };
     let begin = Instant::now();
     let runs = side_by_side(&jobs, order.threads, |(class, person, seed)| {
-        walk(*class, *person, *seed, chapters, order.limit)
+        walk(*class, *person, *seed, chapters, order)
     });
     let runs = runs.concat();
     if order.tell {
@@ -273,13 +281,20 @@ fn side_by_side<J: Sync, R: Send>(
 }
 
 /// One player goes with one hero from the first camp to the end of the last chapter.
-fn walk(class: ClassId, person: Person, seed: u64, chapters: &[ChapterId], limit: f32) -> Vec<Run> {
+fn walk(
+    class: ClassId,
+    person: Person,
+    seed: u64,
+    chapters: &[ChapterId],
+    order: &Order,
+) -> Vec<Run> {
     let new = |chapter: &ChapterId| Run::new(class, person, seed, *chapter);
     let mut runs: Vec<Run> = chapters.iter().map(new).collect();
     let mut begun = 0;
     // A run that breaks off keeps the end that a new one has.
     let _ = catch_unwind(AssertUnwindSafe(|| {
-        let taste = Taste::by(&mut Dice::new(seed.wrapping_mul(977) + class as u64));
+        let mut taste = Taste::by(&mut Dice::new(seed.wrapping_mul(977) + class as u64));
+        taste.wander = order.wander;
         let level = if chapters[0] == ChapterId::AshenReliquary {
             1
         } else {
@@ -302,7 +317,7 @@ fn walk(class: ClassId, person: Person, seed: u64, chapters: &[ChapterId], limit
         for run in &mut runs {
             begun += 1;
             let mut watch = Watch::new(&mut arena, run);
-            let end = go_through(&mut arena, &mut player, &mut watch, limit);
+            let end = go_through(&mut arena, &mut player, &mut watch, order.limit);
             watch.close(end);
             run.snags = std::mem::take(&mut player.snags);
             run.searched = std::mem::take(&mut player.searched);
@@ -346,7 +361,8 @@ mod tests {
     fn the_same_seed_plays_the_same_way() {
         let run = || {
             let chapter = [ChapterId::AshenReliquary];
-            let runs = walk(ClassId::Warden, Person::Practised, 3, &chapter, 1.5);
+            let order = Order::read(["--limit", "1.5"].map(String::from).into_iter());
+            let runs = walk(ClassId::Warden, Person::Practised, 3, &chapter, &order);
             let run = &runs[0];
             assert_eq!(run.end, End::Late);
             (run.fights.len(), run.secs, run.wounds())
