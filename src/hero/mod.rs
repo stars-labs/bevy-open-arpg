@@ -15,7 +15,7 @@ pub use growth::{Boons, Growth, LAST_LEVEL, Risen, needed};
 pub use sheet::{Sheet, Stat, Virtue};
 pub use spirit::{Bond, LURE, Spirit, companions, lures};
 pub use steer::{Focus, Route};
-pub use talent::{Branch, ROW, Talent, branches};
+pub use talent::{ROW, branches};
 pub use virtue::{Arced, Memory, Tolled};
 
 use crate::actor::{Act, ActSet, Body, Deed, Looks, Marks};
