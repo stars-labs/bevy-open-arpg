@@ -294,12 +294,8 @@ impl Plugin for QuestPlugin {
 }
 
 /// The journey of the record goes on.
-fn open_book(record: Res<Record>, chapter: Res<ActiveChapter>, mut journey: ResMut<Journey>) {
-    *journey = if record.chapter == chapter.0 {
-        record.journey.clone()
-    } else {
-        Journey::default()
-    };
+fn open_book(record: Res<Record>, mut journey: ResMut<Journey>) {
+    *journey = record.journey.clone();
 }
 
 /// Notes the packs and the bosses that have fallen.
@@ -423,7 +419,8 @@ fn advance(
         advanced.write(Advanced);
         write.write(WriteDown);
     }
-    if journey.is_changed() {
+    // Whoever has just set out for another chapter has a new journey in the record.
+    if journey.is_changed() && record.chapter == chapter.0 {
         record.journey = journey.clone();
     }
 }

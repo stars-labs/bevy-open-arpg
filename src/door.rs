@@ -22,7 +22,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 pub enum Bound {
     #[default]
     Title,
-    /// Into the active chapter, with the hero of the record.
+    /// Into the chapter of the record, with its hero.
     Chapter,
 }
 
@@ -58,8 +58,19 @@ pub fn plugin(app: &mut App) {
     app.init_resource::<Bound>()
         .init_resource::<Needed>()
         .init_resource::<Arrived>()
-        .add_systems(OnEnter(GameState::Loading), send_for_cast)
+        .add_systems(
+            OnEnter(GameState::Loading),
+            (open_chapter, send_for_cast).chain(),
+        )
         .add_systems(Update, arrive.run_if(in_state(GameState::Loading)));
+}
+
+/// The chapter of the record begins. Nobody else changes the running one: until here the
+/// things of the old chapter still stand around and are looked for on its map.
+pub fn open_chapter(bound: Res<Bound>, record: Res<Record>, mut chapter: ResMut<ActiveChapter>) {
+    if *bound == Bound::Chapter {
+        chapter.0 = record.chapter;
+    }
 }
 
 /// The figures of everybody who can appear in a chapter.

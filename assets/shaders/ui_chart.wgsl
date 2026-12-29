@@ -35,6 +35,8 @@ fn fragment(in: UiVertexOutput) -> @location(0) vec4<f32> {
     let p = in.uv * 2.0 - 1.0;
     let at = centre + p * vec2(1.0, in.size.y / in.size.x) * half;
     let uv = (at - land.xy) / land.zw;
+    // All pictures are read before the first `return`: browsers refuse a shader that does it later.
+    let paper = textureSample(sheet, sheet_sampler, in.uv);
     let pen = textureSample(drawing, drawing_sampler, uv).rgb;
     // The edge of what is known runs like ink in paper.
     let run = vec2(noise(at * 0.35), noise(at * 0.35 + 31.0)) - 0.5 + (vec2(noise(at * 1.3 + 5.0), noise(at * 1.3 + 47.0)) - 0.5) * 0.5;
@@ -68,7 +70,6 @@ fn fragment(in: UiVertexOutput) -> @location(0) vec4<f32> {
         return vec4(rgb, mask * mix(0.80, 0.95, s) * solid);
     }
 
-    let paper = textureSample(sheet, sheet_sampler, in.uv);
     let s = smoothstep(0.30, 0.62, known);
     let fringe = smoothstep(0.10, 0.40, known) * (1.0 - smoothstep(0.42, 0.85, known));
     let blot = noise(at * 0.12) * 0.6 + noise(at * 0.6) * 0.4;

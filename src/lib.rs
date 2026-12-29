@@ -21,6 +21,7 @@ mod options;
 mod pictures;
 mod quest;
 mod record;
+mod screen;
 mod settings;
 mod sound;
 mod ui;

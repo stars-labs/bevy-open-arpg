@@ -143,7 +143,7 @@ fn own(
 fn go(
     mut wishes: MessageReader<Wish>,
     mut granted: MessageWriter<Granted>,
-    mut chapter: ResMut<ActiveChapter>,
+    chapter: Res<ActiveChapter>,
     mut record: ResMut<Record>,
     mut journey: ResMut<Journey>,
     mut luck: ResMut<Luck>,
@@ -188,7 +188,6 @@ fn go(
                 };
                 let done = new.is_some();
                 if let Some(new) = new {
-                    chapter.0 = new.chapter;
                     *luck = new.luck;
                     *record = new;
                     write.write(WriteDown);
@@ -211,16 +210,12 @@ fn go(
 /// The chapter that follows.
 pub fn set_out_for(
     to: ChapterId,
-    chapter: &mut ActiveChapter,
     record: &mut Record,
-    journey: &mut Journey,
     bound: &mut Bound,
     state: &mut NextState<GameState>,
 ) {
-    *journey = Journey::default();
-    record.journey = journey.clone();
+    record.journey = Journey::default();
     record.chapter = to;
-    chapter.0 = to;
     bound.enter_chapter(state);
 }
 

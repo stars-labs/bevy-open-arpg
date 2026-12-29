@@ -2,7 +2,7 @@
 //! `figures/moves.bin`, the library everyone shares. `tools/cast` makes both.
 
 use super::pose::{BONES, Bone, PARENT, Pose, Spot};
-use crate::pictures::{shrink, texture};
+use crate::pictures::{halved, shrink, texture};
 use bevy::asset::{AssetLoader, LoadContext, RenderAssetUsages, io::Reader};
 use bevy::image::{CompressedImageFormats, ImageSampler, ImageType};
 use bevy::mesh::skinning::SkinnedMeshInverseBindposes;
@@ -242,7 +242,7 @@ pub async fn pictures(context: &mut LoadContext<'_>) -> Result<[Handle<Image>; 3
             ImageSampler::Default,
             RenderAssetUsages::MAIN_WORLD,
         )?;
-        let side = (picture.width() as usize).min(SIDE);
+        let side = halved(picture.width() as usize, SIDE);
         let mut sizes = Vec::new();
         shrink(&picture, srgb, side, &mut sizes);
         pictures.push(context.add_labeled_asset(part, texture(sizes, srgb, side, None)));

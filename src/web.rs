@@ -84,14 +84,14 @@ impl<R: AssetReader> AssetReader for Gated<R> {
 }
 
 #[cfg(target_arch = "wasm32")]
-pub use page::{WebPlugin, serve_assets};
+pub use page::{WebPlugin, has_touch, serve_assets};
 
 #[cfg(target_arch = "wasm32")]
 mod page {
     use super::*;
     use crate::GameState;
     use crate::chapter::ActiveChapter;
-    use crate::door::{Arrived, Bound};
+    use crate::door::{Arrived, Bound, open_chapter};
     use crate::lang::Lang;
     use crate::settings::Settings;
     use bevy::asset::io::{AssetSourceBuilder, AssetSourceId, wasm::HttpWasmAssetReader};
@@ -123,7 +123,10 @@ mod page {
         fn build(&self, app: &mut App) {
             app.add_systems(Startup, take_language)
                 .add_systems(PreUpdate, fit_canvas)
-                .add_systems(OnEnter(GameState::Loading), ask_for_pack)
+                .add_systems(
+                    OnEnter(GameState::Loading),
+                    ask_for_pack.after(open_chapter),
+                )
                 .add_systems(OnEnter(GameState::Menu), || call("arpgReleaseChapter", &[]))
                 .add_systems(
                     Update,
@@ -140,6 +143,12 @@ mod page {
         web_sys::window()
             .and_then(|window| Reflect::get(window.as_ref(), &name.into()).ok())
             .unwrap_or_default()
+    }
+
+    /// A phone, a tablet, or a small computer with a touch screen.
+    pub fn has_touch() -> bool {
+        let points = Reflect::get(&value("navigator"), &"maxTouchPoints".into());
+        points.ok().and_then(|points| points.as_f64()) > Some(0.0)
     }
 
     /// Calls a function of the page; pages without it need not know.

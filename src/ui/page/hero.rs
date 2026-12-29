@@ -255,7 +255,7 @@ fn worn(
 pub fn sign_of(place: Place) -> &'static str {
     match place {
         Place::Weapon => "sword",
-        Place::Helm => "crown",
+        Place::Helm => "hero",
         Place::Chest => "guard",
         Place::Gloves => "gauntlets",
         Place::Boots => "boots",

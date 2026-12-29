@@ -219,9 +219,10 @@ impl Stage {
     }
 
     /// Lets a simulated player play on, films one of `every` steps and tells how the story
-    /// goes. Between two pictures nothing is drawn, so that long plays take little time.
+    /// goes. Between two pictures nothing is drawn, so that long plays take little time; the
+    /// lamps need some frames until they shine again.
     fn watch(&mut self, person: Person, name: &str, seconds: f32, every: u32) {
-        const WARM: u32 = 3;
+        const WARM: u32 = 14;
         let folder = self.out.join(name);
         std::fs::create_dir_all(&folder).expect("frame directory");
         let mut player: Option<Player> = None;
@@ -263,8 +264,11 @@ impl Stage {
                 break;
             }
         }
+        let mut last = None;
         for snag in player.iter().flat_map(|player| &player.snags) {
-            println!("stuck at {:.0} s, {}: {}", snag.time, snag.at, snag.what);
+            if last.replace(snag.at.as_ivec2()) != Some(snag.at.as_ivec2()) {
+                println!("stuck at {:.0} s, {}: {}", snag.time, snag.at, snag.what);
+            }
         }
         self.draw(true);
         self.app.world_mut().remove_resource::<Driven>();
@@ -457,27 +461,23 @@ fn place_cursor(
 }
 
 /// Bevy's interface focus only follows the cursor of cameras that draw to a window.
-fn aim_ui_at_window(mut targets: Query<&mut RenderTarget, With<Camera3d>>) {
+fn aim_ui_at_window(mut targets: Query<&mut RenderTarget, With<IsDefaultUiCamera>>) {
     for mut target in &mut targets {
         *target.bypass_change_detection() = RenderTarget::default();
     }
 }
 
-/// The game's camera fills the picture instead of a window.
+/// World and interface come together in the picture instead of a window.
 fn draw_into_image(
-    mut commands: Commands,
     offscreen: Res<Offscreen>,
-    camera: Single<Entity, With<Camera3d>>,
+    mut target: Single<&mut RenderTarget, With<IsDefaultUiCamera>>,
 ) {
-    commands.entity(*camera).insert((
-        bevy::camera::RenderTarget::from(offscreen.image.clone()),
-        bevy::camera::ShadowLodOrigin,
-    ));
+    **target = offscreen.image.clone().into();
 }
 
 fn aim_ui_at_image(
     offscreen: Res<Offscreen>,
-    mut targets: Query<&mut RenderTarget, With<Camera3d>>,
+    mut targets: Query<&mut RenderTarget, With<IsDefaultUiCamera>>,
 ) {
     for mut target in &mut targets {
         *target.bypass_change_detection() = offscreen.image.clone().into();

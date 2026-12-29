@@ -49,6 +49,7 @@ impl Arena {
         Self::open(class, level, seed, |app| {
             app.insert_resource(ActiveChapter(chapter))
                 .add_plugins((world::WorldPlugin, QuestPlugin));
+            app.world_mut().resource_mut::<Record>().chapter = chapter;
         })
     }
 

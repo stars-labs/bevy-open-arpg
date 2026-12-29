@@ -12,7 +12,7 @@ use super::parts::{Kit, gilded};
 use super::press::{Act, Front, Glows, Pick, Stops, Warms};
 use crate::GameState;
 use crate::chapter::{ActiveChapter, ChapterId};
-use crate::door::{Arrived, Bound, Curtain, Needed};
+use crate::door::{Arrived, Bound, Curtain, Needed, open_chapter};
 use crate::hero::ClassId;
 use crate::lang::{L, Lang};
 use crate::quest::tale;
@@ -26,7 +26,10 @@ pub fn plugin(app: &mut App) {
     app.init_resource::<Paintings>()
         .init_resource::<Books>()
         .add_systems(Startup, send_for_pictures)
-        .add_systems(OnEnter(GameState::Loading), (hang, wait_page))
+        .add_systems(
+            OnEnter(GameState::Loading),
+            (hang, wait_page).after(open_chapter),
+        )
         .add_systems(
             OnEnter(GameState::Menu),
             (open_books, hang, clear_away::<Waiting>),
