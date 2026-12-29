@@ -3,7 +3,7 @@
 use super::*;
 use crate::arena::Arena;
 use crate::chapter::ChapterId;
-use crate::hero::ClassId;
+use crate::hero::{Arsenal, ClassId, Growth, Slot, needed};
 use crate::world::{Ground, ground_of};
 use bevy::platform::collections::HashMap;
 use std::collections::VecDeque;
@@ -88,6 +88,16 @@ fn the_story_leads_everywhere_on_foot_and_without_a_long_way_round() {
             assert!(metres < most, "{chapter:?}: {metres} m to {name}");
         }
     }
+}
+
+#[test]
+fn a_level_that_comes_from_reading_opens_its_skill() {
+    let mut arena = Arena::on_map(ClassId::Warden, 1, ChapterId::AshenReliquary, 11);
+    let hero = arena.hero;
+    arena.change::<Growth>(hero, |growth| growth.xp = needed(1) - 1.0);
+    go_and_use(&mut arena, "lore_0");
+    assert_eq!(arena.get::<Growth>(hero).level, 2);
+    assert!(arena.get::<Arsenal>(hero).skill(Slot::Step).is_some());
 }
 
 #[test]

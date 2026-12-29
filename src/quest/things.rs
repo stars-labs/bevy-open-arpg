@@ -9,7 +9,7 @@ use crate::chapter::ActiveChapter;
 use crate::combat::Vitals;
 use crate::dice::Dice;
 use crate::foe::{self, Rank};
-use crate::hero::{Arsenal, Boons, FLASKS, Growth, Hero, Route, Stat};
+use crate::hero::{Arsenal, Boons, FLASKS, Growth, Hero, Route, Stat, Taught};
 use crate::input::Intent;
 use crate::lang::L;
 use crate::loot::{Find, Gear, Item, Luck, Rarity, toss};
@@ -277,7 +277,7 @@ type Pilgrim<'a> = (
     &'a mut Vitals,
     &'a mut Arsenal,
     &'a mut Boons,
-    &'a mut Growth,
+    &'a Growth,
     &'a Transform,
     &'a mut Route,
     &'a Gear,
@@ -295,6 +295,7 @@ pub struct Hands<'w, 's> {
     state: ResMut<'w, NextState<GameState>>,
     write: MessageWriter<'w, WriteDown>,
     used: MessageWriter<'w, Used>,
+    taught: MessageWriter<'w, Taught>,
 }
 
 pub fn make_use(
@@ -315,7 +316,7 @@ pub fn make_use(
     let Ok((entity, mut thing, stand, folk)) = things.get_mut(entity) else {
         return;
     };
-    let Ok((mut act, mut body, mut vitals, mut arsenal, mut boons, mut growth, hero, _, gear)) =
+    let Ok((mut act, mut body, mut vitals, mut arsenal, mut boons, growth, hero, _, gear)) =
         hero.single_mut()
     else {
         return;
@@ -374,7 +375,7 @@ pub fn make_use(
             if !world.record.pages.contains(&mark) {
                 world.record.pages.push(mark);
             }
-            growth.learn(20.0 * level as f32);
+            world.taught.write(Taught(20.0 * level as f32));
             thing.used = Some(0.0);
             journey.note_use(placing.at);
         }

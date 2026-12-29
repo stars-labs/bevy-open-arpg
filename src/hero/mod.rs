@@ -11,7 +11,7 @@ mod virtue;
 
 pub use class::{Class, ClassId, Order, Rune, Skill, Slot};
 pub use fight::{Arsenal, FLASKS, Ordered, Refused};
-pub use growth::{Boons, Growth, LAST_LEVEL, Risen, needed};
+pub use growth::{Boons, Growth, LAST_LEVEL, Risen, Taught, needed};
 pub use sheet::{Sheet, Stat, Virtue};
 pub use spirit::{Bond, LURE, Spirit, lures};
 pub use steer::{Focus, Route};
@@ -35,6 +35,7 @@ impl Plugin for HeroPlugin {
             .add_message::<Ordered>()
             .add_message::<Refused>()
             .add_message::<Risen>()
+            .add_message::<Taught>()
             .add_message::<Arced>()
             .add_message::<Tolled>()
             .add_systems(OnEnter(GameState::Playing), arrive.after(WorldBuilt))
