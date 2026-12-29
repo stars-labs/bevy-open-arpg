@@ -178,10 +178,14 @@ struct Number {
     half: Vec2,
     great: bool,
     of: Entity,
-    /// Burning and bleeding add up while they are read.
+    /// What burns and bleeds adds up while it is read, and so do blows at almost the same time.
     sum: f32,
     drain: bool,
 }
+
+/// Seconds in which blows on one body are one number, and pulses of what burns or bleeds.
+const AT_ONCE: f32 = 0.15;
+const PULSE: f32 = 0.55;
 
 impl Default for Number {
     fn default() -> Self {
@@ -229,10 +233,10 @@ fn count(
         if sum < 0.5 {
             continue;
         }
-        // What burns or bleeds is one number that grows.
+        let long = if hurt.drain { PULSE } else { AT_ONCE };
         let known = all
             .iter()
-            .find(|(_, n, _)| hurt.drain && n.drain && n.of == hurt.to && n.age < 0.55 && !n.free())
+            .find(|(_, n, _)| n.of == hurt.to && n.drain == hurt.drain && n.age < long && !n.free())
             .map(|(entity, ..)| entity);
         let entity = known.or_else(|| {
             all.iter()
@@ -241,14 +245,15 @@ fn count(
                 .map(|(entity, ..)| entity)
         });
         let Some(entity) = entity else { return };
-        let great = hurt.crit && !own;
+        let before = known.and_then(|known| all.get(known).ok());
+        let great = hurt.crit && !own || before.is_some_and(|(_, n, _)| n.great);
         let height = match (great, hurt.drain, own) {
             (true, ..) => 40.0,
             (_, true, _) => 19.0,
             (_, _, true) => 26.0,
             _ => 27.0,
         } * k;
-        let sum = sum + known.map_or(0.0, |known| all.get(known).map_or(0.0, |n| n.1.sum));
+        let sum = sum + before.map_or(0.0, |(_, n, _)| n.sum);
         let words = match own {
             true => format!("-{sum:.0}"),
             false => format!("{sum:.0}"),
@@ -262,15 +267,16 @@ fn count(
                 .iter()
                 .filter(|(other, n, _)| *other != entity && !n.free())
                 .filter_map(|(_, n, _)| {
-                    let place = eye.sees(n.at)? + n.aside - Vec2::Y * n.risen() * k;
-                    Some((place, n.half))
+                    // They all rise the same way: room is needed for the way, too.
+                    let place = eye.sees(n.at)? + n.aside - Vec2::Y * 14.0 * k;
+                    Some((place, n.half + Vec2::new(4.0, 16.0) * k))
                 })
                 .collect();
             let start = eye.sees(hurt.at).unwrap_or_default();
             let lean = if turn.is_multiple_of(2) { 1.0 } else { -1.0 };
-            for step in 0..14 {
+            for step in 0..18 {
                 let way = Vec2::from_angle(step as f32 * 2.4 * lean - 1.57);
-                aside = way * Vec2::new(1.25, 0.8) * (step as f32 * 9.0 + 6.0) * k;
+                aside = way * Vec2::new(1.5, 0.8) * (step as f32 * 10.0 + 6.0) * k;
                 let here = start + aside;
                 let free = busy
                     .iter()
@@ -284,7 +290,11 @@ fn count(
             continue;
         };
         *number = Number {
-            age: if known.is_some() { 0.12 } else { 0.0 },
+            age: match known {
+                Some(_) if hurt.drain => 0.12,
+                Some(_) => number.age,
+                None => 0.0,
+            },
             time: if great { 1.05 } else { 0.8 },
             at: hurt.at + Vec3::Y * 0.35,
             aside: if known.is_some() { number.aside } else { aside },
@@ -331,12 +341,15 @@ fn numbers(
             continue;
         }
         number.age += time.delta_secs();
-        let Some(at) = eye.shows(number.at, 80.0) else {
+        let Some(at) = eye.shows(number.at, -30.0) else {
             shown.set_if_neq(Visibility::Hidden);
             continue;
         };
         shown.set_if_neq(Visibility::Inherited);
-        put(&mut place, at + number.aside - Vec2::Y * number.risen() * k);
+        // Whole, even at the edge of the picture.
+        let edge = number.half + 6.0;
+        let at = at + number.aside - Vec2::Y * number.risen() * k;
+        put(&mut place, at.clamp(edge, (eye.form.size - edge).max(edge)));
         let from = if number.great { 1.9 } else { 1.35 };
         let pop = settle(number.age / 0.13);
         place.scale = Vec2::splat(from + (1.0 - from) * pop);

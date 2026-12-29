@@ -734,7 +734,7 @@ pub fn mark(
 ) {
     for (mut marks, rig, cloak) in &mut bodies {
         if marks.flash > 0.0 {
-            marks.flash = (marks.flash - time.delta_secs() * 9.0).max(0.0);
+            marks.flash = (marks.flash - time.delta_secs() * 13.0).max(0.0);
         }
         let skin = [Some(rig.skin), cloak.map(|cloak| cloak.drawn)];
         let skin = skin.into_iter().flatten().map(|part| (part, 0));

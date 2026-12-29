@@ -11,10 +11,12 @@ use bevy::prelude::*;
 const STAY: f32 = 0.16;
 /// Seconds before and after the blow in which the weapon leaves it.
 const WINDOW: (f32, f32) = (0.15, 0.13);
+/// Seconds in which it grows out of nothing and thins out again.
+const TIP: f32 = 0.07;
 
 struct Trace {
-    /// Hilt, point and age, the newest last.
-    points: Vec<(Vec3, Vec3, f32)>,
+    /// Hilt, point, age and how clearly it is seen, the newest last.
+    points: Vec<(Vec3, Vec3, f32, f32)>,
     light: Vec3,
     cover: f32,
     heat: f32,
@@ -66,6 +68,8 @@ pub fn trace(
             continue;
         }
         let (light, cover, heat) = light_of(active.attack.kind, vitals.side);
+        let ends = (deed.time - deed.windup + WINDOW.0).min(last + WINDOW.1 - deed.time);
+        let clear = (ends / TIP).clamp(0.0, 1.0);
         for hand in 0..2 {
             let Some((hilt, point)) = rig.blade(hand, looks, place) else {
                 continue;
@@ -77,7 +81,7 @@ pub fn trace(
                 heat,
                 seed: (entity.to_bits() as f32 * 0.137).fract(),
             });
-            trace.points.push((hilt, point, 0.0));
+            trace.points.push((hilt, point, 0.0, clear));
         }
     }
 }
@@ -121,6 +125,7 @@ impl Traces {
                     let hilt = between(a.0, b.0, c.0, d.0, t);
                     let point = between(a.1, b.1, c.1, d.1, t);
                     let age = (b.2 + (c.2 - b.2) * t) / STAY;
+                    let strength = strength * (b.3 + (c.3 - b.3) * t);
                     let paint = Paint {
                         form: [8.0, trace.seed, age, trace.heat],
                         more: [0.0; 4],

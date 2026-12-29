@@ -9,6 +9,8 @@ mod trials;
 mod wave;
 mod zone;
 
+#[cfg(test)]
+pub use attack::FEET;
 pub use attack::{
     Attack, Blast, Payload, Performed, Power, Source, Swing, Volley, What, Word, held, landing,
     name, start,

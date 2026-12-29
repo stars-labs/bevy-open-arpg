@@ -27,10 +27,13 @@ fn field(ground: Ground, targets: &[(f32, f32)]) -> (Arena, Vec<Entity>) {
 }
 
 fn strike(arena: &mut Arena, attack: &str, aim: Vec2) {
+    strike_by(arena, arena.hero, attack, aim);
+}
+
+fn strike_by(arena: &mut Arena, who: Entity, attack: &str, aim: Vec2) {
     let attack: Attack = ron::from_str(attack).expect("an attack");
-    let hero = arena.hero;
-    let from = arena.at(hero);
-    let mut entity = arena.app.world_mut().entity_mut(hero);
+    let from = arena.at(who);
+    let mut entity = arena.app.world_mut().entity_mut(who);
     let (mut act, mut body, mut swing) = entity
         .get_components_mut::<(&mut Act, &mut Body, &mut Swing)>()
         .expect("a fighter");
@@ -184,6 +187,32 @@ fn fire_from_the_sky_spares_who_has_left_the_mark() {
     arena.run(1.0);
     assert_eq!(arena.struck(targets[0]), 0);
     assert_eq!(arena.struck(targets[1]), 1);
+}
+
+#[test]
+fn both_feet_outside_the_mark_of_an_enemy_are_enough() {
+    let quake = |tell: bool| {
+        format!(
+            r#"(clip: "pound", windup: 0.3, recovery: 0.3, what: Strike(Ring(radius: 3)), tell: {tell})"#
+        )
+    };
+    let struck = |far: f32, tell: bool| {
+        let (mut arena, foes) = field(Ground::flat(1), &[(0.0, far)]);
+        strike_by(&mut arena, foes[0], &quake(tell), Vec2::ZERO);
+        arena.run(0.6);
+        arena.struck(arena.hero)
+    };
+    assert_eq!(struck(3.1, true), 1);
+    assert_eq!(
+        struck(3.3, true),
+        0,
+        "its ring at the ground is touched, its feet are not"
+    );
+    assert_eq!(
+        struck(3.3, false),
+        1,
+        "what is not drawn hits the whole body"
+    );
 }
 
 #[test]

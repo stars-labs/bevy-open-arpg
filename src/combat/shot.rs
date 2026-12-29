@@ -103,9 +103,10 @@ pub fn fly(
             width: shot.volley.radius * 2.0,
         };
         let side = shot.load.side;
-        let mut met: Vec<(Entity, Vec2)> = touched(&targets, &ground, side, lane, from, shot.way)
-            .filter(|(body, _)| !shot.hit.contains(body))
-            .collect();
+        let mut met: Vec<(Entity, Vec2)> =
+            touched(&targets, &ground, side, lane, from, shot.way, false)
+                .filter(|(body, _)| !shot.hit.contains(body))
+                .collect();
         met.sort_by(|a, b| {
             let along = |at: Vec2| (at - from).dot(shot.way);
             along(a.1).total_cmp(&along(b.1))
@@ -130,7 +131,7 @@ pub fn fly(
         let burst = shot.volley.burst;
         if burst > 0.0 {
             let ring = Shape::Ring { radius: burst };
-            for (body, there) in touched(&targets, &ground, side, ring, to, shot.way) {
+            for (body, there) in touched(&targets, &ground, side, ring, to, shot.way, false) {
                 if !shot.hit.contains(&body) {
                     let away = (there - to).normalize_or(shot.way);
                     blows.write(shot.load.blow(body, there, away, &mut dice));

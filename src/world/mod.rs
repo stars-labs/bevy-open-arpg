@@ -6,6 +6,7 @@
 mod chunk;
 mod fire;
 mod ground;
+mod iris;
 mod kit;
 mod land;
 mod map;
@@ -26,7 +27,7 @@ pub use map::{Map, Pack};
 pub use material::{KitMaterial, WorldMaterials};
 pub use mood::Mood;
 pub use sites::{Site, plans};
-pub use view::{LENS, ViewRig, follow_hero, from_screen};
+pub use view::{ViewRig, follow_hero, from_screen, lens};
 
 use crate::GameState;
 use crate::actor::Body;
@@ -112,6 +113,7 @@ impl Plugin for WorldRenderPlugin {
             ),
         )
         .init_resource::<Mood>()
+        .init_resource::<iris::Iris>()
         .init_resource::<mood::Moods>()
         .add_systems(
             OnEnter(GameState::Playing),
@@ -119,7 +121,12 @@ impl Plugin for WorldRenderPlugin {
                 moods.jump();
             },
         )
-        .add_systems(PostUpdate, mood::set_mood.in_set(MoodSet));
+        .add_systems(
+            PostUpdate,
+            (iris::turn.after(follow_hero), mood::set_mood)
+                .chain()
+                .in_set(MoodSet),
+        );
     }
 }
 
@@ -474,23 +481,27 @@ fn put_up(
         }
         for standing in built.standing {
             let phase = standing.place.translation.x * 3.7 + standing.place.translation.z * 5.1;
-            children
-                .spawn((
-                    Mesh3d(drawn.meshes[standing.piece as usize].clone()),
-                    MeshMaterial3d(materials.kit.clone()),
-                    standing.place,
-                ))
-                .with_children(|piece| {
-                    fires.light(piece, &drawing.kit.0, standing.piece, phase);
-                    if let Some(flames) = drawing.kit.0.piece(standing.piece).flames {
-                        piece.spawn((
-                            Mesh3d(drawn.meshes[flames as usize].clone()),
-                            MeshMaterial3d(materials.kit.clone()),
-                            bevy::light::NotShadowCaster,
-                            Burning,
-                        ));
-                    }
-                });
+            let rule = drawing.kit.0.piece(standing.piece);
+            let high = rule.height * standing.place.scale.y > iris::HIGH;
+            let mut whole = children.spawn((
+                Mesh3d(drawn.meshes[standing.piece as usize].clone()),
+                MeshMaterial3d(materials.kit.clone()),
+                standing.place,
+            ));
+            if high && rule.plan.is_some() {
+                whole.insert(iris::Hides);
+            }
+            whole.with_children(|piece| {
+                fires.light(piece, &drawing.kit.0, standing.piece, phase);
+                if let Some(flames) = rule.flames {
+                    piece.spawn((
+                        Mesh3d(drawn.meshes[flames as usize].clone()),
+                        MeshMaterial3d(materials.kit.clone()),
+                        bevy::light::NotShadowCaster,
+                        Burning,
+                    ));
+                }
+            });
         }
     });
     root

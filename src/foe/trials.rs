@@ -6,10 +6,10 @@ use crate::GameState;
 use crate::actor::{Act, Body};
 use crate::arena::Arena;
 use crate::chapter::ChapterId;
-use crate::combat::Vitals;
+use crate::combat::{FEET, Vitals, What};
 use crate::hero::{Arsenal, ClassId};
 use crate::quest::{Speech, Voice};
-use crate::world::{Ground, TALL};
+use crate::world::{Ground, TALL, ViewRig, from_screen};
 use bevy::prelude::*;
 
 fn ring(count: usize, radius: f32) -> impl Iterator<Item = Vec2> {
@@ -77,6 +77,56 @@ fn shooters_keep_their_distance_and_look_for_a_free_line() {
     assert!(arena.struck(arena.hero) >= 2, "it found a line");
     let gap = arena.at(foe).length();
     assert!((3.5..14.0).contains(&gap), "stands {gap} m away");
+}
+
+#[test]
+fn nobody_strikes_from_outside_the_picture() {
+    let right = from_screen(Vec3::X).xz();
+    for (id, far) in [("marksman", 12.0), ("cantor", 12.0), ("vhal", 11.0)] {
+        let mut arena = patient(Ground::flat(1));
+        let foe = arena.foe(id, right * far, 1);
+        arena.change::<Mind>(foe, |mind| mind.startle(0.1));
+        let mut strikes = 0;
+        for _ in 0..720 {
+            let before = arena.get::<Act>(foe).busy();
+            arena.step();
+            if !before && arena.get::<Act>(foe).busy() {
+                strikes += 1;
+                let at = arena.get::<Transform>(foe).translation;
+                let rig = arena.app.world().resource::<ViewRig>();
+                assert!(rig.shows(at), "{id} strikes unseen from {at}");
+            }
+        }
+        assert!(strikes > 0, "{id} comes into the picture and strikes");
+    }
+}
+
+#[test]
+fn a_boss_comes_close_while_its_farthest_attack_is_still_forbidden() {
+    let mut arena = patient(Ground::flat(1));
+    let foe = arena.foe("vhal", from_screen(Vec3::NEG_Z).xz() * 10.8, 1);
+    arena.change::<Mind>(foe, |mind| mind.startle(0.1));
+    arena.run(6.0);
+    let gap = arena.at(foe).distance(arena.at(arena.hero));
+    assert!(gap < 4.6, "it stands {gap} m away");
+}
+
+/// A hero who stands still is hit from as far as a drawn blow is begun.
+#[test]
+fn a_drawn_blow_reaches_whom_it_is_meant_for() {
+    for (id, kind) in kinds() {
+        for one in &kind.attacks {
+            let own = &one.attack;
+            let reach = match own.what {
+                What::Strike(shape) => shape.reach(),
+                What::Rush { .. } => kind.radius + 0.5,
+                _ => continue,
+            };
+            let farthest = one.near.1 + 0.42;
+            let there = own.lunge.0 + reach + FEET;
+            assert!(!own.tell || there >= farthest, "{id}: {}", own.clip);
+        }
+    }
 }
 
 #[test]

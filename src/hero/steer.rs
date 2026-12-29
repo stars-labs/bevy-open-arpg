@@ -9,7 +9,7 @@ use crate::combat::{Vitals, What};
 use crate::foe::Foe;
 use crate::input::Intent;
 use crate::quest::{Bar, Journey, Usable};
-use crate::world::Ground;
+use crate::world::{Ground, ViewRig};
 use bevy::prelude::*;
 
 /// Seconds after walking by keys in which the main button only strikes.
@@ -40,6 +40,7 @@ impl Focus {
 pub fn look_out(
     intent: Res<Intent>,
     ground: Res<Ground>,
+    rig: Res<ViewRig>,
     mut focus: ResMut<Focus>,
     hero: Query<(&Transform, &Body), With<Hero>>,
     foes: Query<(Entity, &Vitals, &Body, &Transform), With<Foe>>,
@@ -71,7 +72,7 @@ pub fn look_out(
             .filter(|(gap, ..)| *gap < 0.45)
             .min_by(|a, b| a.0.total_cmp(&b.0))
     } else {
-        // Without a pointer: near and ahead counts.
+        // Without a pointer: near and ahead counts, among those who are seen.
         let way = if intent.walk == Vec2::ZERO {
             own.way()
         } else {
@@ -83,7 +84,11 @@ pub fn look_out(
                 let cost = gap.length() * (1.5 - 0.5 * gap.normalize_or(way).dot(way));
                 (cost, entity, body.radius, place)
             })
-            .filter(|(cost, _, _, place)| *cost < 17.0 && ground.sees(here, place.translation.xz()))
+            .filter(|(cost, .., place)| {
+                *cost < 17.0
+                    && rig.shows(place.translation)
+                    && ground.sees(here, place.translation.xz())
+            })
             .min_by(|a, b| a.0.total_cmp(&b.0))
     };
     if let Some((_, foe, radius, place)) = best {

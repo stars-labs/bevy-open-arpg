@@ -1,9 +1,12 @@
 //! The eye of the player: where the camera stands and what is up on the screen.
 
+use crate::combat::Vitals;
+use crate::foe::{Foe, Mind, Rank};
 use crate::hero::Hero;
 use crate::input::Intent;
 use crate::settings::Settings;
 use bevy::prelude::*;
+use bevy::window::PrimaryWindow;
 
 /// Direction the camera looks, seen from above: north-east.
 const HEADING: Vec2 = Vec2::new(0.6402, -0.7682);
@@ -14,15 +17,42 @@ const FAR: (f32, f32) = (18.5, 44.0);
 const USUAL: f32 = 0.5;
 /// What one notch of the wheel does.
 const NOTCH: f32 = 0.125;
-/// Vertical field of view in degrees.
-pub const LENS: f32 = 34.0;
+/// Vertical field of view in degrees in a wide window and in an upright one, and how much
+/// farther the eye stands from an upright one: there it has to see as much beside the hero.
+const LENS: (f32, f32) = (34.0, 50.0);
+const STEP_BACK: f32 = 1.45;
+/// How far below the hero the middle of the picture lies, as a share of the way to the eye:
+/// the lower edge belongs to the interface.
+const SINK: (f32, f32) = (0.083, 0.13);
 /// How fast the camera catches up with the hero, per second.
 const CHASE: f32 = 7.0;
 
+/// Before a boss the eye goes this share of the way to it, at most so many metres, and stands
+/// back by this factor; how fast, per second.
+const LEAN: (f32, f32) = (0.36, 4.5);
+const AWE: f32 = 1.3;
+const HEED: f32 = 1.7;
+
+/// How upright a window of this width by its height is, 0 to 1.
+fn upright(shape: f32) -> f32 {
+    ((1.5 - shape) / 1.0).clamp(0.0, 1.0)
+}
+
+/// Vertical field of view in radians in a window of this width by its height.
+pub fn lens(shape: f32) -> f32 {
+    LENS.0.lerp(LENS.1, upright(shape)).to_radians()
+}
+
 #[derive(Resource)]
 pub struct ViewRig {
-    /// The point the camera looks at.
+    /// The heart of the hero, and the point the camera looks at.
+    hero: Vec3,
     focus: Vec3,
+    /// Width of the window by its height.
+    shape: f32,
+    /// How far the eye leans towards a boss, and how much of its respect it has paid, 0 to 1.
+    lean: Vec3,
+    awe: f32,
     /// Where it stands between `CLOSE` and `FAR`, 0 to 1, and where the player wants it.
     zoom: f32,
     wanted: f32,
@@ -43,6 +73,8 @@ struct Glance {
     pitch: f32,
     hold: f32,
     time: f32,
+    /// The view with which a story begins: it lasts until the hero sets out.
+    first: bool,
 }
 
 /// Seconds the eye takes to go there, and to come back.
@@ -80,7 +112,11 @@ impl Glance {
 impl Default for ViewRig {
     fn default() -> Self {
         Self {
+            hero: Vec3::ZERO,
             focus: Vec3::ZERO,
+            shape: 16.0 / 9.0,
+            lean: Vec3::ZERO,
+            awe: 0.0,
             zoom: USUAL,
             wanted: USUAL,
             posed: None,
@@ -108,7 +144,7 @@ impl ViewRig {
 
     /// How far it has turned away from the hero to show another place, 0 to 1.
     pub fn away(&self) -> f32 {
-        let elsewhere = |glance: &&Glance| glance.at.distance(self.focus) > 3.0;
+        let elsewhere = |glance: &&Glance| glance.at.distance(self.hero) > 3.0;
         self.glance
             .as_ref()
             .filter(elsewhere)
@@ -118,9 +154,42 @@ impl ViewRig {
     /// Metres to the hero and degrees it looks down.
     fn reach(&self) -> (f32, f32) {
         self.posed.unwrap_or((
-            CLOSE.0.lerp(FAR.0, self.zoom),
-            CLOSE.1.lerp(FAR.1, self.zoom),
+            CLOSE.0.lerp(FAR.0, self.zoom)
+                * 1.0f32.lerp(STEP_BACK, upright(self.shape))
+                * 1.0f32.lerp(AWE, self.awe),
+            CLOSE.1.lerp(FAR.1, self.zoom) + 3.0 * self.awe,
         ))
+    }
+
+    /// What the eye looks at when nothing else calls it: a little below the hero, so that
+    /// what comes from there is seen, and towards a boss.
+    fn heed(&self) -> Vec3 {
+        if self.posed.is_some() {
+            return self.hero;
+        }
+        let sink = SINK.0.lerp(SINK.1, upright(self.shape));
+        self.hero + self.back() * self.reach().0 * sink + self.lean
+    }
+
+    /// The heart of the hero, wherever the eye looks.
+    pub fn hero(&self) -> Vec3 {
+        self.hero
+    }
+
+    /// Where the eye stands.
+    pub fn eye(&self) -> Vec3 {
+        self.stand().translation
+    }
+
+    /// Whether the player sees a body that stands there: nobody strikes from outside the
+    /// picture. At its lower edge the interface hides what is there.
+    pub fn shows(&self, feet: Vec3) -> bool {
+        let (distance, pitch) = self.reach();
+        let eye = stand_at(self.heed(), distance, pitch).to_matrix().inverse();
+        let place = eye.transform_point3(feet + Vec3::Y * 0.9);
+        let high = -place.z * (lens(self.shape) / 2.0).tan();
+        let (x, y) = (place.x / (high * self.shape), place.y / high);
+        place.z < 0.0 && x.abs() < 0.95 && y < 0.98 && y > -0.74
     }
 
     /// The next frame starts at the hero instead of gliding there.
@@ -156,6 +225,7 @@ impl ViewRig {
             pitch,
             hold,
             time: 0.0,
+            first: false,
         });
     }
 
@@ -173,7 +243,14 @@ impl ViewRig {
         self.glance(at, distance, pitch, hold);
         if let Some(glance) = &mut self.glance {
             glance.time = SWING;
+            glance.first = true;
         }
+    }
+
+    /// Whether a story is just beginning: nothing lies over the picture yet.
+    pub fn opening(&self) -> bool {
+        let first = self.glance.as_ref().filter(|glance| glance.first);
+        first.is_some_and(|glance| glance.time < SWING + glance.hold)
     }
 
     /// Stands somewhere else than the player may go.
@@ -202,6 +279,28 @@ impl ViewRig {
         Vec3::new(wave(0.0), wave(1.9) * 0.7, wave(4.1)) * self.tremor * self.tremor * 0.42
     }
 
+    /// Goes on by a moment: towards the hero, and towards the boss that fights them.
+    fn follow(&mut self, hero: Vec3, boss: Option<Vec3>, dt: f32) {
+        self.hero = hero;
+        let (lean, awe) = match boss {
+            Some(boss) => (((boss - hero) * LEAN.0).clamp_length_max(LEAN.1), 1.0),
+            None => (Vec3::ZERO, 0.0),
+        };
+        if self.settled {
+            let share = 1.0 - (-HEED * dt).exp();
+            self.lean = self.lean.lerp(lean, share);
+            self.awe = self.awe.lerp(awe, share);
+            let share = 1.0 - (-CHASE * dt).exp();
+            self.zoom = self.zoom.lerp(self.wanted, share);
+            self.focus = self.focus.lerp(self.heed(), share);
+        } else {
+            (self.lean, self.awe) = (lean, awe);
+            self.zoom = self.wanted;
+            self.focus = self.heed();
+            self.settled = true;
+        }
+    }
+
     fn stand(&self) -> Transform {
         let mut focus = self.focus;
         let distance = self.distance();
@@ -215,10 +314,15 @@ impl ViewRig {
             focus = focus.lerp(stay.at, stay.share());
             pitch = pitch.lerp(stay.pitch, stay.share());
         }
-        let (sin, cos) = pitch.to_radians().sin_cos();
-        let back = Vec3::new(-HEADING.x * cos, sin, -HEADING.y * cos) * distance;
-        Transform::from_translation(focus + back).looking_at(focus, Vec3::Y)
+        stand_at(focus, distance, pitch)
     }
+}
+
+/// The eye that looks at a point from so many metres and degrees.
+fn stand_at(focus: Vec3, distance: f32, pitch: f32) -> Transform {
+    let (sin, cos) = pitch.to_radians().sin_cos();
+    let back = Vec3::new(-HEADING.x * cos, sin, -HEADING.y * cos) * distance;
+    Transform::from_translation(focus + back).looking_at(focus, Vec3::Y)
 }
 
 /// Turns a direction on the screen (x right, z down) into one in the world.
@@ -228,44 +332,52 @@ pub fn from_screen(axis: Vec3) -> Vec3 {
     right * axis.x - up * axis.z
 }
 
+/// Runs without a camera too: what the picture shows is part of the rules.
 pub fn follow_hero(
     time: Res<Time>,
     settings: Res<Settings>,
     intent: Res<Intent>,
+    windows: Query<&Window, With<PrimaryWindow>>,
     mut rig: ResMut<ViewRig>,
     hero: Query<&Transform, (With<Hero>, Without<Camera3d>)>,
+    foes: Query<(&Foe, &Vitals, &Mind, &Transform), (Without<Hero>, Without<Camera3d>)>,
     mut camera: Query<&mut Transform, With<Camera3d>>,
 ) {
-    let (Ok(hero), Ok(mut camera)) = (hero.single(), camera.single_mut()) else {
+    let Ok(hero) = hero.single() else {
         return;
     };
-    let goal = hero.translation + Vec3::Y * 0.9;
-    rig.wanted = (rig.wanted - intent.zoom * NOTCH).clamp(0.0, 1.0);
-    if rig.settled {
-        let share = 1.0 - (-CHASE * time.delta_secs()).exp();
-        rig.focus = rig.focus.lerp(goal, share);
-        rig.zoom = rig.zoom.lerp(rig.wanted, share);
-    } else {
-        rig.focus = goal;
-        rig.zoom = rig.wanted;
-        rig.settled = true;
+    let dt = time.delta_secs();
+    if let Ok(window) = windows.single() {
+        rig.shape = window.width() / window.height().max(1.0);
     }
+    rig.wanted = (rig.wanted - intent.zoom * NOTCH).clamp(0.0, 1.0);
+    let boss = foes
+        .iter()
+        .find(|(foe, own, mind, _)| foe.rank == Rank::Boss && !own.dead && mind.fights())
+        .map(|(.., place)| place.translation);
+    rig.follow(hero.translation + Vec3::Y * 0.9, boss, dt);
+    let sets_out = intent.walk != Vec2::ZERO || intent.main.new;
     if let Some(glance) = &mut rig.glance {
-        glance.time += time.delta_secs();
+        glance.time += dt;
+        if glance.first && sets_out {
+            glance.time = glance.time.max(SWING + glance.hold);
+        }
         if glance.time > 2.0 * SWING + glance.hold {
             rig.glance = None;
         }
     }
     if let Some(stay) = &mut rig.stay {
         let way = if stay.ends { -1.0 } else { 1.0 };
-        stay.spent = (stay.spent + way * time.delta_secs() / NEARING).clamp(0.0, 1.0);
+        stay.spent = (stay.spent + way * dt / NEARING).clamp(0.0, 1.0);
         if stay.ends && stay.spent == 0.0 {
             rig.stay = None;
         }
     }
-    let tremble = rig.tremble(time.delta_secs());
-    *camera = rig.stand();
-    camera.translation += tremble * settings.shaking;
+    let tremble = rig.tremble(dt);
+    if let Ok(mut camera) = camera.single_mut() {
+        *camera = rig.stand();
+        camera.translation += tremble * settings.shaking;
+    }
 }
 
 #[cfg(test)]
@@ -307,11 +419,57 @@ mod tests {
         assert!(rig.stay.as_ref().unwrap().ends);
     }
 
+    /// The eye in a window of this shape once it has come to rest, with a boss somewhere.
+    fn at_rest(shape: f32, boss: Option<Vec3>) -> ViewRig {
+        let mut rig = ViewRig { shape, ..default() };
+        rig.follow(Vec3::Y * 0.9, boss, 0.1);
+        rig
+    }
+
+    /// Where a point lies in the picture: right and up, -1 to 1.
+    fn seen(rig: &ViewRig, at: Vec3) -> Vec2 {
+        let place = rig.stand().to_matrix().inverse().transform_point3(at);
+        let high = -place.z * (lens(rig.shape) / 2.0).tan();
+        Vec2::new(place.x / (high * rig.shape), place.y / high)
+    }
+
     #[test]
-    fn the_hero_is_in_the_middle_of_the_picture() {
-        let stand = ViewRig::default().stand();
-        let to_hero = (Vec3::ZERO - stand.translation).normalize();
-        assert!(to_hero.dot(stand.forward().as_vec3()) > 0.9999);
-        assert!((stand.translation.length() - ViewRig::default().distance()).abs() < 1e-3);
+    fn the_hero_stands_a_little_above_the_middle_of_the_picture() {
+        for shape in [16.0 / 9.0, 4.0 / 3.0, 0.46] {
+            let hero = seen(&at_rest(shape, None), Vec3::Y * 0.9);
+            assert!(hero.x.abs() < 1e-3, "{hero}");
+            assert!((0.08..0.25).contains(&hero.y), "{hero} at {shape}");
+        }
+    }
+
+    #[test]
+    fn an_upright_window_shows_enough_beside_the_hero() {
+        let right = from_screen(Vec3::X);
+        for shape in [16.0 / 9.0, 4.0 / 3.0, 0.75, 0.46] {
+            let edge = seen(&at_rest(shape, None), right * 4.2 + Vec3::Y * 0.9);
+            assert!(edge.x < 1.0, "{edge} at {shape}");
+        }
+    }
+
+    #[test]
+    fn only_what_is_in_the_picture_is_shown() {
+        let rig = at_rest(16.0 / 9.0, None);
+        let (right, up) = (from_screen(Vec3::X), from_screen(Vec3::NEG_Z));
+        assert!(rig.shows(Vec3::ZERO) && rig.shows(right * 6.5) && rig.shows(up * 9.0));
+        assert!(rig.shows(up * -3.0));
+        assert!(!rig.shows(right * 10.0) && !rig.shows(up * -6.5) && !rig.shows(up * 24.0));
+    }
+
+    #[test]
+    fn a_boss_is_wholly_in_the_picture() {
+        for turn in 0..12 {
+            let way = Quat::from_rotation_y(turn as f32 * std::f32::consts::TAU / 12.0) * Vec3::X;
+            let boss = way * 8.0;
+            let rig = at_rest(16.0 / 9.0, Some(boss));
+            let (feet, head) = (seen(&rig, boss), seen(&rig, boss + Vec3::Y * 2.8));
+            assert!(feet.y > -0.9 && head.y < 0.95, "{feet} {head} at {way}");
+            assert!(feet.x.abs() < 0.9, "{feet} at {way}");
+            assert!(rig.shows(boss), "{way}");
+        }
     }
 }

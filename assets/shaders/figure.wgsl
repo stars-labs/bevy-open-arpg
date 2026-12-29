@@ -130,8 +130,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) outside: bool) -> FragmentO
     }
 
     s.glow += staged(mood, s, v, look.tint.w);
-    // A blow flashes over the body; its form stays visible.
-    s.glow += vec3(1.7, 1.30, 0.95) * mark.x * (0.10 + 0.25 * max(dot(normal, over()), 0.0) + 0.85 * turned * turned);
+    // A blow flashes along the edges of the body; its form and colour stay.
+    s.glow += vec3(1.7, 1.30, 0.95) * mark.x * (0.02 + 0.08 * max(dot(normal, over()), 0.0) + 0.80 * turned * turned);
 
     var out: FragmentOutput;
     out.color = lit(mood, s, in.position, in.world_position, mesh[in.instance_index].flags);

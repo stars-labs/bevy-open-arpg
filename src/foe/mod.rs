@@ -8,7 +8,7 @@ mod trials;
 
 pub use curse::Curse;
 pub use kind::{FoeKind, Made, Role, foe_kind, kinds};
-pub use mind::Mind;
+pub use mind::{Alarm, Mind};
 
 use crate::GameState;
 use crate::actor::{Act, ActSet, Body, Looks, Marks, Posture};
@@ -108,6 +108,7 @@ impl Plugin for FoePlugin {
         app.add_message::<Slain>()
             .add_message::<Called>()
             .init_resource::<Packs>()
+            .init_resource::<Alarm>()
             .add_systems(OnEnter(GameState::Playing), draw_up.after(WorldBuilt))
             .add_systems(
                 Update,
@@ -124,7 +125,7 @@ impl Plugin for FoePlugin {
                     (fall, curse::last_words, answer, crumble)
                         .chain()
                         .after(BlowSet),
-                    curse::work.after(BlowSet),
+                    (curse::work, mind::ring).after(BlowSet),
                 )
                     .run_if(running),
             );

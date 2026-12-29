@@ -2,10 +2,10 @@
 //! two lamps are lit that belong to nobody.
 
 use super::Turned;
-use crate::actor::{Body, Portrait};
+use crate::actor::{Body, Looks, Portrait};
 use crate::hero::Hero;
 use crate::ui::look::Form;
-use crate::world::{Ground, LENS, ViewRig, from_screen};
+use crate::world::{Ground, ViewRig, from_screen, lens};
 use crate::{GameState, Page};
 use bevy::prelude::*;
 
@@ -14,7 +14,7 @@ pub fn plugin(app: &mut App) {
         .add_systems(OnExit(Page::Hero), rise)
         .add_systems(
             Update,
-            look_close
+            (look_close, step_aside)
                 .after(Turned)
                 .run_if(in_state(GameState::Playing))
                 .run_if(in_state(Page::Hero)),
@@ -81,13 +81,43 @@ fn sit(mut commands: Commands, rig: Res<ViewRig>, hero: Query<(Entity, &Transfor
     }
 }
 
+/// Metres around the hero in which nobody else is in the picture.
+const ALONE: f32 = 5.5;
+
+/// Somebody who is not seen while the hero is looked at.
+#[derive(Component)]
+struct Aside;
+
+type Others = (With<Looks>, Without<Hero>, Without<Aside>);
+
+fn step_aside(
+    mut commands: Commands,
+    hero: Query<&Transform, With<Hero>>,
+    mut others: Query<(Entity, &Transform, &mut Visibility), Others>,
+) {
+    let Ok(hero) = hero.single() else {
+        return;
+    };
+    for (other, place, mut shown) in &mut others {
+        if place.translation.distance(hero.translation) < ALONE && *shown != Visibility::Hidden {
+            *shown = Visibility::Hidden;
+            commands.entity(other).insert(Aside);
+        }
+    }
+}
+
 fn rise(
     mut commands: Commands,
     mut rig: ResMut<ViewRig>,
     hero: Query<Entity, With<Hero>>,
     lamps: Query<Entity, With<Lamp>>,
+    mut others: Query<(Entity, &mut Visibility), With<Aside>>,
 ) {
     rig.stay(None);
+    for (other, mut shown) in &mut others {
+        *shown = Visibility::Inherited;
+        commands.entity(other).remove::<Aside>();
+    }
     for hero in &hero {
         commands.entity(hero).remove::<Portrait>();
     }
@@ -108,7 +138,7 @@ fn look_close(
     };
     let (middle, high) = stage(&form);
     let metres = TALL / high;
-    let distance = metres * form.size.y / (2.0 * (LENS.to_radians() / 2.0).tan());
+    let distance = metres * form.size.y / (2.0 * (lens(form.size.x / form.size.y) / 2.0).tan());
     let back = rig.back();
     // Something that stands before the hero is looked over.
     let at = hero.translation.xz();

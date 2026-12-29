@@ -147,6 +147,7 @@ impl Room {
         journey.step = 1;
         journey.note_use("well");
         world.insert_resource(journey);
+        world.resource_mut::<ViewRig>().jump();
         self.rest();
     }
 

@@ -466,7 +466,11 @@ pub fn carry(
 pub type Targets<'w, 's> =
     Query<'w, 's, (Entity, &'static Vitals, &'static Body, &'static Transform)>;
 
-/// Everyone of the other side whom an outline touches and no wall covers.
+/// Metres around the middle of a body in which its feet stand.
+pub const FEET: f32 = 0.18;
+
+/// Everyone of the other side whom an outline touches and no wall covers. From an outline of
+/// an enemy that is `drawn` on the ground it is enough to have both feet out.
 pub fn touched<'a>(
     targets: &'a Targets,
     ground: &'a Ground,
@@ -474,13 +478,19 @@ pub fn touched<'a>(
     shape: Shape,
     from: Vec2,
     way: Vec2,
+    drawn: bool,
 ) -> impl Iterator<Item = (Entity, Vec2)> + 'a {
+    let most = if drawn && side == Side::Foe {
+        FEET
+    } else {
+        f32::MAX
+    };
     targets
         .iter()
         .filter(move |(_, vitals, ..)| vitals.side != side && !vitals.dead)
         .map(|(entity, _, body, place)| (entity, place.translation.xz(), body.radius))
         .filter(move |(_, at, radius)| {
-            shape.touches(from, way, *at, *radius) && ground.sees(from, *at)
+            shape.touches(from, way, *at, radius.min(most)) && ground.sees(from, *at)
         })
         .map(|(entity, at, _)| (entity, at))
 }
@@ -517,12 +527,14 @@ pub fn perform(
         let attack = &active.attack;
         let (at, way) = (place.translation.xz(), active.way);
         let load = Payload::new(*entity, attack, power, vitals, at);
+        let within_reach =
+            |shape: Shape| touched(&targets, &ground, vitals.side, shape, at, way, attack.tell);
         // Where a cast lands: no farther than it reaches.
         let within = |range: f32| at + (active.aim - at).clamp_length_max(range);
         let mut aim = active.aim;
         match attack.what {
             What::Strike(shape) => {
-                for (to, there) in touched(&targets, &ground, vitals.side, shape, at, way) {
+                for (to, there) in within_reach(shape) {
                     let away = (there - at).normalize_or(way).lerp(way, 0.35);
                     blows.write(load.blow(to, there, away.normalize_or(way), &mut dice));
                 }
@@ -538,14 +550,12 @@ pub fn perform(
                     commands.spawn(Zone::lingering(load, radius, attack.stay, at));
                 }
                 aim = at;
-                let ring = Shape::Ring { radius };
-                for (to, there) in touched(&targets, &ground, vitals.side, ring, at, way) {
+                for (to, there) in within_reach(Shape::Ring { radius }) {
                     blows.write(load.blow(to, there, (there - at).normalize_or(way), &mut dice));
                 }
             }
             What::Blink { range, radius } => {
-                let ring = Shape::Ring { radius };
-                for (to, there) in touched(&targets, &ground, vitals.side, ring, at, way) {
+                for (to, there) in within_reach(Shape::Ring { radius }) {
                     blows.write(load.blow(to, there, (there - at).normalize_or(way), &mut dice));
                 }
                 aim = landing(&ground, &trail, at, within(range), body.radius);
@@ -634,7 +644,15 @@ pub fn cut_through(
             commands.spawn(Zone::lingering(load, width * 0.55, attack.stay, at));
             active.trail = Some(at);
         }
-        for (to, there) in touched(&targets, &ground, vitals.side, ahead, at, way) {
+        for (to, there) in touched(
+            &targets,
+            &ground,
+            vitals.side,
+            ahead,
+            at,
+            way,
+            active.attack.tell,
+        ) {
             if active.cut.contains(&to) {
                 continue;
             }

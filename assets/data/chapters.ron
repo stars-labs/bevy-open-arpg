@@ -216,7 +216,7 @@
                 ],
             ),
             (
-                goal: ("令敲钟人维斯珀归于沉寂", "Silence Vesper, the Bell Warden"),
+                goal: ("令钟楼守卫维斯珀归于沉寂", "Silence Vesper, the Bell Warden"),
                 want: Slay("vesper"),
                 after: [
                     ("vesper", ("钟声……仍在下面回荡……", "The bell... still rings below...")),

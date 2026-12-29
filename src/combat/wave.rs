@@ -57,7 +57,7 @@ pub fn spread(
             radius: wave.radius,
         };
         let load = wave.load;
-        for (body, there) in touched(&targets, &ground, load.side, now, at, Vec2::Y) {
+        for (body, there) in touched(&targets, &ground, load.side, now, at, Vec2::Y, true) {
             let far = there.distance(at);
             if far > last && far <= wave.radius && !wave.struck.contains(&body) {
                 wave.struck.push(body);

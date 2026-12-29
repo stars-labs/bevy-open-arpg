@@ -1,6 +1,7 @@
 //! The light and air of a place. Every zone of a map may have its own; the picture
 //! glides from one to the next as the hero walks.
 
+use super::iris::Iris;
 use super::material::{GroundMaterial, KitMaterial, WorldMaterials};
 use super::view::ViewRig;
 use crate::chapter::{ActiveChapter, ChapterId};
@@ -31,8 +32,6 @@ pub struct Mood {
 /// Where the moon stands: behind the scene, so that figures get a bright rim and wet
 /// stone a sheen, and far enough to the left that no puddle mirrors it into the picture.
 pub const MOON: Vec3 = Vec3::new(-0.02, 0.72, -0.69);
-/// Radius of the opening in walls that hide the hero, in metres.
-const OPENING: f32 = 2.6;
 /// Share of the way to the next mood that is walked in a second.
 const GLIDE: f32 = 1.1;
 
@@ -102,7 +101,7 @@ impl Light {
                 mist: with(place.mist, place.mist_thick),
                 haze: with(place.haze, place.haze_thick),
                 air: Vec4::new(place.mist_floor, place.mist_fall, 0.10, -0.06),
-                focus: Vec4::new(0.0, OPENING, place.wet, 0.0),
+                focus: Vec4::new(0.0, 0.0, place.wet, 0.0),
                 ledge: with(place.ledge, place.ledges),
                 depths: Vec4::new(place.sea, 0.0, 0.0, 0.0),
             },
@@ -185,6 +184,7 @@ pub fn set_mood(
     time: Res<Time>,
     chapter: Res<ActiveChapter>,
     rig: Res<ViewRig>,
+    iris: Res<Iris>,
     hero: Query<&Transform, With<Hero>>,
     mut lantern: Single<(&mut PointLight, &mut Transform), (With<Lantern>, Without<Hero>)>,
     handles: Res<WorldMaterials>,
@@ -203,9 +203,9 @@ pub fn set_mood(
 
     let mut mood = light.mood;
     mood.focus.x = rig.distance();
-    // Nobody has to be seen while it shows a place: the walls there stay whole.
-    mood.focus.y = OPENING.lerp(-40.0, rig.away());
+    mood.focus.y = iris.open;
     mood.focus.w = stand.y;
+    mood.depths = rig.hero().extend(mood.depths.x).wxyz();
     mood.air.x += stand.y;
     *current = mood;
     background.0 = Color::linear_rgb(mood.haze.x, mood.haze.y, mood.haze.z);

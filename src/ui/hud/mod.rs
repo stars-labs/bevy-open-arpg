@@ -13,6 +13,7 @@ use super::paint::Fade;
 use crate::hero::{Arsenal, ClassId, Hero};
 use crate::lang::Lang;
 use crate::settings::Settings;
+use crate::world::ViewRig;
 use crate::{GameState, Page};
 use bevy::prelude::*;
 
@@ -47,9 +48,11 @@ pub struct Hud;
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Built(Form, Lang, ClassId);
 
-/// Puts everything up, and again when the window, the language or the hero is another.
+/// Puts everything up once the story has opened, and again when the window, the language or
+/// the hero is another.
 fn raise(
     mut commands: Commands,
+    rig: Res<ViewRig>,
     look: Res<Look>,
     form: Res<Form>,
     settings: Res<Settings>,
@@ -61,6 +64,9 @@ fn raise(
     let Ok(arsenal) = hero.single() else {
         return;
     };
+    if rig.opening() {
+        return;
+    }
     let now = Built(*form, settings.lang, arsenal.class.id);
     if *built == Some(now) && !old.is_empty() {
         return;

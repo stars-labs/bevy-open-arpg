@@ -34,11 +34,12 @@ struct Mood {
     haze: vec4<f32>,
     // Mist: height of its floor, how fast it thins out upwards, drift in x and z.
     air: vec4<f32>,
-    // Metres from the camera to the hero, radius of the opening, wetness, height the hero stands on.
+    // Metres from the camera to the hero, how far walls before them are opened, wetness, height
+    // the hero stands on.
     focus: vec4<f32>,
     // Colour of dust or moss on ledges; w = how much of it.
     ledge: vec4<f32>,
-    // How much of the depths below the way the sea of fog hides.
+    // How much of the depths below the way the sea of fog hides; then the heart of the hero.
     depths: vec4<f32>,
 }
 
@@ -130,7 +131,7 @@ fn air(mood: Mood, colour: vec3<f32>, p: vec3<f32>) -> vec3<f32> {
     let wisps = noise(p.xz * 0.12 + drift) * 0.62 + noise(p.xz * 0.37 - drift * 1.6) * 0.38;
     let depth = mood.mist.w * mood.air.y * exp(-max(p.y - mood.air.x, -1.5) / mood.air.y) * far / fall;
     // The air around the hero is clear.
-    let hero = eye - view.world_from_view[2].xyz * mood.focus.x;
+    let hero = mood.depths.yzw;
     let clear = smoothstep(2.5, 15.0, distance(p.xz, hero.xz));
     let veil = 1.0 - exp(-depth * smoothstep(0.22, 0.86, wisps) * mix(0.12, 1.0, clear));
     let behind = max(far - mood.focus.x - 4.0, 0.0);
@@ -154,34 +155,38 @@ fn air(mood: Mood, colour: vec3<f32>, p: vec3<f32>) -> vec3<f32> {
     return c;
 }
 
-// What stands between the camera and the hero is breached, block by block: down to the
-// height of a man's chest before them, less and less towards the camera and to the sides,
-// so that nothing is left hanging in the air.
-const BLOCK: vec3<f32> = vec3(0.62, 0.36, 0.62);
+// What stands between the camera and the hero opens like an iris while it hides them: an oval
+// this wide and this high to each side. The foot of a wall stays, so that it is seen where it
+// stands.
+const IRIS: vec2<f32> = vec2(3.4, 2.5);
+const FOOT: f32 = 0.45;
+// Metres before the hero from which on something is in the way.
+const NEAR: f32 = 0.3;
 
-// How far a block has gone: up to 0 it stands, from 1 on nothing is left of it.
-fn breach(mood: Mood, cell: vec3<f32>) -> f32 {
-    let forward = -view.world_from_view[2].xyz;
-    let hero = view.world_position + forward * mood.focus.x;
-    let level = length(forward.xz);
-    let ahead = forward.xz / level;
-    let middle = (cell + 0.5) * BLOCK;
-    let way = hero.xz - middle.xz;
-    let near = dot(way, ahead);
-    let side = abs(dot(way, vec2(-ahead.y, ahead.x)));
-    let sight = (near - 1.6) * -forward.y / level;
-    let stays = max(1.25, sight) + max(side - mood.focus.y, 0.0) * 1.5;
-    let height = middle.y - (hero.y - 1.0) + hash21(cell.xz + cell.y * 17.0) * 0.5;
-    // A block shrinks as the hero comes near, it does not blink. What stands right before
-    // the eye is not drawn at all.
-    let close = 5.5 - distance(middle, view.world_position.xyz);
-    return max(min((height - stays) * 3.0, (near - 0.1) * 2.0), close);
+// The way the camera looks, over the ground.
+fn ahead() -> vec2<f32> {
+    return normalize(-view.world_from_view[2].xz);
 }
 
-fn opened(mood: Mood, p: vec3<f32>) -> bool {
-    let cell = floor(p / BLOCK);
-    let q = abs(p / BLOCK - cell - 0.5) * 2.0;
-    return max(q.x, max(q.y, q.z)) > 1.0 - breach(mood, cell);
+// Every pixel has its own share of an opening at which it lets through; the same for all that
+// lies behind it, so that a hole never shows the inside of a wall.
+fn sieve(pixel: vec2<f32>) -> f32 {
+    return fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715))));
+}
+
+fn opened(mood: Mood, p: vec3<f32>, pixel: vec2<f32>) -> bool {
+    let eye = view.world_position.xyz;
+    // What stands right before the eye is not drawn at all.
+    var open = smoothstep(6.5, 5.5, distance(p, eye));
+    let hero = mood.depths.yzw;
+    if mood.focus.y > 0.02 && p.y > mood.focus.w + FOOT && dot(hero.xz - p.xz, ahead()) > NEAR {
+        let forward = -view.world_from_view[2].xyz;
+        let ray = p - eye;
+        let q = eye + ray * (dot(hero - eye, forward) / max(dot(ray, forward), 0.1)) - hero;
+        let off = vec2(dot(q, view.world_from_view[0].xyz), dot(q, view.world_from_view[1].xyz) - 0.2);
+        open = max(open, smoothstep(1.0, 0.78, length(off / (IRIS * mood.focus.y))));
+    }
+    return open > sieve(pixel);
 }
 
 struct Break {
@@ -189,24 +194,17 @@ struct Break {
     normal: vec3<f32>,
 }
 
-// A ray that meets the inside of a wall has passed through the break before: where, and
-// which way the break faces.
+// A ray that meets the inside of a wall has come through the opening: over its foot, or beside
+// the hero, where the opening ends.
 fn broken(mood: Mood, p: vec3<f32>) -> Break {
     let way = normalize(view.world_position.xyz - p + vec3(1e-4));
-    let side = sign(way);
-    var cell = floor(p / BLOCK);
-    var out = Break(p, vec3(0.0, 1.0, 0.0));
-    for (var i = 0; i < 8; i += 1) {
-        let reach = ((cell + max(side, vec3(0.0))) * BLOCK - p) / way;
-        let first = min(reach.x, min(reach.y, reach.z));
-        let axis = step(reach, vec3(first));
-        cell += axis * side;
-        if breach(mood, cell) > 0.5 {
-            out = Break(p + way * first, normalize(axis * side));
-            break;
-        }
+    let over = (mood.focus.w + FOOT - p.y) / max(way.y, 0.05);
+    let beside = (NEAR - dot(mood.depths.yw - p.xz, ahead())) / max(-dot(way.xz, ahead()), 0.05);
+    let far = p + way * max(max(over, beside), 0.0);
+    if over > beside {
+        return Break(far, vec3(0.0, 1.0, 0.0));
     }
-    return out;
+    return Break(far, vec3(-ahead().x, 0.0, -ahead().y));
 }
 
 // Below zero where a body and what it carries have fallen to ashes already.

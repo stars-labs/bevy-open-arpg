@@ -581,23 +581,26 @@ impl Tip {
             }
             Self::Slot(None) => {
                 let (each, _) = force(&class.basic[0], own, false);
+                let gain = class.resource.gain * (1.0 + sheet.get(Stat::Flow));
+                let mut row = vec![("sword", number(each), BONE)];
+                if gain > 0.0 {
+                    row.push(("flow", format!("+{gain:.0}"), COLD));
+                }
+                let words = if gain > 0.0 {
+                    L(
+                        "没有代价。每次命中都积攒施放技能的力量。",
+                        "It costs nothing. Every hit gathers power for your skills.",
+                    )
+                } else {
+                    L(
+                        "没有代价。施放技能的力量会自行恢复。",
+                        "It costs nothing. The power for your skills returns by itself.",
+                    )
+                };
                 Card::new(L("普通攻击", "Basic attack").get(), GOLD)
                     .picture(Picture::Skill(super::hud::bar::basic_of(class)))
-                    .line(Line::Row(vec![
-                        ("sword", number(each), BONE),
-                        (
-                            "flow",
-                            format!("+{:.0}", class.resource.gain * (1.0 + sheet.get(Stat::Flow))),
-                            COLD,
-                        ),
-                    ]))
-                    .say(
-                        L(
-                            "没有代价。每次命中都积攒施放技能的力量。",
-                            "It costs nothing. Every hit gathers power for your skills.",
-                        )
-                        .get(),
-                    )
+                    .line(Line::Row(row))
+                    .say(words.get())
             }
             Self::Slot(Some(slot)) => match arsenal.skill(*slot) {
                 Some((index, _)) => skill_card(own, index),
@@ -655,11 +658,11 @@ impl Tip {
                 .say(
                     match Lang::current() {
                         Lang::Chinese => format!(
-                            "饮下一瓶，迅速恢复 {} 的生命。击杀与时间会再次斟满它们。",
+                            "饮下一瓶，迅速恢复 {} 的生命。每次击杀都会添上一些，井水能把它们全部斟满。",
                             share(0.42 * (1.0 + sheet.get(Stat::Flask)))
                         ),
                         Lang::English => format!(
-                            "One of them quickly restores {} of your life. Kills and time fill them again.",
+                            "One of them quickly restores {} of your life. Every kill adds a little; a well fills them all.",
                             share(0.42 * (1.0 + sheet.get(Stat::Flask)))
                         ),
                     },
@@ -668,8 +671,8 @@ impl Tip {
                 .under(format!("{:.0} / 2", arsenal.evades.floor()))
                 .say(
                     L(
-                        "向前翻滚，途中不会受伤。用过之后会慢慢恢复。",
-                        "Roll away; nothing hurts you on the way. It returns after a while.",
+                        "朝行走的方向翻滚，站立时朝瞄准的方向，途中不会受伤。用过之后会慢慢恢复。",
+                        "Roll the way you walk, or the way you aim if you stand. Nothing hurts you meanwhile. It returns after a while.",
                     )
                     .get(),
                 ),
@@ -927,7 +930,7 @@ fn explain(
             PATIENCE.0
         };
         let node = under.node.filter(|_| under.pressed.is_none());
-        node.filter(|node| under.since >= patience || known(node))
+        node.filter(|node| known(node) || under.since >= patience && !under.unasked)
     };
     let wanted = asked.and_then(|node| Some((node, tips.get(node).ok()?.clone())));
     let cards = wanted
@@ -1177,9 +1180,12 @@ fn draw_line(parent: &mut ChildSpawnerCommands, look: &Look, line: &Line) {
         }
         Line::Weigh(attack, tough) => {
             parent.spawn(row(24.0)).with_children(|r| {
-                for (sign, by) in [("sword", *attack), ("guard", *tough)] {
+                for (name, by) in [
+                    (L("攻击", "Attack"), *attack),
+                    (L("坚韧", "Toughness"), *tough),
+                ] {
                     r.spawn(row(6.0)).with_children(|v| {
-                        v.spawn(look.sign(sign, 21.0, BONE));
+                        v.spawn(look.write(Ink::text(16.0).of(DIM).one_line(), name.get()));
                         let percent = (by * 100.0).round();
                         let (words, colour) = if percent > 0.0 {
                             (format!("+{percent:.0}%"), LEAF)

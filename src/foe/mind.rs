@@ -1,4 +1,5 @@
-//! What enemies want: notice, close in, wait for their turn, strike, step back.
+//! What enemies want: notice, close in, wait for their turn, strike, step back. Nobody
+//! strikes the hero from outside the picture.
 
 use super::Foe;
 use super::kind::{FoeAttack, FoeKind, Role};
@@ -6,7 +7,7 @@ use crate::actor::{Act, Body};
 use crate::combat::{Hurt, Swing, Vitals, What, start};
 use crate::dice::Dice;
 use crate::hero::{Hero, LURE, Spirit, lures};
-use crate::world::{Ground, Trail, way_to};
+use crate::world::{Ground, Trail, ViewRig, way_to};
 use bevy::platform::collections::HashSet;
 use bevy::prelude::*;
 
@@ -131,8 +132,53 @@ pub fn notice(
     }
 }
 
+/// Whether a fight is on. It is over a moment after the last enemy near the hero has fallen
+/// or turned away.
+#[derive(Resource, Default, Debug)]
+pub struct Alarm(f32);
+
+impl Alarm {
+    /// Metres around the hero, and seconds until it is quiet again.
+    const NEAR: f32 = 16.0;
+    const FADES: f32 = 1.5;
+
+    pub fn rings(&self) -> bool {
+        self.0 > 0.0
+    }
+}
+
+pub fn ring(
+    time: Res<Time>,
+    mut alarm: ResMut<Alarm>,
+    hero: Query<&Transform, With<Hero>>,
+    foes: Query<(&Mind, &Vitals, &Transform)>,
+) {
+    let Ok(hero) = hero.single() else {
+        return;
+    };
+    let near = |place: &Transform| place.translation.distance(hero.translation) < Alarm::NEAR;
+    let fights = foes
+        .iter()
+        .any(|(mind, own, place)| mind.fights() && !own.dead && near(place));
+    alarm.0 = if fights {
+        Alarm::FADES
+    } else {
+        (alarm.0 - time.delta_secs()).max(0.0)
+    };
+}
+
+/// On which side of someone who stands before the hero their companions crowd: above zero
+/// toward `out.perp()`. Whoever stands close counts most, whoever stands opposite not at all.
+fn crowding(out: Vec2, others: impl Iterator<Item = Vec2>) -> f32 {
+    others
+        .map(Vec2::normalize_or_zero)
+        .map(|way| out.perp().dot(way).signum() * (1.0 + out.dot(way)))
+        .sum()
+}
+
 /// Decides whose turn it is to strike. The nearest that is ready goes first.
 pub fn take_turns(
+    rig: Res<ViewRig>,
     hero: Query<&Transform, With<Hero>>,
     mut foes: Query<(Entity, &Foe, &Vitals, &Act, &Transform, &mut Mind)>,
 ) {
@@ -155,7 +201,10 @@ pub fn take_turns(
             } else if mind.turn || act.deed().is_some() {
                 // A turn lasts until the attack is over.
                 taken += 1;
-            } else if mind.pause <= 0.0 && !act.busy() && mind.ready.iter().any(|wait| *wait <= 0.0)
+            } else if mind.pause <= 0.0
+                && !act.busy()
+                && mind.ready.iter().any(|wait| *wait <= 0.0)
+                && rig.shows(place.translation)
             {
                 waiting.push((place.translation.xz().distance(there), entity));
             }
@@ -213,6 +262,7 @@ pub fn decide(
     time: Res<Time>,
     ground: Res<Ground>,
     trail: Res<Trail>,
+    rig: Res<ViewRig>,
     mut dice: ResMut<Dice>,
     hero: Query<(Entity, &Transform, &Vitals, &Body), (With<Hero>, Without<Foe>)>,
     spirits: Query<(Entity, &Spirit, &Vitals, &Body, &Transform), Without<Foe>>,
@@ -298,9 +348,11 @@ pub fn decide(
 
         let free = mind.turn || matches!(kind.role, Role::Heavy | Role::Boss);
         let gap = distance - girth;
+        let shown = lure.is_some() || rig.shows(place.translation);
         if free
             && mind.pause <= 0.0
             && sees
+            && shown
             && let Some((index, chosen)) = choose(
                 kind,
                 &mind,
@@ -345,25 +397,35 @@ pub fn decide(
             continue;
         }
 
+        let out = (at - there).normalize_or(Vec2::Y);
         mind.swap -= dt;
         if mind.swap <= 0.0 {
-            mind.swap = dice.between(1.6, 4.0);
-            mind.side = -mind.side;
+            mind.swap = dice.between(0.8, 2.0);
+            let others = crowd.iter().filter(|(other, spot, ..)| {
+                *other != entity && spot.distance(there) < distance.max(RING) + 2.0
+            });
+            let press = crowding(out, others.map(|(_, spot, ..)| *spot - there));
+            mind.side = if press == 0.0 {
+                -mind.side
+            } else {
+                -press.signum()
+            };
         }
-        let out = (at - there).normalize_or(Vec2::Y);
         let around = out.perp() * mind.side;
-        // The farthest distance from which it can do something.
+        // The farthest distance from which it can do something as hurt as it is.
+        let life = vitals.share();
+        let able = |attack: &FoeAttack| attack.life.0 <= life && life <= attack.life.1;
         let reach = kind
             .attacks
             .iter()
             .zip(&mind.ready)
-            .filter(|(_, wait)| **wait <= 0.4)
+            .filter(|(attack, wait)| **wait <= 0.4 && able(attack))
             .map(|(attack, _)| attack.near.1)
             .fold(0.0, f32::max);
         let hunt = |speed: f32| (way_to(&ground, trail, at, there, body.radius), speed);
         let (mut way, mut speed) = match kind.role {
             Role::Boss | Role::Heavy => {
-                if gap > reach.max(1.2) * 0.9 || !sees {
+                if gap > reach.max(1.2) * 0.9 || !sees || !shown {
                     hunt(if gap > 6.0 { kind.run } else { kind.walk })
                 } else {
                     (Vec2::ZERO, 0.0)
@@ -389,9 +451,10 @@ pub fn decide(
                 }
             }
             Role::Shooter => {
-                if !sees || gap > reach.max(6.0) * 0.92 {
+                let back = place.translation + Vec3::new(out.x, 0.0, out.y) * 1.2;
+                if !sees || !shown || gap > reach.max(6.0) * 0.92 {
                     hunt(kind.run)
-                } else if gap < 4.2 {
+                } else if gap < 4.2 && rig.shows(back) {
                     (out + around * 0.6, kind.run * 0.8)
                 } else {
                     (around, kind.walk * 0.6)

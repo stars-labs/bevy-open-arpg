@@ -42,7 +42,7 @@ fn open_eyes(mut commands: Commands) {
         },
         ShadowLodOrigin,
         Projection::Perspective(PerspectiveProjection {
-            fov: world::LENS.to_radians(),
+            fov: world::lens(16.0 / 9.0),
             near: 1.0,
             far: 90.0,
             ..default()
@@ -126,7 +126,7 @@ fn fit_picture(
     settings: Res<Settings>,
     windows: Query<&Window, With<PrimaryWindow>>,
     mut images: ResMut<Assets<Image>>,
-    mut eye: Single<&mut RenderTarget, With<Camera3d>>,
+    eye: Single<(&mut RenderTarget, &mut Projection), With<Camera3d>>,
     mut backdrop: Single<&mut ImageNode, With<Backdrop>>,
     mut known: Local<Option<(UVec2, f32)>>,
 ) {
@@ -149,10 +149,14 @@ fn fit_picture(
         TextureFormat::Rgba8UnormSrgb,
         None,
     ));
-    **eye = RenderTarget::Image(ImageRenderTarget {
+    let (mut target, mut projection) = eye.into_inner();
+    *target = RenderTarget::Image(ImageRenderTarget {
         handle: picture.clone(),
         scale_factor,
     });
+    if let Projection::Perspective(view) = &mut *projection {
+        view.fov = world::lens(window.width() / window.height());
+    }
     backdrop.image = picture;
 }
 

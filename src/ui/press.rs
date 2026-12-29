@@ -168,6 +168,10 @@ pub struct Under {
     pub node: Option<Entity>,
     /// For how long.
     pub since: f32,
+    /// It came there by itself: the mouse has not moved.
+    pub unasked: bool,
+    /// Where the mouse was last.
+    mouse: Option<Vec2>,
     /// The mouse went down on it.
     pub pressed: Option<Entity>,
     /// A finger rests on something and wants to know what it is.
@@ -339,6 +343,12 @@ fn point(
     }
 
     let now = touched.or(over);
+    if under.mouse != mouse {
+        under.mouse = mouse;
+        under.unasked = false;
+    } else if under.node != now {
+        under.unasked = true;
+    }
     under.heard += time.delta_secs();
     if under.node == now {
         under.since += time.delta_secs();

@@ -1,9 +1,11 @@
 //! What is said: by people, by old pages, by the hero's own tired arms; and what was found.
 
+use crate::foe::Alarm;
 use crate::hero::Refused;
 use crate::lang::L;
 use crate::loot::{Find, Looted};
 use crate::quest::{Speech, Voice, speaker};
+use crate::ui::hud::bar::SHARE;
 use crate::ui::hud::{Hud, Shown};
 use crate::ui::look::{BONE, COLD, Form, GOLD, Ink, Look, column, haze, middle, row, spot};
 use crate::ui::motion::{Comes, Goes};
@@ -82,7 +84,7 @@ fn whisper(
         // Over the arc of the buttons, or beside it.
         (260.0, if form.tall() { 312.0 } else { 96.0 }, 14.0)
     } else {
-        (420.0, 206.0, 18.0)
+        (420.0, 172.0, 18.0)
     };
     let place = commands
         .spawn((
@@ -99,9 +101,9 @@ fn whisper(
     commands.entity(*hud).add_child(place);
 }
 
-/// What is being said now.
+/// What is being said now; in a fight it steps aside.
 #[derive(Component, PartialEq)]
-struct Said(Voice, String);
+struct Said(Voice, String, bool);
 
 /// Subtitles with a face; an old page lies open at the side.
 fn speak(
@@ -110,12 +112,13 @@ fn speak(
     form: Res<Form>,
     hud: Single<Entity, With<Hud>>,
     speech: Res<Speech>,
+    alarm: Res<Alarm>,
     old: Query<(Entity, &Said), Without<Goes>>,
     mut whispers: MessageWriter<Whisper>,
 ) {
     let now = speech
         .current()
-        .map(|(voice, words)| Said(voice.clone(), words.to_string()));
+        .map(|(voice, words)| Said(voice.clone(), words.to_string(), alarm.rings()));
     let mut stands = false;
     for (entity, said) in &old {
         if now.as_ref() == Some(said) {
@@ -125,7 +128,8 @@ fn speak(
                 .entity(entity)
                 .try_remove::<Comes>()
                 .try_insert(Goes::to(0.0, 0.0).within(0.14));
-            if matches!(said.0, Voice::Page(_)) {
+            let other = now.as_ref().is_none_or(|now| now.0 != said.0);
+            if other && matches!(said.0, Voice::Page(_)) {
                 let words = L("残页已收入日志", "The page is in your journal");
                 whispers.write(Whisper(words.get().to_string(), BONE));
             }
@@ -135,23 +139,48 @@ fn speak(
         return;
     };
     let place = match &said.0 {
-        Voice::Of(who) => subtitles(&mut commands, &look, &form, who, &said.1),
+        Voice::Of(who) => subtitles(&mut commands, &look, &form, who, &said.1, said.2),
         Voice::Page(name) => parchment(&mut commands, &look, &form, name.get(), &said.1),
     };
     commands.entity(place).insert(said);
     commands.entity(*hud).add_child(place);
 }
 
-fn subtitles(commands: &mut Commands, look: &Look, form: &Form, who: &str, words: &str) -> Entity {
+/// Width in which some words fill their lines evenly, so that none is left over with a single
+/// sign.
+fn even(words: &str, size: f32, wide: f32) -> f32 {
+    let long: f32 = words
+        .chars()
+        .map(|sign| if sign as u32 > 0x2E80 { 1.0 } else { 0.52 })
+        .sum();
+    let lines = (long * size / wide).ceil().max(1.0);
+    (long * size / lines * 1.04 + size).min(wide)
+}
+
+fn subtitles(
+    commands: &mut Commands,
+    look: &Look,
+    form: &Form,
+    who: &str,
+    words: &str,
+    fight: bool,
+) -> Entity {
     let (left, wide, up, face, size) = if form.touch && form.tall() {
         // Over the arc of the buttons.
-        (25.0, form.size.x - 50.0, 318.0, 58.0, 14.0)
+        (25.0, form.size.x - 50.0, 322.0, 58.0, 14.0)
     } else if form.touch {
         // Between the stick and the buttons.
         (164.0, (form.size.x - 434.0).max(240.0), 12.0, 58.0, 14.0)
+    } else if fight {
+        // In the corner, beside the bar.
+        let bar = look.known("bar").size.x * SHARE;
+        let room = (form.size.x - bar) / 2.0 - 40.0;
+        (20.0, room.min(440.0), 20.0, 74.0, 16.0)
     } else {
-        ((form.size.x - 820.0) / 2.0, 820.0, 262.0, 116.0, 21.0)
+        ((form.size.x - 820.0) / 2.0, 820.0, 222.0, 116.0, 21.0)
     };
+    let niche = look.known("niche").size;
+    let room = wide - face * (0.78 + niche.x / niche.y);
     let mut place = commands.spawn((
         Name::new("Speech"),
         Node {
@@ -169,13 +198,19 @@ fn subtitles(commands: &mut Commands, look: &Look, form: &Form, who: &str, words
         portrait(p, look, who, face);
         p.spawn(Node {
             flex_shrink: 1.0,
+            max_width: Val::Px(even(words, size, room)),
             ..column(2.0)
         })
         .with_children(|c| {
-            c.spawn(look.write(
-                Ink::strong(size * 0.82).of(GOLD).lit().one_line(),
-                speaker(who),
-            ));
+            c.spawn(
+                look.write(
+                    Ink::strong((size * 0.82).max(14.0_f32.min(size)))
+                        .of(GOLD)
+                        .lit()
+                        .one_line(),
+                    speaker(who),
+                ),
+            );
             c.spawn(look.write(Ink::text(size).lit(), words));
         });
     });
@@ -373,5 +408,19 @@ fn find(
         line.insert((Lasts(3.4), Comes::from(side, 0.0)));
         let line = line.id();
         commands.entity(list).add_child(line);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_sign_is_left_alone_on_the_last_line() {
+        // 36 signs, where 35 fit into a line.
+        let words = "三".repeat(36);
+        let wide = even(&words, 20.0, 700.0);
+        assert!((360.0..420.0).contains(&wide), "{wide}");
+        assert!(even("三道封印。", 20.0, 700.0) < 130.0);
     }
 }

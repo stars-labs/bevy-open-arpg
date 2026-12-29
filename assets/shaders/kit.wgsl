@@ -38,7 +38,7 @@ fn is_back(outside: bool, kind: i32) -> bool {
 // roofs have none and open when they hide the hero. Trees, posts and lamps are slim enough,
 // and what reaches a man's chest is low enough: the kit adds a quarter to its kind. It takes
 // a quarter away where something wide opens whatever it is made of.
-fn is_gone(tag: u32, look: f32, p: vec3<f32>) -> bool {
+fn is_gone(tag: u32, look: f32, p: vec3<f32>, pixel: vec2<f32>) -> bool {
     let kind = i32(look + 0.5);
     if kind == SHADE {
         return true;
@@ -49,7 +49,7 @@ fn is_gone(tag: u32, look: f32, p: vec3<f32>) -> bool {
     let mark = fract(look + 0.5);
     let slim = mark > 0.4 && kind != MARBLE && kind != CLOTH && (kind == BARK || kind > SLATES);
     let low = mark > 0.6 && p.y < mood.focus.w + 1.6;
-    return !slim && !low && opened(mood, p);
+    return !slim && !low && opened(mood, p, pixel);
 }
 
 #ifdef PREPASS_PIPELINE
@@ -60,7 +60,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) outside: bool) -> FragmentO
 #ifdef NORMAL_PREPASS
     // Only the camera asks for normals: shadows of an opened wall stay whole.
     let kind = i32(in.uv_b.x + 0.5);
-    if is_back(outside, kind) || is_gone(get_tag(in.instance_index), in.uv_b.x, in.world_position.xyz) {
+    if is_back(outside, kind) || is_gone(get_tag(in.instance_index), in.uv_b.x, in.world_position.xyz, in.position.xy) {
         discard;
     }
     out.normal = vec4(normalize(in.world_normal) * 0.5 + 0.5, 1.0);
@@ -124,8 +124,8 @@ var<private> HUE: array<vec4<f32>, 17> = array(
 // The inside of a stone shows only where a wall is broken open: there is the break.
 fn section(kind: i32, cut: Break) -> Surface {
     let wood = kind == PLANKS;
-    var uv = select(cut.at.xy, cut.at.zy, abs(cut.normal.x) > 0.5);
-    uv = select(uv, cut.at.xz, cut.normal.y > 0.5) * 0.7;
+    let along = vec2(dot(cut.at.xz, vec2(cut.normal.z, -cut.normal.x)), cut.at.y);
+    let uv = select(along, cut.at.xz, cut.normal.y > 0.5) * 0.7;
     let fine = distance(view.world_position.xyz, cut.at) * 0.0007;
     let grain = scan(colours, shapes, filtering, uv, select(8, 11, wood), vec2(fine, 0.0), vec2(0.0, fine));
     var s: Surface;
@@ -136,7 +136,7 @@ fn section(kind: i32, cut: Break) -> Surface {
     s.normal = normalize(cut.normal + vec3(grain.bump.x, 0.0, -grain.bump.y) * 0.8);
     s.open = 0.55 + 0.45 * grain.height;
     // The shadow of what is only hidden falls on it; the moon would not.
-    s.glow = s.albedo * mood.moonlight.rgb * 0.16 * max(cut.normal.y, 0.25) * grain.height;
+    s.glow = s.albedo * mood.moonlight.rgb * 0.34 * max(cut.normal.y, 0.4) * grain.height;
     return s;
 }
 
@@ -295,7 +295,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) outside: bool) -> FragmentO
     );
     let kind = i32(in.uv_b.x + 0.5);
     let tag = get_tag(in.instance_index);
-    if is_back(outside, kind) || is_gone(tag, in.uv_b.x, p) {
+    if is_back(outside, kind) || is_gone(tag, in.uv_b.x, p, in.position.xy) {
         discard;
     }
     var at = p;

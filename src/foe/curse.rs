@@ -47,7 +47,7 @@ impl Curse {
             Self::Ablaze => Vec3::new(1.5, 0.38, 0.05),
             Self::Frostbound => Vec3::new(0.25, 0.65, 1.30),
             Self::Swift => Vec3::new(0.85, 0.85, 0.30),
-            Self::Warded => Vec3::new(0.80, 0.75, 1.00),
+            Self::Warded => Vec3::new(0.55, 0.16, 1.25),
             Self::Raiser => Vec3::new(0.20, 1.05, 0.70),
         }
     }

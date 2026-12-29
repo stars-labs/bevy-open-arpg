@@ -310,12 +310,13 @@ pub(super) fn shock(fx: &mut Fx, at: Vec3, radius: f32, light: Vec3, seconds: f3
     fx.marks.add(wave);
 }
 
+/// What the hero has done to the ground is gone soon: the next danger needs it.
 fn burnt(fx: &mut Fx, at: Vec3, radius: f32) {
     let scorch = Mark::round(Sign::Scorch, at.xz(), radius)
         .light(SOOT)
-        .cover(0.85)
+        .cover(0.40)
         .heat(1.0)
-        .life(9.0);
+        .life(2.6);
     fx.marks.add(scorch);
 }
 
@@ -323,9 +324,9 @@ fn burnt(fx: &mut Fx, at: Vec3, radius: f32) {
 fn ground_breaks(fx: &mut Fx, at: Vec3, radius: f32, hue: Hue, power: f32) {
     let crack = Mark::round(Sign::Crack, at.xz(), radius * 1.05)
         .light(hue.body)
-        .cover(1.0)
+        .cover(0.75)
         .heat(1.0)
-        .life(7.0);
+        .life(2.8);
     fx.marks.add(crack);
     shock(fx, at, radius, Vec3::new(0.9, 0.62, 0.40), 0.42);
     fx.dust(at, radius, 22);
@@ -340,9 +341,9 @@ fn ground_breaks(fx: &mut Fx, at: Vec3, radius: f32, hue: Hue, power: f32) {
 fn line_breaks(fx: &mut Fx, from: Vec2, way: Vec2, length: f32, width: f32, hue: Hue) {
     let crack = Mark::lane(Sign::Fissure, from, way, length, width)
         .light(hue.body)
-        .cover(1.0)
+        .cover(0.8)
         .heat(1.0)
-        .life(6.0);
+        .life(2.6);
     fx.marks.add(crack);
     let steps = (length / 0.55) as usize;
     let side = way.perp();
@@ -434,9 +435,9 @@ fn fire_ring(fx: &mut Fx, at: Vec3, radius: f32, hue: Hue) {
 fn ice_ring(fx: &mut Fx, at: Vec3, radius: f32) {
     let hue = hue_of(Kind::Frost);
     let frost = Mark::round(Sign::Frost, at.xz(), radius * 1.05)
-        .light(Vec3::new(0.55, 0.85, 1.25))
-        .cover(0.55)
-        .life(4.5);
+        .light(Vec3::new(0.32, 0.50, 0.74))
+        .cover(0.30)
+        .life(1.5);
     fx.marks.add(frost);
     shock(fx, at, radius, hue.body * 0.9, 0.38);
     for ring in 0..2 {
@@ -1149,9 +1150,18 @@ pub fn warn(
         }
     }
     for (zone, place) in &zones {
-        let Some(near) = zone.nearing() else { continue };
-        let (light, cover) = if zone.load.side == Side::Foe {
-            (DANGER, 1.0)
+        let foul = zone.load.side == Side::Foe;
+        let near = match zone.nearing() {
+            Some(near) => near,
+            // Ground that goes on hurting keeps its edge.
+            None if foul && zone.stay > 0.0 => 0.8,
+            None => continue,
+        };
+        let (light, cover) = if foul {
+            (
+                DANGER * if zone.nearing().is_some() { 1.0 } else { 0.6 },
+                1.0,
+            )
         } else if zone.load.look == "rain" {
             continue;
         } else {

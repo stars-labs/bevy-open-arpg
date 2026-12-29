@@ -108,7 +108,7 @@ pub fn fall(
             radius: zone.radius,
         };
         let hit = |load: Payload, blows: &mut MessageWriter<Blow>, dice: &mut Dice| {
-            for (body, there) in touched(&targets, &ground, load.side, ring, at, Vec2::Y) {
+            for (body, there) in touched(&targets, &ground, load.side, ring, at, Vec2::Y, true) {
                 let away = (there - at).normalize_or(Vec2::Y);
                 blows.write(load.blow(body, there, away, dice));
             }

@@ -164,9 +164,16 @@ impl Signs {
     }
 }
 
+/// How large the bar is on the screen, compared with its drawing: it lies over ground on which
+/// somebody may stand.
+pub const SHARE: f32 = 0.78;
+
 pub fn build(root: &mut ChildSpawnerCommands, look: &Look, form: &Form, class: &'static Class) {
+    let k = SHARE;
     let bar = look.known("bar");
-    let size = bar.size;
+    let size = bar.size * k;
+    let place = |name: &str| bar.spot(name) * k;
+    let piece = |name: &str, at: Vec2| look.scaled(name, at, k);
     root.spawn((
         Name::new("Bar"),
         spot(
@@ -178,9 +185,9 @@ pub fn build(root: &mut ChildSpawnerCommands, look: &Look, form: &Form, class: &
         Comes::from(0.0, 60.0).within(0.22),
     ))
     .with_children(|b| {
-        b.spawn(look.frame("bar"));
-        let life = bar.spot("life");
-        let power = bar.spot("power");
+        b.spawn(piece("bar", size / 2.0));
+        let life = place("life");
+        let power = place("power");
         for (at, tells, fill) in [
             (life, Tells::Life, Fill::Life),
             (power, Tells::Power, fill_of(class.id)),
@@ -197,8 +204,8 @@ pub fn build(root: &mut ChildSpawnerCommands, look: &Look, form: &Form, class: &
                 Tip::Tells(tells),
             ));
         }
-        b.spawn(look.piece("over_life", life.xy()));
-        b.spawn(look.piece("over_power", power.xy()));
+        b.spawn(piece("over_life", life.xy()));
+        b.spawn(piece("over_power", power.xy()));
         let slots = [
             ("slot0", None),
             ("slot1", Some(Slot::Step)),
@@ -207,75 +214,77 @@ pub fn build(root: &mut ChildSpawnerCommands, look: &Look, form: &Form, class: &
             ("great", Some(Slot::Great)),
         ];
         for (name, slot) in slots {
-            let at = bar.spot(name);
+            let at = place(name);
             let act = (Act::Page(Page::Skills), Tip::Slot(slot));
-            socket(b, look, at.xy(), at.z + 1.0, slot, 19.0 + at.z * 0.12, act);
+            socket(b, look, at.xy(), at.z + 1.0, slot, 17.0 + at.z * 0.12, act);
         }
-        b.spawn(look.piece("over_great", bar.spot("great").xy()));
+        b.spawn(piece("over_great", place("great").xy()));
         // The letters of the keys.
-        for (place, key) in [
+        for (name, key) in [
             ("key1", key::SKILLS[0]),
             ("key2", key::SKILLS[1]),
             ("key3", key::SKILLS[2]),
             ("key4", key::GREAT),
         ] {
-            let at = bar.spot(place);
+            let at = place(name);
             b.spawn(centred(at.xy(), 24.0, 18.0))
                 .with_child(look.write(Ink::strong(14.0).of(GOLD).one_line(), key_name(key)));
         }
-        let mouse = bar.spot("key0");
+        let mouse = place("key0");
         b.spawn(centred(mouse.xy(), 24.0, 18.0))
-            .with_child(look.sign("mouse_left", 19.0, GOLD));
+            .with_child(look.sign("mouse_left", 16.0, GOLD));
         // Flasks and evasions.
         for i in 0..FLASKS as usize {
-            let at = bar.spot(&format!("vial{i}"));
-            b.spawn((
-                look.piece("vial_on", at.xy() - Vec2::new(0.0, 5.0)),
-                Vial(i),
-            ));
+            let at = place(&format!("vial{i}"));
+            b.spawn((piece("vial_on", at.xy() - Vec2::new(0.0, 5.0 * k)), Vial(i)));
         }
-        let (high, low) = (bar.spot("vial0"), bar.spot("vial3"));
+        let (high, low) = (place("vial0"), place("vial3"));
         b.spawn((
             spot(
-                low.x.min(high.x) - 14.0,
-                high.y - 26.0,
-                44.0,
-                low.y - high.y + 52.0,
+                low.x.min(high.x) - 14.0 * k,
+                high.y - 26.0 * k,
+                44.0 * k,
+                low.y - high.y + 52.0 * k,
             ),
             Tip::Flasks,
         ));
         for i in 0..2 {
-            let at = bar.spot(&format!("evade{i}"));
-            b.spawn((look.piece("pip_on", at.xy()), Mark(i)));
+            let at = place(&format!("evade{i}"));
+            b.spawn((piece("pip_on", at.xy()), Mark(i)));
         }
-        let (high, low) = (bar.spot("evade0"), bar.spot("evade1"));
+        let (high, low) = (place("evade0"), place("evade1"));
         b.spawn((
-            spot(high.x - 16.0, high.y - 24.0, 32.0, low.y - high.y + 48.0),
+            spot(
+                high.x - 16.0 * k,
+                high.y - 24.0 * k,
+                32.0 * k,
+                low.y - high.y + 48.0 * k,
+            ),
             Tip::Evasions,
         ));
         // What was learned, and the level.
-        let line = bar.spot("line");
+        let line = place("line");
         b.spawn((
-            spot(line.x - line.z, line.y - 4.5, line.z * 2.0, 9.0),
+            spot(line.x - line.z, line.y - 3.5, line.z * 2.0, 7.0),
             look.gauge(Fill::Learning),
             Feed::default(),
             Tide::default(),
             Learned,
             Tip::Learning,
         ));
-        let level = bar.spot("level");
+        let level = place("level");
         // The diamond lies over the groove.
-        b.spawn(look.piece("medal", level.xy()));
+        b.spawn(piece("medal", level.xy()));
         b.spawn((centred(level.xy(), 40.0, 24.0), Tip::Learning))
             .with_child((
-                look.write(Ink::strong(17.0).of(BONE).one_line(), ""),
+                look.write(Ink::strong(15.0).of(BONE).one_line(), ""),
                 LevelNumber,
             ));
         if class.id == ClassId::Soulbinder {
-            bowl(b, look, power.xy() + Vec2::new(-92.0, -84.0), 1.0);
+            bowl(b, look, power.xy() + Vec2::new(-92.0, -84.0) * k, k);
         }
         // Signs over the rail, between the orbs and the sun.
-        for (harm, left) in [(false, size.x / 2.0 - 252.0), (true, size.x / 2.0 + 84.0)] {
+        for (harm, left) in [(false, -252.0), (true, 84.0)] {
             b.spawn((
                 Node {
                     justify_content: if harm {
@@ -283,7 +292,7 @@ pub fn build(root: &mut ChildSpawnerCommands, look: &Look, form: &Form, class: &
                     } else {
                         JustifyContent::FlexStart
                     },
-                    ..spot(left, size.y - 142.0, 168.0, 40.0)
+                    ..spot(size.x / 2.0 + left * k, size.y - 146.0 * k, 168.0 * k, 40.0)
                 },
                 Signs::new(harm),
             ));

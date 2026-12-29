@@ -1,8 +1,7 @@
 //! What is said: one line after the other, while the world goes on.
 
 use super::tale::{Line, Page};
-use crate::combat::Vitals;
-use crate::foe::Mind;
+use crate::foe::Alarm;
 use crate::lang::Both;
 use bevy::prelude::*;
 use std::collections::VecDeque;
@@ -68,12 +67,12 @@ fn needed(text: &str) -> f32 {
 /// the hero needs both eyes.
 const GLANCE: f32 = 0.3;
 
-pub fn talk(time: Res<Time>, mut speech: ResMut<Speech>, foes: Query<(&Mind, &Vitals)>) {
+pub fn talk(time: Res<Time>, mut speech: ResMut<Speech>, alarm: Res<Alarm>) {
     let Some((voice, text)) = speech.current() else {
         return;
     };
     let reads = matches!(voice, Voice::Page(_));
-    let long = if reads && foes.iter().any(|(mind, own)| mind.fights() && !own.dead) {
+    let long = if reads && alarm.rings() {
         GLANCE
     } else {
         needed(text)

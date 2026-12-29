@@ -34,6 +34,13 @@ struct Cut {
     torn: f32,
     #[serde(default)]
     glow: (f32, f32, f32),
+    /// Multiplies the colour of its picture.
+    #[serde(default = "undyed")]
+    dye: (f32, f32, f32),
+}
+
+fn undyed() -> (f32, f32, f32) {
+    (1.0, 1.0, 1.0)
 }
 
 #[derive(Asset, TypePath)]
@@ -135,6 +142,9 @@ impl Around {
 const GRAVITY: Vec3 = Vec3::new(0.0, -9.0, 0.0);
 /// How soon the air stops the cloth, per second.
 const DRAG: f32 = 2.1;
+/// Share of its speed at which a runner draws the air along: heavy cloth streams behind them,
+/// it does not stand in the air like a flag.
+const DRAUGHT: f32 = 0.5;
 const ROUNDS: usize = 4;
 /// Metres above the shoulders, along the spine, to which it may be lifted.
 const NAPE: f32 = 0.18;
@@ -182,20 +192,21 @@ impl Sheet {
         if self.step == 0.0 || self.now[0].distance(pins[0]) > LEAP {
             self.hang(pins, around.back);
             for _ in 0..(REST * 60.0) as usize {
-                self.go(1.0 / 60.0, around);
+                self.go(1.0 / 60.0, around, Vec3::ZERO);
             }
         }
+        let draught = (pins[0] - self.now[0]) / dt.max(1e-3) * DRAUGHT;
         let from: [Vec3; ACROSS] = std::array::from_fn(|i| self.now[i]);
         let steps = (dt * 90.0).ceil().clamp(1.0, 5.0);
         for k in 1..=steps as usize {
             for (i, pin) in pins.iter().enumerate() {
                 self.now[i] = from[i].lerp(*pin, k as f32 / steps);
             }
-            self.go(dt / steps, around);
+            self.go(dt / steps, around, draught);
         }
     }
 
-    fn go(&mut self, dt: f32, around: &Around) {
+    fn go(&mut self, dt: f32, around: &Around, draught: Vec3) {
         let slowed = 1.0 - (-DRAG * dt).exp();
         for i in ACROSS..POINTS {
             let (row, column) = ((i / ACROSS) as f32, (i % ACROSS) as f32);
@@ -203,9 +214,9 @@ impl Sheet {
             // The faster it goes through the air, the more it flutters.
             let beat = around.clock * 8.0 - row * 0.9;
             let flutter = (beat + column * 0.55).sin() + 0.6 * (beat * 1.7 - column * 0.8).sin();
-            let gust = around.back * flutter * (0.25 + 0.20 * speed.length().min(9.0));
+            let gust = around.back * flutter * (0.20 + 0.12 * speed.length().min(9.0));
             let gust = gust * (0.55 + 0.9 * row / DOWN as f32);
-            speed += (around.wind + gust - speed) * slowed + GRAVITY * dt;
+            speed += (around.wind + draught + gust - speed) * slowed + GRAVITY * dt;
             self.before[i] = self.now[i];
             self.now[i] += speed * dt;
         }
@@ -402,9 +413,11 @@ pub fn sew(
             continue;
         };
         let material = wardrobe.materials.entry(name).or_insert_with(|| {
+            let own = looks.kind.look();
             let look = Look {
+                tint: own.tint * Vec3::from(cloth.cut.dye).extend(1.0),
                 glow: Vec3::from(cloth.cut.glow).extend(0.0),
-                ..looks.kind.look()
+                ..own
             };
             materials.add(FigureMaterial::new(cloth.pictures.clone(), look))
         });
@@ -545,6 +558,7 @@ mod tests {
             hem: 1.8,
             torn: 0.2,
             glow: default(),
+            dye: undyed(),
         };
         Sheet::new(0.4, &cut, 1.0)
     }
@@ -576,10 +590,10 @@ mod tests {
     }
 
     #[test]
-    fn it_flies_behind_a_runner() {
+    fn it_streams_behind_a_runner_and_does_not_stand_like_a_flag() {
         let (sheet, at) = walked(7.0, 1.5);
         let hem = sheet.now[POINTS - ACROSS / 2 - 1] - at;
-        assert!(hem.z < -0.55 && hem.y > 0.5, "{hem}");
+        assert!(hem.z < -0.5 && hem.y > 0.45 && hem.y < 0.95, "{hem}");
     }
 
     #[test]

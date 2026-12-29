@@ -509,12 +509,8 @@ impl Look {
         (node, material, feed)
     }
 
-    /// A piece in its own size, its middle on a point of the node it is put into.
-    pub fn piece(&self, name: &str, middle: Vec2) -> Framed {
-        self.scaled(name, middle, 1.0)
-    }
-
-    /// The same larger or smaller; only for pieces that are never stretched.
+    /// A piece in its own shape, `k` times its size, its middle on a point of the node it is put
+    /// into.
     pub fn scaled(&self, name: &str, middle: Vec2, k: f32) -> Framed {
         let piece = self.known(name);
         let size = (piece.size + 2.0 * piece.pad) * k;

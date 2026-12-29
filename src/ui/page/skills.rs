@@ -136,7 +136,9 @@ fn slots(
     looked: usize,
     wide: f32,
 ) {
-    let high = kit.of(70.0, 60.0);
+    // In a low window the rows close up, so that all below them is seen.
+    let low = ((980.0 - kit.form.size.y) * 0.25).clamp(0.0, 14.0);
+    let high = kit.of(70.0 - low, 60.0);
     let key = kit.of(48.0, 0.0);
     for (at, slot) in SLOTS.into_iter().enumerate() {
         parent

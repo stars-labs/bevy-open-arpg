@@ -2,7 +2,7 @@
 
 use crate::chapter::ActiveChapter;
 use crate::combat::Vitals;
-use crate::foe::{Curse, Foe, Mind, Rank};
+use crate::foe::{Alarm, Curse, Foe, Mind, Rank};
 use crate::hero::{Focus, Risen, Skill};
 use crate::lang::L;
 use crate::quest::{Advanced, Journey, RiftNews, Torn, tale};
@@ -16,6 +16,7 @@ use crate::ui::motion::{Comes, Goes, settle};
 use crate::ui::paint::{Fade, Feed};
 use crate::ui::parts::{Kit, gilded};
 use crate::ui::tip::{Tip, slot_key, slot_name};
+use crate::world::ViewRig;
 use bevy::prelude::*;
 use std::collections::VecDeque;
 
@@ -27,14 +28,12 @@ pub fn plugin(app: &mut App) {
             Update,
             (
                 listen.before(Shown),
-                (
-                    bosses,
-                    aimed,
-                    rift,
-                    herald.run_if(not(resource_exists::<crate::door::Curtain>)),
-                )
+                (bosses, aimed, rift)
                     .after(Shown)
                     .run_if(any_with_component::<Hud>),
+                herald
+                    .after(Shown)
+                    .run_if(not(resource_exists::<crate::door::Curtain>)),
             )
                 .run_if(in_state(crate::GameState::Playing)),
         );
@@ -331,6 +330,8 @@ fn rift(
         *most = 0.0;
         return;
     };
+    // What a font calls up has no hour.
+    let timed = torn.left.is_finite();
     *most = most.max(torn.left);
     for mut feed in &mut fills {
         let share = (torn.left / *most).clamp(0.0, 1.0);
@@ -371,10 +372,14 @@ fn rift(
             },
             RiftClock(torn.wave),
             Tip::Words(
-                L(
-                    "在裂隙合上之前击败猎手",
-                    "Defeat the hunters before the rift closes",
-                ),
+                if timed {
+                    L(
+                        "在裂隙合上之前击败猎手",
+                        "Defeat the hunters before the rift closes",
+                    )
+                } else {
+                    L("击败泉水唤来的亡魂", "Defeat whomever the font calls")
+                },
                 None,
             ),
             Comes::from(0.0, -14.0),
@@ -383,6 +388,9 @@ fn rift(
             r.spawn(look.sign("rift", size * 1.7, EMBER));
             let wave = format!("{}/{}", torn.wave.max(1), Torn::waves());
             r.spawn(look.write(Ink::strong(size).of(BONE).lit().one_line(), wave));
+            if !timed {
+                return;
+            }
             r.spawn((
                 Node {
                     width: Val::Px(wide),
@@ -472,11 +480,19 @@ fn listen(
     }
 }
 
+impl News {
+    /// Belongs to the fight and is told in the middle of it, in smaller letters.
+    fn urgent(&self) -> bool {
+        matches!(self, Self::Wave(_) | Self::Closed(_))
+    }
+}
+
 /// A banner, how old it is and how long it stays.
 #[derive(Component)]
 struct Banner {
     age: f32,
     stays: f32,
+    urgent: bool,
 }
 
 fn herald(
@@ -485,20 +501,24 @@ fn herald(
     look: Res<Look>,
     form: Res<Form>,
     chapter: Res<ActiveChapter>,
-    hud: Single<Entity, With<Hud>>,
+    page: Res<State<crate::Page>>,
+    alarm: Res<Alarm>,
+    rig: Res<ViewRig>,
+    hud: Query<Entity, With<Hud>>,
     mut heralds: ResMut<Heralds>,
-    bosses: Query<(), With<BossBar>>,
     mut old: Query<(Entity, &mut Banner, &mut Fade, &mut UiTransform)>,
 ) {
-    // Over the head of a boss nothing else is told. What can wait comes after the fight.
-    let fight = !bosses.is_empty();
-    let mut busy = fight;
+    // The middle of the picture belongs to the fight: what can wait is told after it. Nor is
+    // anything written over a place the eye has gone to see.
+    let fight = alarm.rings();
+    let hushed = fight || rig.away() > 0.02 || *page.get() != crate::Page::None;
+    let mut busy = false;
     if fight {
         heralds.0.retain(|news| !matches!(news, News::Place(_)));
     }
     for (entity, mut banner, mut fade, mut place) in &mut old {
         banner.age += time.delta_secs();
-        if fight {
+        if hushed && !(fight && banner.urgent) {
             banner.stays = banner.stays.min(banner.age + 0.35);
         }
         // Something else waits: what has been read makes room.
@@ -520,10 +540,21 @@ fn herald(
     if busy {
         return;
     }
-    let Some(news) = heralds.0.pop_front() else {
+    let hud = hud.single().ok();
+    let next = heralds.0.iter().position(|news| match news {
+        News::Chapter => !hushed,
+        _ => hud.is_some() && (!hushed || fight && news.urgent()),
+    });
+    let Some(news) = next.and_then(|next| heralds.0.remove(next)) else {
         return;
     };
-    let k: f32 = if form.touch { 0.56 } else { 1.0 };
+    let k: f32 = if form.touch {
+        0.56
+    } else if news.urgent() {
+        0.62
+    } else {
+        1.0
+    };
     let stays = match news {
         News::Chapter => 5.0,
         News::Place(_) | News::Wave(_) => 2.4,
@@ -554,7 +585,11 @@ fn herald(
                 ..column(6.0 * k)
             },
             haze(0.46, 46.0 * k),
-            Banner { age: 0.0, stays },
+            Banner {
+                age: 0.0,
+                stays,
+                urgent: news.urgent(),
+            },
             Fade(0.0),
             UiTransform::default(),
         ))
@@ -574,7 +609,6 @@ fn herald(
                     b.spawn(small(chapter.0.number().get(), DIM));
                     b.spawn(large(tale(chapter.0).title.get(), 62.0));
                     flourish(b, &look, k);
-                    b.spawn(small(tale(chapter.0).tale.get(), BONE));
                 }
                 News::Place(name) => {
                     b.spawn(large(name, 46.0));
@@ -638,7 +672,13 @@ fn herald(
             }
         })
         .id();
-    commands.entity(*hud).add_child(place);
+    // A chapter is named before the rest of the interface comes in.
+    match hud {
+        Some(hud) => commands.entity(hud).add_child(place),
+        None => commands
+            .entity(place)
+            .insert(DespawnOnExit(crate::GameState::Playing)),
+    };
 }
 
 fn flourish(parent: &mut ChildSpawnerCommands, look: &Look, k: f32) {

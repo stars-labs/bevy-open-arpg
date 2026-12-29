@@ -93,8 +93,10 @@ impl Plugin for FxPlugin {
             .add_systems(
                 PostUpdate,
                 (
-                    (ribbon::trace.after(FigureSet), casts::warn).run_if(running),
+                    ribbon::trace.after(FigureSet).run_if(running),
                     draw,
+                    // Danger lies over everything else on the ground, a held breath long too.
+                    casts::warn.run_if(in_state(GameState::Playing)),
                     canvas::paint,
                     flash::shine,
                 )

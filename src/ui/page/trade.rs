@@ -207,22 +207,31 @@ fn good(
                 item.name(),
             ));
             words.spawn(row(kit.of(14.0, 10.0))).with_children(|r| {
-                // Upright there is only room for what it is.
-                let what = if kit.form.tall() {
-                    item.place().name().to_string()
-                } else {
-                    format!("{} · {}", item.place().name(), tip::level_words(item.level))
-                };
-                r.spawn(kit.write(kit.text(15.0).of(DIM).one_line(), what));
+                // What it changes needs the room of what it is, upright all of it.
                 let (attack, tough) = weigh.unwrap_or_default();
-                for (sign, by) in [("sword", attack), ("guard", tough)] {
+                let plain = item.place().name().to_string();
+                let what = match (weigh.is_some(), kit.form.tall()) {
+                    (true, true) => None,
+                    (false, false) => {
+                        let level = tip::level_words(item.level);
+                        Some(format!("{plain} · {level}"))
+                    }
+                    _ => Some(plain),
+                };
+                if let Some(what) = what {
+                    r.spawn(kit.write(kit.text(15.0).of(DIM).one_line(), what));
+                }
+                for (name, by) in [
+                    (L("攻击", "Attack"), attack),
+                    (L("坚韧", "Toughness"), tough),
+                ] {
                     let by = (by * 100.0).round();
                     if by == 0.0 {
                         continue;
                     }
                     let colour = if by > 0.0 { LEAF } else { BLOOD };
                     r.spawn(row(4.0)).with_children(|v| {
-                        v.spawn(kit.sign(sign, kit.of(16.0, 13.0), DIM));
+                        v.spawn(kit.write(kit.text(14.0).of(DIM).one_line(), name.get()));
                         let words = format!("{by:+.0}%");
                         v.spawn(kit.write(kit.strong(15.0).of(colour).one_line(), words));
                     });

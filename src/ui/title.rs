@@ -51,6 +51,7 @@ fn send_for_pictures(look: Res<Look>, paintings: Res<Paintings>, mut needed: Res
     needed.title.extend(look.for_title());
     needed.title.extend(parts(&paintings.gate));
     needed.chapter.extend(look.for_pages());
+    needed.chapter.extend(parts(&paintings.bastion));
     needed.chapter.extend(parts(&paintings.dawn));
 }
 
@@ -82,10 +83,12 @@ struct Painting {
     parts: [Handle<Image>; 2],
 }
 
-/// The gate before the play, and the morning after it.
+/// The gate before the play, what lies on the way into the second chapter, and the morning
+/// after the end.
 #[derive(Resource)]
 pub struct Paintings {
     gate: Painting,
+    bastion: Painting,
     dawn: Painting,
 }
 
@@ -107,6 +110,11 @@ impl Painting {
         });
         Self { scene, parts }
     }
+
+    fn is_there(&self, server: &AssetServer) -> bool {
+        let mut parts = self.parts.iter();
+        parts.all(|part| server.is_loaded_with_dependencies(part))
+    }
 }
 
 impl FromWorld for Paintings {
@@ -116,6 +124,11 @@ impl FromWorld for Paintings {
                 world,
                 "images/ui/title",
                 Vec4::new(1672.0 / 941.0, 0.755, 1.0, 1.0),
+            ),
+            bastion: Painting::open(
+                world,
+                "images/pages/bastion",
+                Vec4::new(1344.0 / 768.0, 0.52, 0.15, 1.0),
             ),
             dawn: Painting::open(
                 world,
@@ -163,12 +176,26 @@ struct Gate;
 
 fn hang(
     mut commands: Commands,
+    state: Res<State<GameState>>,
+    bound: Res<Bound>,
+    chapter: Res<ActiveChapter>,
+    server: Res<AssetServer>,
     paintings: Res<Paintings>,
     old: Query<(), (With<Gate>, Without<Goes>)>,
 ) {
-    if old.is_empty() {
-        commands.spawn((Gate, wall(&paintings.gate, None), GlobalZIndex(15)));
+    if !old.is_empty() {
+        return;
     }
+    let leads_on = *state.get() == GameState::Loading
+        && *bound == Bound::Chapter
+        && chapter.0 == ChapterId::HollowBastion
+        && paintings.bastion.is_there(&server);
+    let painting = if leads_on {
+        &paintings.bastion
+    } else {
+        &paintings.gate
+    };
+    commands.spawn((Gate, wall(painting, None), GlobalZIndex(15)));
 }
 
 /// Behind the last words of the story.
@@ -199,10 +226,9 @@ fn live(
     mut there: Local<Vec<AssetId<Scene>>>,
     mut all: Query<(&mut Scenery, &mut Feed, &MaterialNode<Scene>)>,
 ) {
-    for painting in [&paintings.gate, &paintings.dawn] {
+    for painting in [&paintings.gate, &paintings.bastion, &paintings.dawn] {
         let id = painting.scene.id();
-        let mut parts = painting.parts.iter();
-        if !there.contains(&id) && parts.all(|part| server.is_loaded_with_dependencies(part)) {
+        if !there.contains(&id) && painting.is_there(&server) {
             // What was bound before the pictures came is bound again.
             scenes.iter_mut().for_each(drop);
             there.push(id);
@@ -277,9 +303,10 @@ fn wait_page(
         form: *form,
     };
     let wide = kit.of(560.0, 300.0);
+    // The name of a chapter is told when it opens.
     let (number, name) = match *bound {
-        Bound::Title => (None, name_of_game()),
-        Bound::Chapter => (Some(chapter.0.number().get()), chapter.0.title().get()),
+        Bound::Title => (None, Some(name_of_game())),
+        Bound::Chapter => (Some(chapter.0.number().get()), None),
     };
     commands
         .spawn((
@@ -302,8 +329,10 @@ fn wait_page(
             if let Some(number) = number {
                 p.spawn(kit.write(kit.text(21.0).of(DIM).lit().one_line(), number));
             }
-            let ink = Ink::title(kit.fitting(kit.small(58.0), name));
-            p.spawn((kit.write(ink.lit().centred().one_line(), name), gilded()));
+            if let Some(name) = name {
+                let ink = Ink::title(kit.fitting(kit.small(58.0), name));
+                p.spawn((kit.write(ink.lit().centred().one_line(), name), gilded()));
+            }
             p.spawn(Node {
                 max_width: Val::Px(kit.of(720.0, 340.0)),
                 ..default()
