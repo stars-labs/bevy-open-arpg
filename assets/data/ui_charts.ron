@@ -1,0 +1,5 @@
+// Left upper corner and size of every drawn map, in metres, turned like the camera.
+// Written by tools/ui/chart.py.
+{
+    "reliquary": (-107.04, -112.93, 191.00, 198.17),
+}
