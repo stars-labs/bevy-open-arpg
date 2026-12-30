@@ -202,7 +202,7 @@ mod tests {
             .map(|piece| &*piece.name)
             .collect();
         stays.sort_unstable();
-        // Posts, pickets and frames that one sees past.
+        // Posts, pickets and frames that one sees past, and a well with its thin arch.
         let slender = [
             "candle_tree",
             "fence_2",
@@ -210,6 +210,7 @@ mod tests {
             "lamp_post",
             "rack",
             "tree_5",
+            "well",
         ];
         assert_eq!(stays, slender);
         for piece in &kit.pieces {

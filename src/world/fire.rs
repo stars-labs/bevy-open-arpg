@@ -162,15 +162,16 @@ impl Fires {
     }
 }
 
-/// The square of the flame and the squares of the sparks.
+/// The squares of the flames and those of the sparks.
 fn fire_mesh() -> Mesh {
+    const FLAMES: usize = 3;
     const SPARKS: usize = 14;
-    let (mut uvs, mut sparks, mut indices) = (Vec::new(), Vec::new(), Vec::new());
-    for i in 0..=SPARKS {
+    let (mut uvs, mut parts, mut indices) = (Vec::new(), Vec::new(), Vec::new());
+    for i in 0..FLAMES + SPARKS {
         let first = (i * 4) as u16;
         for corner in [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [1.0, 1.0]] {
             uvs.push(corner);
-            sparks.push([i as f32, (i as f32 * 0.618_034).fract()]);
+            parts.push([i as f32, (i as f32 * 0.618_034).fract()]);
         }
         indices.extend([0, 1, 2, 2, 1, 3].map(|k| first + k));
     }
@@ -185,7 +186,7 @@ fn fire_mesh() -> Mesh {
     )
     .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
     .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uvs)
-    .with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, sparks)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, parts)
     .with_inserted_indices(Indices::U16(indices))
 }
 

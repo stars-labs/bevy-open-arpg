@@ -155,14 +155,11 @@ fn air(mood: Mood, colour: vec3<f32>, p: vec3<f32>) -> vec3<f32> {
     return c;
 }
 
-// Whatever is small and lies before the hero is not there on the hero's own page, down to
-// this height over their soles. While the camera comes close every pixel loses it at its own
-// moment.
-const SOLE: f32 = 0.06;
-
+// Whether something that grows before the hero is gone, as it is on the hero's own page. While
+// the camera comes close every pixel loses it at its own moment.
 fn clear_of(mood: Mood, p: vec3<f32>, pixel: vec2<f32>) -> bool {
     let ahead = normalize(-view.world_from_view[2].xz);
-    let before = dot(mood.depths.yw - p.xz, ahead) > 0.0 && p.y > mood.focus.w + SOLE;
+    let before = dot(mood.depths.yw - p.xz, ahead) > 0.0;
     return before && mood.focus.y > fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715))));
 }
 
@@ -232,14 +229,18 @@ fn over() -> vec3<f32> {
 }
 
 // Figures and what they carry stand in a light of their own, and the night outlines them on
-// the side of the moon: that lifts them off the ground wherever they are.
-fn staged(mood: Mood, s: Surface, v: vec3<f32>, rim: f32) -> vec3<f32> {
+// the side of the moon: that lifts them off the ground wherever they are. The pictures of a
+// body bring the shine of its steel along; `bare` metal without a picture shows the lamp
+// itself, soft in its curves, and is dark beside it.
+fn staged(mood: Mood, s: Surface, v: vec3<f32>, rim: f32, bare: f32) -> vec3<f32> {
     let stage = mood.moonlight.rgb * 0.78 + vec3(0.46, 0.41, 0.35);
     let soft = normalize(s.form * 1.6 + s.normal);
     let turned = 1.0 - max(dot(soft, v), 0.0);
     let edge = 1.6 * pow(turned, 2.4) * smoothstep(-0.35, 0.75, dot(soft, mood.moon.xyz)) * s.open;
     // Black steel and dark cloth still show their form.
-    let front = (s.albedo * (1.0 - 0.5 * s.metal) + 0.022) * mix(0.35, 1.0, s.open) * max(dot(s.normal, over()), 0.0);
+    let dull = (s.albedo * (1.0 - 0.5 * s.metal) + 0.022) * max(dot(s.normal, over()), 0.0);
+    let lamp = pow(max(dot(reflect(-v, s.normal), over()), 0.0), mix(11.0, 2.0, s.rough));
+    let front = mix(dull, s.albedo * (0.10 + 2.1 * lamp), bare * s.metal) * mix(0.35, 1.0, s.open);
     return front * stage + (mood.sky.rgb + mood.moonlight.rgb * 0.05) * edge * rim;
 }
 

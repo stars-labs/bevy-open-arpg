@@ -1157,7 +1157,7 @@ def plinth(m):
     m.block((-0.62, 0.94, -0.62), (0.62, 1.10, 0.62), rough=0.005)
 
 
-@piece("well", variants=1)
+@piece("well", stays=True)
 def well(m):
     """A healing well: round basin with bronze lip under a small iron arch."""
     for y0, y1, r1 in ((0.0, 0.34, 1.02), (0.34, 0.66, 0.96)):

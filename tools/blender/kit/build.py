@@ -18,8 +18,8 @@ are held, worn or move: no ground lies under them.
 `gives` says what becomes of a piece that hides the hero. Its upper part is taken away
 above a height, `Cut(0.52)`, at which the mesh holds a surface that closes it; or it
 `Goes` as a whole, because it hangs or nothing would close it; or it `Stays`, because it
-is too slender or too low to hide anybody. Pieces marked `wide` hide only with that share
-of their width: the crown of a tree is mostly air.
+is too slender or too low to hide anybody, or marked `stays`. Pieces marked `wide` hide only
+with that share of their width: the crown of a tree is mostly air.
 """
 
 import math
@@ -265,7 +265,7 @@ def work(name):
             p, nrm, uv, tint, mat, ao, f = p[ids], nrm[ids], uv[ids], tint[ids], mat[ids], ao[ids], g.reshape(-1, 3)
             out.append(flames)
         shape = None if held or meta.get("soft") else plan(p, f, meta.get("foot", LOW[0]))
-        way, shut = ("Stays", None) if held else gives(p, f, mat)
+        way, shut = ("Stays", None) if held or meta.get("stays") else gives(p, f, mat)
         if shut:
             p, nrm, uv, tint, mat, f, ao = with_lid(shut, p, nrm, uv, tint, mat, f, ao)
         out.append((n, p, nrm, uv, tint, mat, f, ao, shape, way, meta))

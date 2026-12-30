@@ -45,7 +45,7 @@ fn is_gone(instance: u32, kind: i32, p: vec3<f32>, pixel: vec2<f32>) -> bool {
         return left(p, unpack4x8unorm(tag).y) < 0.0;
     }
     if tag == 0u {
-        return clear_of(mood, p, pixel);
+        return (kind == STRAW || kind == BARK) && clear_of(mood, p, pixel);
     }
     return p.y > get_world_from_local(instance)[3].y + cut(tag);
 }
@@ -335,7 +335,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) outside: bool) -> FragmentO
     }
     s.rough = calm(s.normal, s.rough);
     if tag >= CARRIED {
-        s.glow += staged(mood, s, normalize(view.world_position.xyz - p), 1.0);
+        s.glow += staged(mood, s, normalize(view.world_position.xyz - p), 1.0, 1.0);
         let ash = unpack4x8unorm(tag).y;
         s.albedo *= mix(1.0, 0.12, smoothstep(0.0, 0.35, ash));
         s.glow += vec3(6.0, 1.3, 0.12) * smoothstep(0.10, 0.0, left(p, ash)) * step(0.004, ash);
