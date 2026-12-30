@@ -52,8 +52,7 @@ impl Stat {
             Self::Crit => L("暴击率", "critical chance"),
             Self::CritSize => L("暴击伤害", "critical damage"),
             Self::Haste => L("攻击速度", "attack speed"),
-            Self::Life => L("生命上限", "life"),
-            Self::Bulk => L("生命上限", "life"),
+            Self::Life | Self::Bulk => L("生命上限", "maximum life"),
             Self::Armour => L("护甲", "armour"),
             Self::Guard => L("伤害减免", "damage reduction"),
             Self::LifeOnHit => L("生命（每次命中）", "life per hit"),
@@ -61,7 +60,7 @@ impl Stat {
             Self::Cooling => L("冷却缩减", "cooldown reduction"),
             Self::Flow => L("资源获取", "resource gain"),
             Self::Speed => L("移动速度", "movement speed"),
-            Self::Evade => L("闪避恢复", "evasion recovery"),
+            Self::Evade => L("闪避恢复", "dodge recovery"),
             Self::Flask => L("药瓶疗效", "flask healing"),
         }
     }
@@ -132,11 +131,11 @@ impl Virtue {
             ),
             Self::FrostCrit => L(
                 "暴击会炸开霜环，迟缓周围的敌人。",
-                "Critical hits burst into frost and slow everyone around.",
+                "Critical hits burst into a ring of frost that slows the enemies around.",
             ),
             Self::Chain => L(
                 "命中时有 25% 几率跃出闪电，连击至多三名敌人。",
-                "Hits have a 25% chance to leap on as lightning to three more enemies.",
+                "Hits have a 25% chance to leap as lightning to up to three more enemies.",
             ),
             Self::SoulHunt => L(
                 "被你击杀的敌人会放出一缕魂火，追击下一个目标。",
@@ -144,19 +143,19 @@ impl Virtue {
             ),
             Self::Aegis => L(
                 "受到重击时立刻升起护盾，每 8 秒一次。",
-                "A heavy wound raises a barrier, once every 8 seconds.",
+                "A heavy hit raises a barrier, once every 8 seconds.",
             ),
             Self::Unburnt => L(
                 "致命一击不会杀死你，而是让你浴火重燃，每 90 秒一次。",
-                "A deadly blow does not kill you but sets you ablaze, once every 90 seconds.",
+                "A deadly blow does not kill you: you rise again from the flames, once every 90 seconds.",
             ),
             Self::EmberPath => L(
                 "闪避时在身后留下燃烧的地面。",
-                "Your evasion leaves burning ground behind.",
+                "Your dodge leaves burning ground behind.",
             ),
             Self::Overflow => L(
                 "施放终极技能后，其余技能立刻就绪。",
-                "Your great skill makes all other skills ready.",
+                "Using your ultimate makes all other skills ready at once.",
             ),
             Self::Executioner => L(
                 "生命低于 18% 的普通敌人会被你的攻击直接处决。",
@@ -168,11 +167,11 @@ impl Virtue {
             ),
             Self::Bell => L(
                 "每第十次命中敲响丧钟，震倒周围的敌人。",
-                "Every tenth hit tolls a bell that staggers everyone around.",
+                "Every tenth hit tolls a death bell that staggers the enemies around.",
             ),
             Self::Thorns => L(
                 "近身打中你的敌人会被弹开并受到反击。",
-                "Enemies that strike you up close are thrown back and hurt.",
+                "Enemies that hit you up close are thrown back and hurt.",
             ),
             Self::Hunger => L(
                 "每次击杀使伤害提高 6%，持续 6 秒，最多叠加十层。",

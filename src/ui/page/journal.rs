@@ -7,7 +7,7 @@ use crate::lang::L;
 use crate::quest::{Journey, Thing, goals, tale};
 use crate::ui::hud::bar::centred;
 use crate::ui::hud::map::{name_of, name_of_part, sign_of, turned};
-use crate::ui::look::{BONE, EMBER, FAINT, GOLD, Ink, LEAF, TEAL, around, column, row};
+use crate::ui::look::{BONE, EMBER, FAINT, GOLD, Ink, LEAF, TEAL, around, column, row, told_row};
 use crate::ui::paint::Feed;
 use crate::ui::parts::{Kit, LIGHT};
 use crate::ui::press::{Act, Glows, Pick, Stops};
@@ -39,7 +39,7 @@ pub fn draw(root: &mut ChildSpawnerCommands, open: &Open) {
                 sheet(c, open, &kit, left);
             } else {
                 c.spawn(list(open, "journal", 6.0, Some(left)))
-                    .with_children(|l| story(l, open, &kit));
+                    .with_children(|l| story(l, open, &kit, room.x));
             }
         });
     } else {
@@ -54,7 +54,7 @@ pub fn draw(root: &mut ChildSpawnerCommands, open: &Open) {
         block(root, &kit, left, 0.0, |c, room| sheet(c, open, &kit, room));
         block(root, &kit, right, 8.0, |c, room| {
             c.spawn(list(open, "journal", kit.of(9.0, 5.0), Some(room)))
-                .with_children(|l| story(l, open, &kit));
+                .with_children(|l| story(l, open, &kit, room.x));
         });
     }
     tabs(root, &kit, Page::Journal);
@@ -73,6 +73,14 @@ fn here(open: &Open) -> Option<Vec2> {
 
 /// Metres around the drawing in which a place outside still gets onto the sheet.
 const ROADS: f32 = 90.0;
+
+/// Where a place is marked on a sheet of that size: what lies beyond is held at the edge, and
+/// the angle of an arrow says where it is.
+fn mark(size: Vec2, edge: f32, at: Vec2) -> (Vec2, Option<f32>) {
+    let held = at.clamp(Vec2::splat(edge), size - edge);
+    let away = at - held;
+    (held, (away != Vec2::ZERO).then(|| away.x.atan2(-away.y)))
+}
 
 /// The map of the chapter on its old sheet.
 fn sheet(parent: &mut ChildSpawnerCommands, open: &Open, kit: &Kit, size: Vec2) {
@@ -187,27 +195,34 @@ fn sheet(parent: &mut ChildSpawnerCommands, open: &Open, kit: &Kit, size: Vec2) 
                 });
             }
             let hero = here(open);
+            // The paper is torn at its edges: marks keep clear of them.
+            let edge = kit.of(34.0, 22.0);
             for goal in goals(&open.journey, chapter, hero.unwrap_or_default()) {
+                let (at, beyond) = mark(size, edge, to(goal));
+                let (sign, words) = match beyond {
+                    None => ("diamond", L("你的目标", "Your goal")),
+                    Some(_) => (
+                        "arrow",
+                        L("目标在这张图之外", "Your goal lies beyond this map"),
+                    ),
+                };
                 m.spawn((
-                    around(to(goal), kit.of(15.0, 11.0)),
-                    kit.sign_image("diamond", Color::srgb(0.86, 0.27, 0.05)),
+                    around(at, kit.of(15.0, 11.0)),
+                    kit.sign_image(sign, Color::srgb(0.86, 0.27, 0.05)),
+                    UiTransform::from_rotation(Rot2::radians(beyond.unwrap_or(0.0))),
+                    Tip::Words(words, None),
                 ));
             }
             if let Some(at) = hero {
-                // Far outside only the way there fits on the sheet.
-                let rim = size / 2.0 - kit.of(26.0, 18.0);
-                let away = to(at) - size / 2.0;
-                let on = away.abs().cmple(rim).all();
-                let (sign, words) = if on {
-                    ("person", L("你在这里", "You are here"))
-                } else {
-                    ("arrow", L("你在这张图之外", "You are beyond this map"))
+                let (at, beyond) = mark(size, edge, to(at));
+                let (sign, words) = match beyond {
+                    None => ("person", L("你在这里", "You are here")),
+                    Some(_) => ("arrow", L("你在这张图之外", "You are beyond this map")),
                 };
-                let turn = if on { 0.0 } else { away.x.atan2(-away.y) };
                 m.spawn((
-                    around(size / 2.0 + away.clamp(-rim, rim), kit.of(17.0, 13.0)),
+                    around(at, kit.of(17.0, 13.0)),
                     kit.sign_image(sign, Color::srgb(0.55, 0.06, 0.03)),
-                    UiTransform::from_rotation(Rot2::radians(turn)),
+                    UiTransform::from_rotation(Rot2::radians(beyond.unwrap_or(0.0))),
                     Tip::Words(words, None),
                 ));
             }
@@ -236,49 +251,55 @@ pub fn home(journey: &Journey, chapter: ChapterId) -> Option<Act> {
 }
 
 /// Everything in words.
-fn story(parent: &mut ChildSpawnerCommands, open: &Open, kit: &Kit) {
+fn story(parent: &mut ChildSpawnerCommands, open: &Open, kit: &Kit, wide: f32) {
     let chapter = open.chapter.0;
     let map: &Map = place(chapter);
     let tale = tale(chapter);
     kit.heading(parent, tale.title.get());
     let steps = tale.steps.iter().enumerate().take(open.journey.step + 1);
+    let (size, gap) = (kit.of(19.0, 15.0), kit.of(10.0, 7.0));
     // The newest stands first.
     for (index, step) in steps.collect::<Vec<_>>().into_iter().rev() {
         let runs = index == open.journey.step;
+        let (sign, colour) = if runs {
+            ("diamond", EMBER)
+        } else {
+            ("check", LEAF)
+        };
+        let ink = if runs {
+            kit.strong(18.0).of(BONE)
+        } else {
+            kit.text(16.0).of(FAINT)
+        };
+        let words = step.goal.get();
+        let (done, all) = open.journey.progress(&step.want);
+        let counts = runs && all > 1;
+        let count = if counts { kit.of(60.0, 48.0) } else { 0.0 };
         parent
             .spawn(Node {
                 align_items: AlignItems::FlexStart,
                 flex_shrink: 0.0,
-                ..row(kit.of(10.0, 7.0))
+                ..default()
             })
             .with_children(|r| {
-                let (sign, colour) = if runs {
-                    ("diamond", EMBER)
-                } else {
-                    ("check", LEAF)
-                };
-                r.spawn((
-                    kit.sign(sign, kit.of(19.0, 15.0), colour),
-                    UiTransform::from_xy(Val::Px(0.0), Val::Px(kit.of(4.0, 3.0))),
-                ));
-                let ink = if runs {
-                    kit.strong(18.0).of(BONE)
-                } else {
-                    kit.text(16.0).of(FAINT)
-                };
-                r.spawn((
-                    kit.write(ink, step.goal.get()),
-                    Node {
-                        flex_shrink: 1.0,
-                        flex_grow: 1.0,
-                        ..default()
-                    },
-                ));
-                let (done, all) = open.journey.progress(&step.want);
-                if runs && all > 1 {
-                    r.spawn(kit.write(
-                        kit.strong(18.0).of(GOLD).one_line(),
-                        format!("{done} / {all}"),
+                r.spawn(told_row(words, ink.size, wide - count, size + gap, gap))
+                    .with_children(|r| {
+                        r.spawn((
+                            kit.sign(sign, size, colour),
+                            UiTransform::from_xy(Val::Px(0.0), Val::Px(kit.of(4.0, 3.0))),
+                        ));
+                        r.spawn(kit.write(ink, words));
+                    });
+                if counts {
+                    r.spawn((
+                        Node {
+                            margin: UiRect::left(Val::Auto),
+                            ..default()
+                        },
+                        kit.write(
+                            kit.strong(18.0).of(GOLD).one_line(),
+                            format!("{done} / {all}"),
+                        ),
                     ));
                 }
             });
@@ -298,7 +319,7 @@ fn story(parent: &mut ChildSpawnerCommands, open: &Open, kit: &Kit) {
     if !any {
         let words = L(
             "点亮的灰井可以带你往返。",
-            "Ash wells that you have lit carry you back and forth.",
+            "Lit ash wells carry you back and forth.",
         );
         parent.spawn(kit.write(kit.text(15.0).of(FAINT), words.get()));
     }
@@ -326,7 +347,7 @@ fn story(parent: &mut ChildSpawnerCommands, open: &Open, kit: &Kit) {
     if missing > 0 {
         let words = match crate::lang::Lang::current() {
             crate::lang::Lang::Chinese => format!("还有 {missing} 页散落在外"),
-            crate::lang::Lang::English => format!("{missing} more lie scattered"),
+            crate::lang::Lang::English => format!("{missing} more to find"),
         };
         parent.spawn(kit.write(kit.text(15.0).of(FAINT), words));
     }
@@ -386,33 +407,42 @@ fn leaf(root: &mut ChildSpawnerCommands, open: &Open, kit: &Kit, index: usize) {
     };
     kit.over(root, 40, Act::Pick(Pick::Nothing), |kit, p| {
         let wide = kit.of(560.0, 460.0f32).min(kit.form.size.x - 24.0);
+        let side = kit.of(62.0, 40.0);
         p.spawn((
             Node {
                 width: Val::Px(wide),
                 max_height: Val::Px(kit.form.size.y - 24.0),
-                padding: UiRect::axes(Val::Px(kit.of(62.0, 40.0)), Val::Px(kit.of(56.0, 32.0))),
+                padding: UiRect::axes(Val::Px(side), Val::Px(kit.of(56.0, 32.0))),
+                align_items: AlignItems::Center,
                 ..column(kit.of(16.0, 9.0))
             },
             Stops,
         ))
         .with_children(|sheet| {
-            sheet.spawn((
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: Val::Px(0.0),
-                    top: Val::Px(0.0),
-                    width: Val::Percent(100.0),
-                    height: Val::Percent(100.0),
-                    ..default()
-                },
-                ImageNode::new(kit.leaf.clone()),
-            ));
+            sheet.spawn(kit.paper());
             sheet.spawn(kit.write(kit.title(24.0).of(INK).centred(), page.name.get()));
             sheet
                 .spawn(list(open, "leaf", 0.0, None))
                 .with_children(|l| {
-                    l.spawn(kit.write(kit.text(18.0).of(INK), page.text.get()));
+                    let ink = kit.text(18.0).of(INK);
+                    l.spawn(kit.told(ink, page.text.get(), wide - 2.0 * side));
                 });
         });
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::f32::consts::{FRAC_PI_2, PI};
+
+    #[test]
+    fn a_place_beyond_the_sheet_is_held_at_its_edge() {
+        let mark = |x, y| mark(Vec2::new(400.0, 300.0), 30.0, Vec2::new(x, y));
+        assert_eq!(mark(200.0, 90.0), (Vec2::new(200.0, 90.0), None));
+        assert_eq!(mark(-80.0, 90.0), (Vec2::new(30.0, 90.0), Some(-FRAC_PI_2)));
+        assert_eq!(mark(900.0, 90.0), (Vec2::new(370.0, 90.0), Some(FRAC_PI_2)));
+        assert_eq!(mark(200.0, -9.0), (Vec2::new(200.0, 30.0), Some(0.0)));
+        assert_eq!(mark(200.0, 999.0), (Vec2::new(200.0, 270.0), Some(PI)));
+    }
 }

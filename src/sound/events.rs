@@ -402,7 +402,13 @@ pub fn fortunes(
             Thing::Well => "potion",
             Thing::Shrine(_) => "shrine",
             Thing::Page(_) => "page",
-            Thing::Seal { .. } => "seal_break",
+            Thing::Seal { rouses, .. } => {
+                if !rouses.is_empty() {
+                    cues.write(Cue::say("warn").after(0.7));
+                    cues.write(Cue::at("quake", used.at).loud(0.5).after(0.8));
+                }
+                "seal_break"
+            }
             Thing::Chest { .. } => "chest",
             // The wheel falls into its bed as this ends.
             Thing::Gate { .. } => {

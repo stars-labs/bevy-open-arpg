@@ -4,12 +4,13 @@ use super::mind::{Patient, State};
 use super::{Curse, Foe, Mind, Role, kinds};
 use crate::GameState;
 use crate::actor::{Act, Body};
-use crate::arena::Arena;
+use crate::arena::{Arena, STEP};
 use crate::chapter::ChapterId;
 use crate::combat::{FEET, Vitals, What};
 use crate::hero::{Arsenal, ClassId};
 use crate::quest::{Speech, Voice, tale};
 use crate::world::{Ground, TALL, ViewRig, from_screen, place};
+use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 
 fn ring(count: usize, radius: f32) -> impl Iterator<Item = Vec2> {
@@ -65,6 +66,34 @@ fn a_pack_surrounds_the_hero_and_strikes_in_turns() {
     assert!((2..=4).contains(&most), "{most} at once");
     assert!(crowded * 50 < frames, "{crowded} of {frames} too close");
     assert!(widest > 3.4, "they only stand within {widest} radians");
+}
+
+#[test]
+fn announced_blows_of_a_pack_come_one_after_the_other() {
+    for (id, kind) in kinds() {
+        let loud = kind.attacks.iter().filter(|own| own.attack.tell);
+        let loud: Vec<&str> = loud.map(|own| own.attack.clip).collect();
+        if loud.is_empty() || kind.role == Role::Boss {
+            continue;
+        }
+        let mut arena = patient(Ground::flat(2));
+        let pack: Vec<Entity> = ring(5, 8.0).map(|at| arena.foe(id, at, 5)).collect();
+        let (mut last, mut begun) = (HashMap::new(), Vec::new());
+        for frame in 0..3_000 {
+            arena.step();
+            for foe in &pack {
+                let act = arena.get::<Act>(*foe);
+                let announced = act.deed().is_some_and(|deed| loud.contains(&deed.clip));
+                if announced && last.insert(*foe, act.serial()) != Some(act.serial()) {
+                    begun.push(frame as f32 * STEP);
+                }
+            }
+        }
+        let gaps = begun.windows(2).map(|pair| pair[1] - pair[0]);
+        let least = gaps.fold(f32::INFINITY, f32::min);
+        assert!(begun.len() >= 4, "{id} announces only {}", begun.len());
+        assert!(least > 0.8, "two of {id} within {least:.2} s");
+    }
 }
 
 #[test]

@@ -11,6 +11,8 @@
   #cache-card { padding: 6px 12px; }
   #cache-status { font-size: 12px; }
 }
+/* How far the world is, at the edge of the title. */
+#pack-strip { position: fixed; right: max(10px, env(safe-area-inset-right)); bottom: max(6px, env(safe-area-inset-bottom)); z-index: 20; margin: 0; padding: 3px 10px 6px; border-radius: 3px; background: linear-gradient(90deg, #c8924a var(--share), #2a2f38 0) 0 100% / 100% 2px no-repeat rgb(7 9 13 / .66); color: #b9ad99; font-size: 12px; line-height: 1.5; font-variant-numeric: tabular-nums; pointer-events: none; }
 #downloads-dialog { box-sizing: border-box; width: min(520px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow-y: auto; border: 1px solid #c8a05b; border-radius: 4px; padding: 26px; background: linear-gradient(#171d26, #0b0e13); color: #e9e0cf; font-family: inherit; box-shadow: 0 18px 60px #000; }
 #downloads-dialog:focus-visible { outline: none; }
 #downloads-dialog::backdrop { background: rgb(0 0 0 / .72); }

@@ -2,7 +2,7 @@
 
 use super::tale::Placing;
 use super::*;
-use crate::arena::Arena;
+use crate::arena::{Arena, STEP};
 use crate::chapter::ChapterId;
 use crate::dice::Dice;
 use crate::hero::{Arsenal, ClassId, Growth, Slot, needed};
@@ -76,13 +76,17 @@ fn seals(arena: &Arena) -> usize {
     arena.app.world().resource::<Journey>().seals
 }
 
-/// Metres on foot from here to every spot, half a metre apart.
-fn paces(ground: &Ground, from: Vec2) -> HashMap<IVec2, f32> {
+/// Metres on foot from here to every spot within so many steps, half a metre apart.
+pub fn paces(ground: &Ground, from: Vec2, most: f32) -> HashMap<IVec2, f32> {
     let spot = |node: IVec2| node.as_vec2() * 0.5;
     let start = (from * 2.0).round().as_ivec2();
     let mut found = HashMap::from_iter([(start, 0.0)]);
     let mut open = VecDeque::from([start]);
     while let Some(here) = open.pop_front() {
+        let metres = found[&here] + 0.5;
+        if metres > most {
+            break;
+        }
         for side in [IVec2::X, IVec2::NEG_X, IVec2::Y, IVec2::NEG_Y] {
             let next = here + side;
             let middle = (spot(here) + spot(next)) / 2.0;
@@ -90,7 +94,7 @@ fn paces(ground: &Ground, from: Vec2) -> HashMap<IVec2, f32> {
                 .iter()
                 .all(|at| ground.there(*at) && ground.fits(*at, 0.42));
             if free && !found.contains_key(&next) {
-                found.insert(next, found[&here] + 0.5);
+                found.insert(next, metres);
                 open.push_back(next);
             }
         }
@@ -111,7 +115,7 @@ fn the_story_leads_everywhere_on_foot_and_without_a_long_way_round() {
         let from = map.anchor("spawn").at();
         let low = goals.iter().fold(from, |low, goal| low.min(goal.1)) - 16.0;
         let high = goals.iter().fold(from, |high, goal| high.max(goal.1)) + 16.0;
-        let found = paces(&ground_of(chapter, low, high), from);
+        let found = paces(&ground_of(chapter, low, high), from, f32::INFINITY);
         let mut long = Vec::new();
         for (name, at, reach) in goals {
             let beside = found
@@ -128,6 +132,59 @@ fn the_story_leads_everywhere_on_foot_and_without_a_long_way_round() {
             }
         }
         assert!(long.is_empty(), "{chapter:?}: {long:?}");
+    }
+}
+
+#[test]
+fn the_ground_breaks_open_before_the_dead_come_out_of_it() {
+    let roused = |arena: &mut Arena| -> Vec<Vec2> {
+        let world = arena.app.world_mut();
+        let mut foes = world.query::<(&Foe, &Vitals, &Transform)>();
+        let ours = foes.iter(world);
+        ours.filter(|(foe, own, _)| foe.pack == things::ROUSED_PACK && own.life > 0.0)
+            .map(|(_, _, place)| place.translation.xz())
+            .collect()
+    };
+    for chapter in ChapterId::ALL {
+        let mut arena = Arena::on_map(ClassId::Warden, 5, chapter, 7);
+        arena.get_up();
+        arena.change::<Vitals>(arena.hero, |own| own.elusive = f32::INFINITY);
+        let mut seals = 0;
+        for placing in &tale(chapter).things {
+            let Thing::Seal { guard, rouses, .. } = &placing.what else {
+                continue;
+            };
+            if rouses.is_empty() {
+                continue;
+            }
+            seals += 1;
+            beat(&mut arena, guard);
+            go_and_use(&mut arena, placing.at);
+            let world = arena.app.world_mut();
+            let shown = world.query::<&things::Roused>().iter(world).next();
+            let spots = shown.expect("the ground stirs").spots.clone();
+            assert_eq!(spots.len(), rouses.len());
+            let mut time = 0.0;
+            while roused(&mut arena).is_empty() {
+                arena.step();
+                time += STEP;
+                assert!(time < 5.0, "nobody comes out at {}", placing.at);
+            }
+            assert!(time > 1.8, "{}: they come after {time:.1} s", placing.at);
+            let there = roused(&mut arena);
+            assert_eq!(there.len(), spots.len());
+            for at in &there {
+                let near = spots.iter().any(|spot| spot.distance(*at) < 0.7);
+                assert!(
+                    near,
+                    "{}: one comes out at {at} beside {spots:?}",
+                    placing.at
+                );
+            }
+            arena.strike_down(|_| true);
+            arena.run(0.5);
+        }
+        assert!(seals > 0, "no seal of {chapter:?} rouses anybody");
     }
 }
 
@@ -334,7 +391,7 @@ fn nobody_is_caught_where_a_click_leads_nowhere() {
         let ground = ground_of(chapter, low - 48.0, high + 48.0);
         let spot = |node: IVec2| node.as_vec2() * 0.5;
         let inside = |node: &IVec2| spot(*node).cmpge(low).all() && spot(*node).cmple(high).all();
-        let reached = paces(&ground, from);
+        let reached = paces(&ground, from, f32::INFINITY);
         let mut nodes: Vec<IVec2> = reached.keys().copied().filter(inside).collect();
         nodes.sort_by_key(|node| (node.x, node.y));
         let mut dice = Dice::new(5);

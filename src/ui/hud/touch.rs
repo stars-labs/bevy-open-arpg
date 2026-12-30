@@ -3,8 +3,10 @@
 
 use crate::Page;
 use crate::hero::{Arsenal, Class, ClassId, Hero, Slot};
-use crate::input::{Intent, Press};
+use crate::input::{Intent, Press, Sight};
+use crate::settings::Lesson;
 use crate::ui::hud::bar::{self, Flat, Learned, LevelNumber, Mark, Tells, Tide};
+use crate::ui::hud::hint::Teaches;
 use crate::ui::look::{BONE, Fill, Form, Ink, Look, around, row, spot};
 use crate::ui::motion::Comes;
 use crate::ui::paint::{Fade, Feed};
@@ -48,16 +50,29 @@ struct Thumb {
     finger: Option<u64>,
     from: Vec2,
     at: Vec2,
-    /// Whether it was ever used: until then the stick is shown faintly.
+    /// It walks, or rests there: it is no finger that taps on somebody.
+    leads: bool,
+    /// Whether it has ever walked: until then the stick is shown faintly.
     known: bool,
+}
+
+/// A finger that went down on the world: how long ago, and whether it has moved.
+struct Finger {
+    id: u64,
+    age: f32,
+    moved: bool,
 }
 
 /// How far the thumb moves for a full run, and before it means anything.
 const FULL: f32 = 46.0;
-const STILL: f32 = 7.0;
+const STILL: f32 = 8.0;
+/// Seconds until a finger that does not move rests on the stick, and until it is no tap any
+/// more.
+const RESTS: f32 = 0.14;
+const TAP: f32 = 0.4;
 
 #[derive(Component)]
-struct Stick;
+pub struct Stick;
 
 #[derive(Component)]
 struct Knob;
@@ -91,6 +106,7 @@ pub fn build(root: &mut ChildSpawnerCommands, look: &Look, form: &Form, class: &
         UiTransform::from_translation(Val2::px(rest(form).x, rest(form).y)),
         Fade(0.0),
         Stick,
+        Teaches(Lesson::Walk),
     ))
     .with_children(|s| {
         let middle = Vec2::splat(side / 2.0);
@@ -137,23 +153,26 @@ pub fn build(root: &mut ChildSpawnerCommands, look: &Look, form: &Form, class: &
         let piece = look.known(frame);
         let whole = piece.size.x * k;
         let glass = piece.spot("glass").z * k + 1.0;
-        root.spawn((
+        let mut button = root.spawn((
             Name::new("Grip"),
             around(at, whole / 2.0),
             grip,
             Sinks,
             Comes::from(30.0, 30.0).after(i as f32 * 0.02),
-        ))
-        .with_children(|b| {
+        ));
+        button.with_children(|b| {
             let middle = Vec2::splat(whole / 2.0);
             bar::socket(b, look, middle, glass, slot, 17.0, ());
             b.spawn(look.scaled(frame, middle, k));
         });
+        if grip == Grip::Strike {
+            button.insert(Teaches(Lesson::Strike));
+        }
     }
     // Evasion with its two marks, and the flask with its number.
-    for (grip, sign, at) in [
-        (Grip::Evade, "evade", arc(176.0, 106.0)),
-        (Grip::Flask, "flask", arc(183.0, 164.0)),
+    for (grip, sign, at, lesson) in [
+        (Grip::Evade, "evade", arc(176.0, 106.0), Lesson::Evade),
+        (Grip::Flask, "flask", arc(183.0, 164.0), Lesson::Flask),
     ] {
         let k = 0.70;
         let whole = look.known("round_m").size.x * k;
@@ -162,6 +181,7 @@ pub fn build(root: &mut ChildSpawnerCommands, look: &Look, form: &Form, class: &
             around(at, whole / 2.0),
             grip,
             Sinks,
+            Teaches(lesson),
             Comes::from(30.0, 30.0).after(0.1),
         ))
         .with_children(|b| {
@@ -282,13 +302,16 @@ const PINCH: f32 = 26.0;
 
 /// Turns fingers into wishes, after the keys and the mouse have been read.
 fn steer(
+    time: Res<Time<Real>>,
     form: Res<Form>,
     page: Res<State<Page>>,
     windows: Query<&Window, With<PrimaryWindow>>,
     touches: Res<Touches>,
     grips: Query<(&Grip, &ComputedNode, &UiGlobalTransform)>,
     under: Res<crate::ui::press::Under>,
+    sight: Sight,
     mut pressed: MessageReader<Pressed>,
+    mut fingers: Local<Vec<Finger>>,
     mut thumb: ResMut<Thumb>,
     mut intent: ResMut<Intent>,
 ) {
@@ -297,6 +320,7 @@ fn steer(
     }
     if !form.touch || *page.get() != Page::None {
         thumb.finger = None;
+        fingers.clear();
         return;
     }
     let Ok(window) = windows.single() else {
@@ -329,18 +353,34 @@ fn steer(
             continue;
         }
         let start = touch.start_position() / form.scale;
-        let free = under.node.is_none();
         let left = start.x < form.size.x * 0.46 && start.y > form.size.y * 0.30;
-        if new && thumb.finger.is_none() && left && free {
-            thumb.finger = Some(touch.id());
-            thumb.known = true;
-            // Near the edge the stick makes room for itself.
-            let room = 62.0;
-            thumb.from = start.clamp(Vec2::splat(room), form.size - Vec2::splat(room));
+        if new && under.node.is_none() {
+            fingers.push(Finger {
+                id: touch.id(),
+                age: 0.0,
+                moved: false,
+            });
+            if thumb.finger.is_none() && left {
+                thumb.finger = Some(touch.id());
+                thumb.leads = false;
+                // Near the edge the stick makes room for itself.
+                let room = 62.0;
+                thumb.from = start.clamp(Vec2::splat(room), form.size - Vec2::splat(room));
+            }
         }
+        // The others went down on a page or a button.
+        let Some(finger) = fingers.iter_mut().find(|finger| finger.id == touch.id()) else {
+            continue;
+        };
+        if !new {
+            // A slow frame does not make a tap a long one.
+            finger.age += time.delta_secs().min(0.1);
+        }
+        finger.moved |= touch.distance().length() > STILL * form.scale;
         if thumb.finger == Some(touch.id()) {
             thumb.at = touch.position() / form.scale;
-        } else if free {
+            thumb.leads |= finger.moved || finger.age > RESTS;
+        } else {
             loose.push(touch);
         }
     }
@@ -350,6 +390,19 @@ fn steer(
         let before = one.previous_position().distance(two.previous_position());
         intent.zoom += (now - before) / form.scale / PINCH;
     }
+    // A finger that comes and goes means what lies under it, as a click does.
+    for touch in touches.iter_just_released() {
+        let gone = fingers.iter().position(|finger| finger.id == touch.id());
+        let Some(finger) = gone.map(|i| fingers.swap_remove(i)) else {
+            continue;
+        };
+        if !finger.moved && finger.age < TAP {
+            intent.main = Press::TAP;
+            intent.tap = true;
+            (intent.ray, intent.aim) = sight.through(touch.position());
+        }
+    }
+    fingers.retain(|finger| touches.get_pressed(finger.id).is_some());
     let Some(finger) = thumb.finger else {
         return;
     };
@@ -366,6 +419,7 @@ fn steer(
         way -= pull;
     }
     if way.length() > STILL {
+        thumb.known = true;
         let strength = (way.length() / FULL).clamp(0.35, 1.0);
         let way = way.normalize() * strength;
         intent.walk = from_screen(Vec3::new(way.x, 0.0, way.y)).xz();
@@ -380,7 +434,7 @@ fn follow_thumb(
     mut sticks: Query<(&mut UiTransform, &mut Fade), With<Stick>>,
     mut knobs: Query<&mut UiTransform, (With<Knob>, Without<Stick>)>,
 ) {
-    let held = thumb.finger.is_some();
+    let held = thumb.finger.is_some() && thumb.leads;
     let goal = match (held, thumb.known) {
         (true, _) => 0.92,
         (false, true) => 0.0,

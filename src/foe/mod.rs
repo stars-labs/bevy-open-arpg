@@ -179,8 +179,19 @@ pub struct Around<'a> {
 }
 
 impl Around<'_> {
-    /// Everybody comes out in a direction of their own, where feet lead to the hero. The
-    /// place says where the middle is and how strong they are.
+    /// A spot for each of so many: in a direction of its own, where feet lead to the hero.
+    pub fn spots(&self, dice: &mut Dice, middle: Vec2, count: usize) -> Vec<Vec2> {
+        let begin = dice.between(0.0, std::f32::consts::TAU);
+        let spot = |i: usize| {
+            let angle = begin + i as f32 / count as f32 * std::f32::consts::TAU;
+            let at = middle + Vec2::from_angle(angle) * self.reach;
+            self.trail.free_near(self.ground, at, 0.5)
+        };
+        (0..count).map(spot).collect()
+    }
+
+    /// Everybody comes out at a spot of their own. The place says where the middle is and how
+    /// strong they are.
     pub fn emerge(
         &self,
         commands: &mut Commands,
@@ -189,17 +200,25 @@ impl Around<'_> {
         place: Place,
         emerged: &mut MessageWriter<Emerged>,
     ) {
-        let begin = dice.between(0.0, std::f32::consts::TAU);
-        for (i, id) in who.iter().enumerate() {
-            let angle = begin + i as f32 / who.len() as f32 * std::f32::consts::TAU;
-            let way = Vec2::from_angle(angle);
-            let at = self
-                .trail
-                .free_near(self.ground, place.at + way * self.reach, 0.5);
-            let facing = (-way.x).atan2(-way.y);
+        let spots = self.spots(dice, place.at, who.len());
+        self.come_out(commands, dice, who, &spots, place, emerged);
+    }
+
+    /// The same at spots that have been chosen before.
+    pub fn come_out(
+        &self,
+        commands: &mut Commands,
+        dice: &mut Dice,
+        who: &[String],
+        spots: &[Vec2],
+        place: Place,
+        emerged: &mut MessageWriter<Emerged>,
+    ) {
+        for (id, at) in who.iter().zip(spots.iter().copied()) {
+            let inwards = place.at - at;
             let own = Place {
                 at,
-                facing,
+                facing: inwards.x.atan2(inwards.y),
                 ..place
             };
             let one = spawn(commands, dice, self.ground, id, own);

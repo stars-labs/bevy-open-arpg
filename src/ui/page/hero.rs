@@ -6,7 +6,7 @@ use crate::hero::{LAST_LEVEL, Sheet, Stat, Virtue, needed};
 use crate::lang::{L, Lang};
 use crate::loot::{Item, Place, ROOM, Rarity};
 use crate::ui::hud::bar::centred;
-use crate::ui::look::{BONE, DIM, EMBER, FAINT, Fill, GOLD, column, row, spot};
+use crate::ui::look::{BONE, DIM, EMBER, FAINT, Fill, GOLD, column, haze, row, spot};
 use crate::ui::paint::Feed;
 use crate::ui::parts::{Kit, gilded};
 use crate::ui::press::{Act, Pick, Second};
@@ -44,7 +44,7 @@ pub fn draw(root: &mut ChildSpawnerCommands, open: &Open) {
     let level = tip::level_words(growth.level);
     if form.touch {
         let below = if form.tall() {
-            306.0
+            309.0
         } else {
             form.size.y - 26.0
         };
@@ -64,7 +64,8 @@ pub fn draw(root: &mut ChildSpawnerCommands, open: &Open) {
                 kit.write(kit.title(34.0).lit().one_line(), class.name.get()),
                 gilded(),
             ));
-            names.spawn(kit.write(
+            // A halo or a blade may be behind it.
+            names.spawn(shade()).with_child(kit.write(
                 kit.text(17.0).of(DIM).lit().one_line(),
                 format!("{level} · {}", class.role.get()),
             ));
@@ -97,14 +98,16 @@ pub fn draw(root: &mut ChildSpawnerCommands, open: &Open) {
                 ..default()
             })
             .with_children(|bar| {
+                // Its channel is closed at the back: what fills it lies on it.
+                bar.spawn(kit.frame("track"));
                 bar.spawn((
                     spot(10.0, 7.0, wide - 20.0, 8.0),
                     kit.gauge(Fill::Learning),
-                    Feed([1.0, share, share, 0.0, 0.0, 0.0, 0.0, 0.7]),
+                    Feed([1.0, share, share, 0.0, 0.0, 0.0, 0.0, 0.0]),
                 ));
-                bar.spawn(kit.frame("track"));
             });
-            xp.spawn(kit.write(kit.text(15.0).of(DIM).lit().one_line(), words));
+            xp.spawn(shade())
+                .with_child(kit.write(kit.text(15.0).of(DIM).lit().one_line(), words));
         });
     }
 
@@ -119,7 +122,7 @@ pub fn draw(root: &mut ChildSpawnerCommands, open: &Open) {
     let both = !form.touch;
     block(root, &kit, sheet_at, kit.of(10.0, 6.0), |c, room| {
         let holds = |head: &mut ChildSpawnerCommands| {
-            head.spawn(row(kit.of(18.0, 10.0))).with_children(|r| {
+            head.spawn(row(kit.of(18.0, 8.0))).with_children(|r| {
                 purse(r, &kit, gear.gold);
                 let full = gear.bag.len() >= ROOM;
                 r.spawn(
@@ -148,9 +151,9 @@ pub fn draw(root: &mut ChildSpawnerCommands, open: &Open) {
                     head,
                     &[
                         (L("行囊", "Bag"), side == 0, of(0)),
-                        (L("属性", "Virtues"), side == 1, of(1)),
+                        (L("属性", "Stats"), side == 1, of(1)),
                     ],
-                    92.0,
+                    76.0,
                 );
                 holds(head);
             });
@@ -175,7 +178,7 @@ pub fn draw(root: &mut ChildSpawnerCommands, open: &Open) {
             let may = item.fits(class.id) && item.level <= growth.level;
             let deeds = vec![
                 (L("穿戴", "Wear"), Act::Wish(Wish::Wear(index)), may),
-                (L("丢弃", "Throw away"), throw(item, index), true),
+                (L("丢弃", "Drop"), throw(item, index), true),
             ];
             picked(root, open, &Tip::Bag(index, Use::Wear), deeds);
         }
@@ -192,13 +195,22 @@ pub fn draw(root: &mut ChildSpawnerCommands, open: &Open) {
     }
 }
 
+/// A dark breath behind a line that stands before the hero.
+fn shade() -> impl Bundle {
+    let node = Node {
+        padding: UiRect::horizontal(Val::Px(10.0)),
+        ..default()
+    };
+    (node, haze(0.66, 12.0))
+}
+
 /// Throwing a thing on the ground; a legend is asked for first.
 fn throw(item: &Item, index: usize) -> Act {
     let act = Act::Wish(Wish::Discard(index));
     if item.rarity == Rarity::Legendary {
         let words = L(
-            "把这件传说装备丢在地上？",
-            "Throw this legendary piece on the ground?",
+            "把这件传奇装备丢在地上？",
+            "Drop this legendary item on the ground?",
         );
         Act::Ask(Box::new(act), words)
     } else {
@@ -278,10 +290,11 @@ pub fn bag(
         return;
     };
     let gap = kit.of(6.0, 5.0);
-    let columns = if form.tall() { 6 } else { 8 };
-    let size = ((room.x - gap * (columns as f32 - 1.0)) / columns as f32).floor();
+    // On a phone as many side by side as leave each the size of a fingertip.
+    let columns = kit.of(8.0, ((room.x + gap) / 53.0).floor());
+    let size = ((room.x - gap * (columns - 1.0)) / columns).floor();
     // All of it is seen on a desk; on a phone it is moved.
-    let rows = ROOM.div_ceil(columns) as f32;
+    let rows = (ROOM as f32 / columns).ceil();
     let whole = Vec2::new(room.x, rows * (size + gap) - gap);
     let place = list(open, "bag", 0.0, (!form.touch).then_some(whole));
     parent.spawn(place).with_children(|l| {
@@ -328,7 +341,7 @@ pub fn bag(
 pub fn sell(item: &Item, index: usize) -> Act {
     let act = Act::Wish(Wish::Sell(index));
     if item.rarity == Rarity::Legendary {
-        let words = L("卖掉这件传说装备？", "Sell this legendary piece?");
+        let words = L("卖掉这件传奇装备？", "Sell this legendary item?");
         Act::Ask(Box::new(act), words)
     } else {
         act
@@ -359,9 +372,9 @@ fn numbers(parent: &mut ChildSpawnerCommands, kit: &Kit, open: &Open, sheet: &Sh
                 ("heart", L("生命", "Life"), tip::number(most), Stat::Life),
                 (
                     "guard",
-                    L("减伤", "Armour"),
+                    L("减伤", "Damage reduction"),
                     tip::share(sheet.armour(class, level)),
-                    Stat::Armour,
+                    Stat::Guard,
                 ),
             ];
             for (sign, name, value, stat) in great {
@@ -389,6 +402,12 @@ fn numbers(parent: &mut ChildSpawnerCommands, kit: &Kit, open: &Open, sheet: &Sh
         (Stat::LifeOnHit, tip::number(own(Stat::LifeOnHit))),
         (Stat::LifeOnKill, tip::number(own(Stat::LifeOnKill))),
     ];
+    // Upright there is room for one below the other.
+    let (lines, gap) = if kit.form.tall() {
+        (all.len(), 7.0)
+    } else {
+        (all.len() / 2, 0.0)
+    };
     parent
         .spawn(Node {
             column_gap: Val::Px(kit.of(34.0, 20.0)),
@@ -396,14 +415,14 @@ fn numbers(parent: &mut ChildSpawnerCommands, kit: &Kit, open: &Open, sheet: &Sh
             ..default()
         })
         .with_children(|r| {
-            for half in all.chunks(all.len() / 2) {
+            for part in all.chunks(lines) {
                 r.spawn(Node {
                     flex_grow: 1.0,
                     flex_basis: Val::Px(0.0),
-                    ..column(0.0)
+                    ..column(gap)
                 })
                 .with_children(|c| {
-                    for (stat, value) in half {
+                    for (stat, value) in part {
                         let colour = if *stat != Stat::Crit
                             && *stat != Stat::CritSize
                             && own(*stat) == 0.0
@@ -443,10 +462,10 @@ fn short(stat: Stat) -> L {
         Stat::CritSize => L("暴击伤害", "Crit damage"),
         Stat::Haste => L("攻击速度", "Attack speed"),
         Stat::Skill => L("技能伤害", "Skill damage"),
-        Stat::Cooling => L("冷却缩减", "Cooldown"),
+        Stat::Cooling => L("冷却缩减", "Cooldown reduction"),
         Stat::Flow => L("资源获取", "Resource gain"),
-        Stat::Speed => L("移动速度", "Movement"),
-        Stat::Evade => L("闪避恢复", "Evasion"),
+        Stat::Speed => L("移动速度", "Movement speed"),
+        Stat::Evade => L("闪避恢复", "Dodge recovery"),
         Stat::LifeOnHit => L("命中回复", "Life per hit"),
         Stat::LifeOnKill => L("击杀回复", "Life per kill"),
         _ => stat.name(),

@@ -1,9 +1,10 @@
 //! Solid things that fly, fall and stay for a moment: rubble, arrows, a blade from the
 //! sky, a burning rock. They are pieces of the kit.
 
+use super::ice::Ice;
 use crate::actor::CARRIED;
 use crate::world::{Ground, KitMaterial, KitMeshes, KitRules, WorldMaterials};
-use bevy::light::NotShadowCaster;
+use bevy::light::{NotShadowCaster, NotShadowReceiver};
 use bevy::mesh::MeshTag;
 use bevy::prelude::*;
 
@@ -60,10 +61,11 @@ pub struct Workshop<'w> {
     forms: Res<'w, KitMeshes>,
     rules: Res<'w, KitRules>,
     materials: Res<'w, WorldMaterials>,
+    ice: Res<'w, Ice>,
 }
 
 impl Workshop<'_> {
-    /// The looks of a piece; it is no part of the world that opens before the hero.
+    /// The looks of a piece; unlike those of the world it never gives way before the hero.
     pub fn piece(&self, name: &str) -> (Mesh3d, MeshMaterial3d<KitMaterial>, MeshTag) {
         (
             Mesh3d(self.forms.form(&self.rules, name)),
@@ -72,26 +74,33 @@ impl Workshop<'_> {
         )
     }
 
-    pub fn put(&self, commands: &mut Commands, name: &str, place: Transform, prop: Prop) -> Entity {
-        let hidden = prop.wait > 0.0;
-        commands
-            .spawn((
-                self.piece(name),
-                place,
-                Prop {
-                    size: place.scale,
-                    ..prop
-                },
-                if hidden {
-                    Visibility::Hidden
-                } else {
-                    Visibility::Visible
-                },
-                NotShadowCaster,
-                DespawnOnExit(crate::GameState::Playing),
-            ))
-            .id()
+    pub fn put(&self, commands: &mut Commands, name: &str, place: Transform, prop: Prop) {
+        throw(commands, self.piece(name), place, prop);
     }
+
+    /// A piece that is made of ice.
+    pub fn freeze(&self, commands: &mut Commands, name: &str, place: Transform, prop: Prop) {
+        let form = Mesh3d(self.forms.form(&self.rules, name));
+        let looks = (form, MeshMaterial3d(self.ice.0.clone()), NotShadowReceiver);
+        throw(commands, looks, place, prop);
+    }
+}
+
+fn throw(commands: &mut Commands, looks: impl Bundle, place: Transform, prop: Prop) {
+    let sight = if prop.wait > 0.0 {
+        Visibility::Hidden
+    } else {
+        Visibility::Visible
+    };
+    let size = place.scale;
+    commands.spawn((
+        looks,
+        place,
+        Prop { size, ..prop },
+        sight,
+        NotShadowCaster,
+        DespawnOnExit(crate::GameState::Playing),
+    ));
 }
 
 pub fn move_props(

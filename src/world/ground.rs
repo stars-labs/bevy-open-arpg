@@ -321,31 +321,55 @@ impl Ground {
 
     /// Whether a body can walk the straight line.
     pub fn clear_way(&self, from: Vec2, to: Vec2, radius: f32) -> bool {
+        self.clear_past(from, to, radius, &[])
+    }
+
+    fn clear_past(&self, from: Vec2, to: Vec2, radius: f32, others: &Others) -> bool {
         let line = to - from;
         let count = (line.length() / CELL).ceil().max(1.0);
-        (1..=count as usize).all(|i| self.fits(from + line * (i as f32 / count), radius))
+        (1..=count as usize)
+            .all(|i| self.fits_among(from + line * (i as f32 / count), radius, others))
+    }
+
+    /// Whether a body fits between others, who give way a little.
+    fn fits_among(&self, at: Vec2, radius: f32, others: &Others) -> bool {
+        let clear = |(spot, wide): &(Vec2, f32)| spot.distance(at) > (wide + radius) * 0.9;
+        self.fits(at, radius) && others.iter().all(clear)
     }
 
     /// Way around obstacles as corner points, the goal last. Goes to the
     /// closest reachable place when the goal itself cannot be reached.
     pub fn path(&self, from: Vec2, to: Vec2, radius: f32) -> Vec<Vec2> {
-        let (way, shut_in) = self.search(from, to, radius, false);
+        self.path_past(from, to, radius, &[])
+    }
+
+    /// The same around others who stand there.
+    pub fn path_past(&self, from: Vec2, to: Vec2, radius: f32, others: &Others) -> Vec<Vec2> {
+        let (way, shut_in) = self.search(from, to, radius, others, false);
         if !shut_in {
             return way;
         }
         // Feet slide through gaps in which no spot of the grid leaves room for the body, and
         // so get behind an altar where the grid knows no way out.
-        let (slid, _) = self.search(from, to, radius, true);
+        let (slid, _) = self.search(from, to, radius, others, true);
         let gap = |way: &[Vec2]| way.last().unwrap_or(&from).distance(to);
         if gap(&slid) < gap(&way) { slid } else { way }
     }
 
     /// The way over a grid, and whether it ends early because all sides are shut. With
     /// `slide` feet try how far they get where a spot leaves too little room.
-    fn search(&self, from: Vec2, to: Vec2, radius: f32, slide: bool) -> (Vec<Vec2>, bool) {
+    fn search(
+        &self,
+        from: Vec2,
+        to: Vec2,
+        radius: f32,
+        others: &Others,
+        slide: bool,
+    ) -> (Vec<Vec2>, bool) {
         const LIMIT: usize = 9_000;
-        let goal = self.free_near(to, radius);
-        if self.clear_way(from, goal, radius) {
+        let fits = |at: Vec2, radius: f32| self.fits_among(at, radius, others);
+        let goal = closest(to, |spot| fits(*spot, radius)).unwrap_or(to);
+        if self.clear_past(from, goal, radius, others) {
             return (vec![goal], false);
         }
         let guess = |at: Vec2| {
@@ -379,25 +403,16 @@ impl Ground {
             if seen > LIMIT {
                 break;
             }
-            for (dx, dy, price) in [
-                (1, 0, 10),
-                (-1, 0, 10),
-                (0, 1, 10),
-                (0, -1, 10),
-                (1, 1, 14),
-                (1, -1, 14),
-                (-1, 1, 14),
-                (-1, -1, 14),
-            ] {
+            for (dx, dy, price) in STEPS {
                 let next = here + IVec2::new(dx, dy);
-                let total = cost + price;
+                let total = cost + price as i32;
                 if best.get(&next).is_some_and(|(known, ..)| *known <= total) {
                     continue;
                 }
                 let mut there = next.as_vec2() * GRAIN;
-                if !self.fits(there, radius) || !self.fits((at + there) / 2.0, radius) {
+                if !fits(there, radius) || !fits((at + there) / 2.0, radius) {
                     let aside = GRAIN / 2.0;
-                    if !slide || !self.fits(there, radius - aside) {
+                    if !slide || !fits(there, radius - aside) {
                         continue;
                     }
                     let end = self.walk(at, there - at, radius);
@@ -421,19 +436,25 @@ impl Ground {
         if arrived {
             corners.push(goal);
         }
-        let way = self.straighten(from, corners, radius);
+        let way = self.straighten(from, corners, radius, others);
         (way, !arrived && seen <= LIMIT)
     }
 
     /// Drops every corner that can be skipped in a straight line.
-    fn straighten(&self, from: Vec2, corners: Vec<Vec2>, radius: f32) -> Vec<Vec2> {
+    fn straighten(
+        &self,
+        from: Vec2,
+        corners: Vec<Vec2>,
+        radius: f32,
+        others: &Others,
+    ) -> Vec<Vec2> {
         let mut way = Vec::new();
         let (mut here, mut next) = (from, 0);
         while next < corners.len() {
             let mut far = next;
             let mut probe = corners.len() - 1;
             while probe > next {
-                if self.clear_way(here, corners[probe], radius) {
+                if self.clear_past(here, corners[probe], radius, others) {
                     far = probe;
                     break;
                 }
@@ -452,8 +473,22 @@ fn nearest_in_cell(cell: IVec2, at: Vec2) -> Vec2 {
     at.clamp(low, low + CELL)
 }
 
+/// Others who stand on the ground: where, and half their width.
+pub type Others = [(Vec2, f32)];
+
 /// Metres between the spots a way is searched over.
 const GRAIN: f32 = 0.5;
+/// The steps from one spot to the next, and what each costs.
+const STEPS: [(i32, i32, u16); 8] = [
+    (1, 0, 10),
+    (-1, 0, 10),
+    (0, 1, 10),
+    (0, -1, 10),
+    (1, 1, 14),
+    (1, -1, 14),
+    (-1, 1, 14),
+    (-1, -1, 14),
+];
 /// So many spots are no room but a gap between stones.
 const GAP: usize = 100;
 
@@ -483,8 +518,10 @@ impl Trail {
     const GRAIN: f32 = 0.5;
     const SIDE: i32 = 120;
     const FAR: u16 = u16::MAX;
+    /// Metres the hero may have gone since the steps were counted.
+    const STALE: f32 = 2.5;
     /// Half the width of whoever goes there; [`Room`] knows it too.
-    const BODY: f32 = 0.42;
+    pub const BODY: f32 = 0.42;
 
     pub fn refresh(&mut self, ground: &Ground, target: Vec2) {
         let middle = (target / Self::GRAIN).round().as_ivec2();
@@ -501,16 +538,7 @@ impl Trail {
             if self.steps[index(here)] < cost || cost > 1_400 {
                 continue;
             }
-            for (dx, dy, price) in [
-                (1, 0, 10),
-                (-1, 0, 10),
-                (0, 1, 10),
-                (0, -1, 10),
-                (1, 1, 14),
-                (1, -1, 14),
-                (-1, 1, 14),
-                (-1, -1, 14),
-            ] {
+            for (dx, dy, price) in STEPS {
                 let next = here + IVec2::new(dx, dy);
                 if next.min_element() < 0 || next.max_element() >= Self::SIDE {
                     continue;
@@ -564,6 +592,69 @@ impl Trail {
             self.cost(node) != Self::FAR && ground.clear_way(at, spot, Self::BODY * 0.95)
         };
         self.shut_in || nodes.any(joined)
+    }
+
+    /// The way the hero has to go to a place, as corner points: the same steps read
+    /// backwards. Where no feet get to, it ends beside it, on the side with the shorter way.
+    pub fn lead(&self, ground: &Ground, from: Vec2, to: Vec2) -> Vec<Vec2> {
+        if ground.clear_way(from, to, Self::BODY) {
+            return vec![to];
+        }
+        let goal = (to / Self::GRAIN).round().as_ivec2();
+        let local = goal - self.corner;
+        let outside = local.min_element() < 1 || local.max_element() >= Self::SIDE - 1;
+        // Behind an altar into which feet have slid these steps know no way out.
+        if self.shut_in || outside || self.target().distance(from) > Self::STALE {
+            return ground.path(from, to, Self::BODY);
+        }
+        let spot = |node: IVec2| node.as_vec2() * Self::GRAIN;
+        let beside = (-1..=1).flat_map(|y| (-1..=1).map(move |x| goal + IVec2::new(x, y)));
+        let joined = beside
+            .filter(|node| self.cost(*node) != Self::FAR)
+            .filter(|node| ground.clear_way(spot(*node), to, Self::BODY))
+            .min_by_key(|node| self.cost(*node));
+        let mut way = Vec::new();
+        way.extend(joined.map(|_| to));
+        let mut here = joined.unwrap_or_else(|| self.beside(to));
+        let start = self.corner + Self::SIDE / 2;
+        while here != start {
+            way.push(spot(here));
+            let before = STEPS.into_iter().map(|(x, y, price)| {
+                let other = here + IVec2::new(x, y);
+                (other, self.cost(other).saturating_add(price))
+            });
+            // The step that led here: a gap between two spots with room can be too narrow.
+            let led = before
+                .filter(|(_, cost)| *cost == self.cost(here))
+                .map(|(other, _)| other)
+                .find(|other| {
+                    let middle = (spot(here) + spot(*other)) / 2.0;
+                    *other == start || ground.fits(middle, Self::BODY)
+                });
+            let Some(before) = led else { break };
+            here = before;
+        }
+        way.reverse();
+        ground.straighten(from, way, Self::BODY, &[])
+    }
+
+    /// Of the spots that feet get to and that lie about as close to a place as the closest, the
+    /// one with the shortest way.
+    fn beside(&self, at: Vec2) -> IVec2 {
+        let nodes = || {
+            let all = self.steps.iter().enumerate();
+            all.filter(|(_, cost)| **cost != Self::FAR)
+                .map(|(i, cost)| {
+                    let node =
+                        self.corner + IVec2::new(i as i32 % Self::SIDE, i as i32 / Self::SIDE);
+                    ((node.as_vec2() * Self::GRAIN).distance(at), *cost, node)
+                })
+        };
+        let least = nodes().map(|(gap, ..)| gap).fold(f32::INFINITY, f32::min);
+        nodes()
+            .filter(|(gap, ..)| *gap <= least + Self::GRAIN)
+            .min_by_key(|(_, cost, _)| *cost)
+            .map_or(self.corner + Self::SIDE / 2, |(.., node)| node)
     }
 
     /// The closest place where a body fits and from which feet lead to the hero: whoever

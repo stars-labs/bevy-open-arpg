@@ -9,6 +9,14 @@ use bevy::render::render_resource::{
     TextureViewDescriptor, TextureViewDimension,
 };
 
+/// Side of the largest picture of a figure or a surface that goes to the graphics card. The web
+/// page brings none larger: `tools/textures/small.py` makes them for it.
+pub const SIDE: usize = if cfg!(target_arch = "wasm32") {
+    512
+} else {
+    1024
+};
+
 /// The side of a picture that was halved until it is not larger than `most`.
 pub fn halved(mut side: usize, most: usize) -> usize {
     while side > most {
@@ -134,6 +142,8 @@ pub fn texture(bytes: Vec<u8>, srgb: bool, side: usize, layers: Option<usize>) -
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy::image::{CompressedImageFormats, ImageType};
+    use std::path::{Path, PathBuf};
 
     fn plain(side: usize) -> Image {
         Image::new_fill(
@@ -147,6 +157,86 @@ mod tests {
             TextureFormat::Rgba8UnormSrgb,
             RenderAssetUsages::MAIN_WORLD,
         )
+    }
+
+    /// Every JPEG picture below a folder of `assets/`.
+    fn pictures(folder: &Path, all: &mut Vec<PathBuf>) {
+        for entry in std::fs::read_dir(folder).expect("a folder") {
+            let path = entry.expect("an entry").path();
+            if path.is_dir() {
+                pictures(&path, all);
+            } else if path.extension().is_some_and(|end| end == "jpg") {
+                all.push(path);
+            }
+        }
+    }
+
+    /// Means of the fields of a board that is laid over a picture; those of colours as light.
+    fn board(path: &Path) -> (usize, Vec<f32>) {
+        const FIELDS: usize = 32;
+        let name = path.file_stem().and_then(|name| name.to_str());
+        let colours = name.is_some_and(|name| name.ends_with("_c") || name.ends_with("_a"));
+        let bend = if colours { 2.2 } else { 1.0 };
+        let light: [f32; 256] = std::array::from_fn(|v| (v as f32 / 255.0).powf(bend));
+        let picture = Image::from_buffer(
+            &std::fs::read(path).expect("a file"),
+            ImageType::Extension("jpg"),
+            CompressedImageFormats::NONE,
+            true,
+            ImageSampler::Default,
+            RenderAssetUsages::MAIN_WORLD,
+        );
+        let picture = picture.expect("a picture");
+        let side = picture.width() as usize;
+        let field = side / FIELDS;
+        let mut sums = vec![0.0; FIELDS * FIELDS * 3];
+        let pixels = picture.data.expect("its pixels");
+        for (i, pixel) in pixels.as_chunks::<4>().0.iter().enumerate() {
+            let (x, y) = (i % side, i / side);
+            let at = (y / field * FIELDS + x / field) * 3;
+            for (sum, value) in sums[at..].iter_mut().zip(&pixel[..3]) {
+                *sum += light[usize::from(*value)] / (field * field) as f32;
+            }
+        }
+        let numbers = sums.iter().map(|sum| 255.0 * sum.powf(1.0 / bend));
+        (side, numbers.collect())
+    }
+
+    #[test]
+    fn the_web_has_a_small_picture_of_every_large_one() {
+        const WEB: usize = 512;
+        let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
+        let mut large = Vec::new();
+        for folder in ["figures", "textures"] {
+            pictures(&assets.join(folder), &mut large);
+        }
+        let mut small = Vec::new();
+        pictures(&assets.join("small"), &mut small);
+        let mut wrong = Vec::new();
+        for path in large {
+            let name = path.strip_prefix(&assets).expect("an asset");
+            let (side, shows) = board(&path);
+            if side <= WEB {
+                continue;
+            }
+            let twin = assets.join("small").join(name);
+            let Some(at) = small.iter().position(|own| *own == twin) else {
+                wrong.push(format!("{} has none", name.display()));
+                continue;
+            };
+            let (half, seen) = board(&small.swap_remove(at));
+            let gaps = shows.iter().zip(&seen).map(|(a, b)| (a - b).abs());
+            let gap = gaps.fold(0.0, f32::max);
+            if half != halved(side, WEB) || gap > 8.0 {
+                wrong.push(format!("{}: {half} px, {gap:.1} off", name.display()));
+            }
+        }
+        wrong.extend(
+            small
+                .iter()
+                .map(|own| format!("{} is alone", own.display())),
+        );
+        assert!(wrong.is_empty(), "run tools/textures/small.py: {wrong:#?}");
     }
 
     #[test]

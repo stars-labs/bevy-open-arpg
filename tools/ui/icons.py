@@ -128,22 +128,55 @@ def drawn(build):
     return im
 
 
-def mouse(side):
+def mouse(meant):
+    """A mouse as a line; what is meant is full, a button (-1, 1) or the wheel (0)."""
+
     def build(d):
-        d.rounded_rectangle((136, 40, 376, 472), 120, fill=255)
-        d.rounded_rectangle((162, 66, 350, 446), 94, fill=0)
-        d.rectangle((136, 206, 376, 230), fill=255)
-        d.rectangle((244, 50, 268, 216), fill=255)
-        x0, x1, corners = (178, 230, (True, False, False, False)) if side < 0 else (282, 334, (False, True, False, False))
-        d.rounded_rectangle((x0, 84, x1, 192), 46, fill=255, corners=corners)
+        d.rounded_rectangle((104, 16, 408, 496), 152, fill=255)
+        d.rounded_rectangle((144, 262, 368, 456), 111, fill=0, corners=(False, False, True, True))
+        for side, x, turn in ((-1, 144, 180), (1, 256, 270)):
+            if side != meant:
+                d.pieslice((144, 56, 368, 280), turn, turn + 90, fill=0)
+                d.rectangle((x, 167, x + 112, 228), fill=0)
+        if meant:
+            d.rectangle((239, 16, 273, 228), fill=0)
+        else:
+            d.rounded_rectangle((216, 88, 296, 200), 40, fill=255)
 
     return build
 
 
+def stick(d):
+    """A thumb that can go everywhere."""
+    d.ellipse((150, 150, 362, 362), fill=255)
+    tip = [(256, 14), (330, 108), (182, 108)]
+    for _ in range(4):
+        d.polygon(tip, fill=255)
+        tip = [(S - y, x) for x, y in tip]
+
+
+def pinch(d):
+    """Two fingers that part."""
+    for turned in (False, True):
+        tip, shaft = [(40, 472), (40, 284), (228, 472)], [(230, 282), (110, 402)]
+        if turned:
+            tip, shaft = ([(S - x, S - y) for x, y in part] for part in (tip, shaft))
+        d.polygon(tip, fill=255)
+        d.line(shaft, fill=255, width=60)
+
+
 def finger(d):
-    d.rounded_rectangle((212, 60, 292, 330), 40, fill=255)
-    d.rounded_rectangle((140, 250, 400, 462), 84, fill=255)
-    d.rounded_rectangle((104, 226, 184, 380), 38, fill=255)
+    """A hand whose first finger taps: the others are bent, two rings go out from the tip."""
+    d.rounded_rectangle((166, 262, 412, 492), 84, fill=255)
+    d.rounded_rectangle((166, 104, 236, 400), 35, fill=255)
+    for x, top in ((236, 232), (296, 244), (354, 262)):
+        d.rounded_rectangle((x + 6, top, x + 58, 400), 26, fill=255)
+    for x, top in ((239, 232), (299, 244), (357, 262)):
+        d.rectangle((x - 5, top, x + 5, 330), fill=0)
+    d.line((206, 430, 108, 338), fill=255, width=62)
+    d.ellipse((77, 307, 139, 369), fill=255)
+    for r in (70, 112):
+        d.arc((201 - r, 139 - r, 201 + r, 139 + r), 200, 340, fill=255, width=18)
 
 
 def close(d):
@@ -218,7 +251,7 @@ def evade(d):
         d.polygon([(x, 84), (x + 96, 84), (x + 244, 256), (x + 96, 428), (x, 428), (x + 118, 256)], fill=255)
 
 
-DRAWN = {"three_waves": three_waves, "scythe": scythe, "deep_fissure": deep_fissure, "soul_armour": soul_armour, "evade": evade, "mouse_left": mouse(-1), "mouse_right": mouse(1), "finger": finger, "close": close, "arrow": arrow, "diamond": diamond, "check": check, "stairs": stairs}
+DRAWN = {"three_waves": three_waves, "scythe": scythe, "deep_fissure": deep_fissure, "soul_armour": soul_armour, "evade": evade, "mouse_left": mouse(-1), "mouse_right": mouse(1), "finger": finger, "close": close, "arrow": arrow, "diamond": diamond, "check": check, "stairs": stairs, "mouse_wheel": mouse(0), "stick": stick, "pinch": pinch}
 
 
 def main():

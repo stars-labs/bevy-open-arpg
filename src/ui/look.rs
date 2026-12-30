@@ -48,7 +48,9 @@ impl Form {
     pub fn of(window: Vec2, density: f32, touch: bool) -> Self {
         let window = window.max(Vec2::splat(1.0));
         let scale = if touch {
-            (window.min_element() / 390.0).clamp(0.8, 1.7)
+            // Everything has its place on a phone of 844 by 390, and so on whatever is larger.
+            let fit = (window.min_element() / 390.0).min(window.max_element() / 844.0);
+            fit.clamp(0.8, 1.7)
         } else {
             // Smaller windows get a little less than their share taken away.
             let high = window.y / 1080.0;
@@ -79,6 +81,19 @@ impl Form {
         } else {
             0.0
         }
+    }
+
+    /// The room above the middle for something that is at most this wide: where it begins, and
+    /// how wide it may be. On a phone that lies the bars and the signs of the pages stand beside
+    /// it.
+    pub fn above(&self, most: f32) -> (f32, f32) {
+        let (from, to) = match (self.touch, self.tall()) {
+            (true, false) => (236.0, self.size.x - 292.0),
+            (true, true) => (44.0, self.size.x - 44.0),
+            (false, _) => (0.0, self.size.x),
+        };
+        let wide = most.min(to - from);
+        ((from + to - wide) / 2.0, wide)
     }
 }
 
@@ -461,6 +476,23 @@ impl Look {
         )
     }
 
+    /// Words that fill their lines evenly in a room as wide as this. For a column: in a row they
+    /// would count as one line high, there `told_row` keeps the row from growing.
+    pub fn told(&self, ink: Ink, words: &str, room: f32) -> (Node, Written) {
+        let place = Node {
+            max_width: Val::Px(even(words, ink.size, room)),
+            ..default()
+        };
+        (place, self.write(ink, words))
+    }
+
+    /// The paper under what is written on a leaf, as large as the leaf.
+    pub fn paper(&self) -> (Node, ImageNode) {
+        // Otherwise it would keep the shape of its picture.
+        let paper = ImageNode::new(self.leaf.clone()).with_mode(NodeImageMode::Stretch);
+        (middle(), paper)
+    }
+
     pub fn known(&self, name: &str) -> &Piece {
         self.pieces
             .get(name)
@@ -485,7 +517,19 @@ impl Look {
         self.glass(name, 0.0)
     }
 
-    /// The same with black glass inside; `solid` says how much of the world it hides.
+    /// Bronze with ends, drawn as thick as its node is high: so the ends keep their shape.
+    pub fn plate(&self, name: &str, high: f32) -> Framed {
+        let (mut node, material, mut feed) = self.frame(name);
+        let piece = self.known(name);
+        let k = high / piece.size.y;
+        let out = Val::Px(-piece.pad * k);
+        (node.left, node.right) = (out, out);
+        (node.top, node.bottom) = (out, out);
+        feed.0[2] *= k;
+        (node, material, feed)
+    }
+
+    /// A frame with black glass inside; `solid` says how much of the world it hides.
     pub fn glass(&self, name: &str, solid: f32) -> Framed {
         let piece = self.known(name);
         let node = Node {
@@ -743,6 +787,59 @@ pub fn column(gap: f32) -> Node {
     }
 }
 
+/// A row for words that fill their lines evenly, beside something that takes this much of the
+/// room.
+pub fn told_row(words: &str, size: f32, room: f32, beside: f32, gap: f32) -> Node {
+    Node {
+        align_items: AlignItems::FlexStart,
+        max_width: Val::Px(beside + even(words, size, room - beside)),
+        ..row(gap)
+    }
+}
+
+/// How long some words are in one line, guessed from their signs: right to about a twentieth.
+fn long(words: &str, size: f32) -> f32 {
+    let one = |sign| match sign {
+        ' ' | '·' => 0.27,
+        _ if sign as u32 > 0x2E80 => 1.0,
+        _ => 0.53,
+    };
+    words.chars().map(one).sum::<f32>() * size
+}
+
+/// Width in which some words fill their lines evenly, so that none is left over with a single
+/// sign. Two lines of Chinese part at a pause, if there is one near the middle, not in a word.
+pub fn even(words: &str, size: f32, wide: f32) -> f32 {
+    // Words are longer than signs, and how long is only guessed: with too little room they would
+    // take a line more than they need.
+    let chinese = words.chars().any(|sign| sign as u32 > 0x2E80);
+    let (guess, spare) = if chinese { (0.0, 1.0) } else { (0.08, 1.5) };
+    let whole = long(words, size);
+    let lines = (whole / wide - guess).ceil().max(1.0);
+    let pause = words
+        .match_indices(['，', '。', '；', '：', '！', '？'])
+        .map(|(at, pause)| long(&words[..at + pause.len()], size) + size * 0.3)
+        .find(|first| (whole * 0.5..wide.min(whole * 0.7)).contains(first));
+    match pause {
+        Some(first) if lines == 2.0 => first,
+        _ => (whole / lines * 1.04 + size * spare).min(wide),
+    }
+}
+
+/// A line of things with dots between them, broken at a dot where it gets too long for its
+/// room, so that no dot is left at the end of a line.
+pub fn at_dots(words: &str, size: f32, wide: f32) -> String {
+    let mut lines: Vec<String> = Vec::new();
+    for part in words.split(" · ") {
+        let longer = lines.last().map(|line| format!("{line} · {part}"));
+        match longer.filter(|line| long(line, size) * 1.05 < wide) {
+            Some(longer) => *lines.last_mut().expect("it was made longer") = longer,
+            None => lines.push(part.to_string()),
+        }
+    }
+    lines.join("\n")
+}
+
 /// A dark breath behind words on the world, without edges.
 pub fn haze(dark: f32, soft: f32) -> BoxShadow {
     let night = Color::srgba(0.006, 0.007, 0.012, dark);
@@ -761,5 +858,46 @@ pub fn middle() -> Node {
         align_items: AlignItems::Center,
         justify_content: JustifyContent::Center,
         ..default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_sign_is_left_alone_on_the_last_line() {
+        // 36 signs, where 35 fit into a line.
+        let words = "三".repeat(36);
+        let wide = even(&words, 20.0, 700.0);
+        assert!((360.0..420.0).contains(&wide), "{wide}");
+        assert!(even("三道封印。", 20.0, 700.0) < 130.0);
+    }
+
+    #[test]
+    fn two_lines_part_at_a_pause() {
+        // 13 signs up to the comma past the middle, 8 behind it.
+        let words = "钟声停了。井边的灯还亮着，有人在等你回去。";
+        let wide = even(words, 20.0, 340.0);
+        assert!((260.0..280.0).contains(&wide), "{wide}");
+        // In one line there is nothing to part.
+        assert!(even(words, 20.0, 700.0) > 420.0);
+    }
+
+    #[test]
+    fn no_dot_is_left_at_the_end_of_a_line() {
+        let ring = "Legendary · Moonseal Ring · Level 12";
+        assert_eq!(at_dots(ring, 15.0, 400.0), ring);
+        assert_eq!(
+            at_dots(ring, 15.0, 220.0),
+            "Legendary · Moonseal Ring\nLevel 12"
+        );
+        let worn = format!("Worn now · {ring}");
+        assert_eq!(
+            at_dots(&worn, 15.0, 220.0),
+            "Worn now · Legendary\nMoonseal Ring · Level 12"
+        );
+        let ring = "穿戴中 · 稀有 · 月纹指环 · 12 级";
+        assert_eq!(at_dots(ring, 15.0, 234.0), ring);
     }
 }

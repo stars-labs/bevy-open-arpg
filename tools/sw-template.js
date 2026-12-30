@@ -115,7 +115,9 @@ async function verifiedFetch(file, progress, signal) {
   headers.delete('content-encoding'); headers.set('content-length', String(whole.byteLength));
   return new Response(whole, {status: 200, headers});
 }
-async function prepare(encoding, manifest, requested, signal) {
+// So many files are fetched at the same time: most are small, and each waits for its answer.
+const HANDS = 6;
+async function prepare(encoding, manifest, requested, abort) {
   const groups = await requestedGroups(manifest, encoding, requested);
   await remember();
   const before = await status(encoding, manifest, groups);
@@ -125,12 +127,17 @@ async function prepare(encoding, manifest, requested, signal) {
   };
   report();
   const cache = await caches.open(BLOBS);
-  for (const file of selected(manifest, encoding, groups)) {
-    signal?.throwIfAborted();
-    if (await cache.match(blobKey(file))) continue;
-    const response = await verifiedFetch(file, count => { received += count; report(); }, signal);
-    await cache.put(blobKey(file), response);
-  }
+  const files = [...new Map(selected(manifest, encoding, groups).map(file => [file.sha256, file])).values()];
+  const carry = async () => {
+    for (let file; (file = files.shift());) {
+      abort.signal.throwIfAborted();
+      if (await cache.match(blobKey(file))) continue;
+      const response = await verifiedFetch(file, count => { received += count; report(); }, abort.signal);
+      await cache.put(blobKey(file), response);
+    }
+  };
+  // Where one fails the others stop.
+  await Promise.all(Array.from({length: HANDS}, carry)).catch(error => { abort.abort(); throw error; });
   const result = await status(encoding, manifest, groups);
   if (!result.ready) throw new Error('The browser could not retain the complete game.');
   const installed = await installedGroups(encoding);
@@ -158,7 +165,7 @@ self.addEventListener('message', event => {
         listeners.add(port);
         preparationAbort = new AbortController();
         preparationOwner = event.source?.id;
-        const promise = prepare(encoding, manifest, data.groups, preparationAbort.signal);
+        const promise = prepare(encoding, manifest, data.groups, preparationAbort);
         preparation = promise;
         try {
           const result = await promise;
@@ -208,15 +215,24 @@ self.addEventListener('message', event => {
   })());
 });
 
-async function bind(clientId, version) {
-  if (clientId) {
-    const existing = await read(CLIENTS, key('client', clientId));
-    await write(CLIENTS, key('client', clientId), {version, groups: existing?.groups || []});
-  }
+// What a page plays stays the same as long as it is open. It is looked up once, not for each of its thousand files.
+const plays = new Map();
+async function bind(clientId, manifest) {
+  if (!clientId || plays.get(clientId) === manifest) return;
+  const existing = await read(CLIENTS, key('client', clientId));
+  await write(CLIENTS, key('client', clientId), {version: manifest.version, groups: existing?.groups || []});
+  plays.set(clientId, manifest);
 }
 async function manifestFor(clientId) {
+  const known = plays.get(clientId);
+  if (known) return known;
   const binding = clientId && await read(CLIENTS, key('client', clientId));
   return binding ? await read(META, key('version', binding.version)) : await committedManifest();
+}
+const filesOf = new WeakMap();
+function fileOf(manifest, path) {
+  if (!filesOf.has(manifest)) filesOf.set(manifest, new Map(manifest.files.map(file => [file.path, file])));
+  return filesOf.get(manifest).get(path);
 }
 async function cleanUnused() {
   const clients = (await self.clients.matchAll({type: 'window', includeUncontrolled: true}))
@@ -226,7 +242,7 @@ async function cleanUnused() {
   const used = new Set([MANIFEST.version, (await committedManifest()).version]);
   for (const request of await bindings.keys()) {
     const id = decodeURIComponent(new URL(request.url).pathname.split('/').pop());
-    if (!liveIds.has(id)) { await bindings.delete(request); continue; }
+    if (!liveIds.has(id)) { plays.delete(id); await bindings.delete(request); continue; }
     used.add((await (await bindings.match(request)).json()).version);
   }
   // An uncontrolled old tab may not yet have a persisted binding. Keep versions
@@ -263,9 +279,8 @@ self.addEventListener('fetch', event => {
     const navigation = event.request.mode === 'navigate';
     const manifest = navigation ? await committedManifest() : await manifestFor(event.clientId);
     if (!manifest) return fetch(event.request);
-    if (navigation) await bind(event.resultingClientId || event.clientId, manifest.version);
-    else if (event.clientId) await bind(event.clientId, manifest.version);
-    const file = manifest.files.find(f => f.path === (navigation ? 'index.html' : path));
+    await bind(navigation ? event.resultingClientId || event.clientId : event.clientId, manifest);
+    const file = fileOf(manifest, navigation ? 'index.html' : path);
     if (!file) return fetch(event.request);
     const cache = await caches.open(BLOBS);
     const cached = await cache.match(blobKey(file));

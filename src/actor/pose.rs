@@ -19,12 +19,14 @@ pub enum Bone {
     ThighL = 10,
     CalfL = 11,
     FootL = 12,
+    ToesL = 13,
     ArmR = 15,
     ForearmR = 16,
     HandR = 17,
     ThighR = 18,
     CalfR = 19,
     FootR = 20,
+    ToesR = 21,
 }
 
 /// The bone each bone hangs on; the hips hang on themselves.

@@ -4,6 +4,7 @@ use super::{Open, block, list, room, share_of, tabs};
 use crate::Page;
 use crate::lang::{L, Lang};
 use crate::settings::{Quality, Settings};
+use crate::ui::keys;
 use crate::ui::look::{BONE, DIM, GOLD, column, row};
 use crate::ui::parts::Kit;
 use crate::ui::press::{Act, Choice, Front};
@@ -17,27 +18,28 @@ pub fn pause(root: &mut ChildSpawnerCommands, open: &Open) {
     }
     let kit = open.kit();
     tabs(root, &kit, Page::Pause);
-    let at = sheet(&kit, 760.0, 692.0);
+    let at = sheet(&kit, WIDE, 814.0);
     block(root, &kit, at, kit.of(10.0, 6.0), |c, room| {
         kit.heading(c, L("暂停", "Paused").get());
         c.spawn(list(open, "options", kit.of(8.0, 4.0), None))
             .with_children(|l| choices(l, &kit, &open.settings, room.x));
-        let upright = kit.form.tall();
-        let (ways, wide) = if upright {
-            (column(8.0), 250.0)
+        // Upright they take two lines.
+        let wide = if kit.form.tall() {
+            150.0
         } else {
-            (row(kit.of(14.0, 10.0)), kit.of(204.0, 190.0))
+            kit.of(204.0, 190.0)
         };
         c.spawn(Node {
-            align_items: AlignItems::Center,
+            flex_wrap: FlexWrap::Wrap,
+            row_gap: Val::Px(8.0),
             justify_content: JustifyContent::Center,
             flex_shrink: 0.0,
-            ..ways
+            ..row(kit.of(14.0, 10.0))
         })
         .with_children(|b| {
             let home = L(
                 "回到标题？你的旅程会被记下。",
-                "Back to the title? Your way so far is written down.",
+                "Back to the title? Your journey is saved.",
             );
             let leave = Act::Ask(Box::new(Act::Wish(Wish::Leave)), home);
             for (words, act) in [
@@ -51,6 +53,9 @@ pub fn pause(root: &mut ChildSpawnerCommands, open: &Open) {
     });
 }
 
+/// Room for what can be set and for the keys beside each other.
+const WIDE: f32 = 1140.0;
+
 /// A sheet in the middle of the window.
 fn sheet(kit: &Kit, wide: f32, high: f32) -> Rect {
     room(&kit.form, wide, high)
@@ -59,7 +64,7 @@ fn sheet(kit: &Kit, wide: f32, high: f32) -> Rect {
 /// Everything that can be set.
 pub fn settings(root: &mut ChildSpawnerCommands, open: &Open) {
     let kit = open.kit();
-    let at = sheet(&kit, 720.0, 640.0);
+    let at = sheet(&kit, WIDE, 740.0);
     block(root, &kit, at, kit.of(10.0, 6.0), |c, room| {
         kit.heading(c, L("选项", "Options").get());
         c.spawn(list(open, "options", kit.of(12.0, 4.0), None))
@@ -70,29 +75,68 @@ pub fn settings(root: &mut ChildSpawnerCommands, open: &Open) {
 
 fn choices(parent: &mut ChildSpawnerCommands, kit: &Kit, settings: &Settings, wide: f32) {
     let form = &kit.form;
-    if !form.touch || form.tall() {
-        let long = if form.tall() { 190.0 } else { 300.0 };
-        slides(parent, kit, settings, long);
+    let all = keys::count(form.touch);
+    if form.tall() {
+        slides(parent, kit, settings, 190.0);
         picks(parent, kit, settings, wide);
+        controls(parent, kit);
+        keys::list(parent, kit, 0..all);
         return;
     }
-    // On a phone that lies on its side they stand beside each other, or some would be hidden.
-    let half = (wide - 28.0) / 2.0;
-    let side = || Node {
-        width: Val::Px(half),
-        ..column(4.0)
+    let gap = kit.of(64.0, 28.0);
+    let half = (wide - gap) / 2.0;
+    let two = |parent: &mut ChildSpawnerCommands,
+               left: &dyn Fn(&mut ChildSpawnerCommands),
+               right: &dyn Fn(&mut ChildSpawnerCommands)| {
+        let side = || Node {
+            width: Val::Px(half),
+            ..column(kit.of(8.0, 4.0))
+        };
+        parent
+            .spawn(Node {
+                align_items: AlignItems::FlexStart,
+                flex_shrink: 0.0,
+                ..row(gap)
+            })
+            .with_children(|r| {
+                r.spawn(side()).with_children(left);
+                r.spawn(side()).with_children(right);
+            });
     };
+    if form.touch {
+        // On a phone that lies on its side everything stands in two columns.
+        two(parent, &|c| slides(c, kit, settings, 200.0), &|c| {
+            picks(c, kit, settings, half)
+        });
+        controls(parent, kit);
+        let middle = all.div_ceil(2);
+        two(parent, &|c| keys::list(c, kit, 0..middle), &|c| {
+            keys::list(c, kit, middle..all)
+        });
+    } else {
+        two(
+            parent,
+            &|c| {
+                slides(c, kit, settings, 270.0);
+                picks(c, kit, settings, half);
+            },
+            &|c| {
+                controls(c, kit);
+                keys::list(c, kit, 0..all);
+            },
+        );
+    }
+}
+
+/// The name over the list of keys.
+fn controls(parent: &mut ChildSpawnerCommands, kit: &Kit) {
     parent
         .spawn(Node {
-            align_items: AlignItems::FlexStart,
-            ..row(28.0)
+            margin: UiRect::top(Val::Px(kit.of(4.0, 10.0))),
+            flex_shrink: 0.0,
+            ..default()
         })
-        .with_children(|r| {
-            r.spawn(side())
-                .with_children(|c| slides(c, kit, settings, 200.0));
-            r.spawn(side())
-                .with_children(|c| picks(c, kit, settings, half));
-        });
+        .with_child(kit.write(kit.strong(18.0).of(GOLD), L("操作", "Controls").get()));
 }
 
 /// What can be more or less.
@@ -177,11 +221,11 @@ const CREDITS: [(L, &[&str]); 5] = [
         &["Poly Haven, CC0"],
     ),
     (
-        L("人物的骨架与动作", "Skeleton and moves of the figures"),
+        L("人物的骨架与动作", "Character skeleton and animations"),
         &["Mesh2Motion, CC0"],
     ),
     (
-        L("字体", "Letters"),
+        L("字体", "Typefaces"),
         &[
             "Noto Serif SC, SIL Open Font License 1.1",
             "Cinzel, SIL Open Font License 1.1",

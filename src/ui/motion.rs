@@ -4,7 +4,7 @@ use super::paint::Fade;
 use bevy::prelude::*;
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(Update, (come, go, shake));
+    app.add_systems(Update, (come, go, shake, beckon));
 }
 
 /// Comes in from a little aside, in the time a glance takes.
@@ -80,6 +80,11 @@ impl Goes {
 #[require(UiTransform)]
 pub struct Shakes(pub f32);
 
+/// A ring that goes out from something again and again: this is meant.
+#[derive(Component, Clone, Copy, Debug, Default)]
+#[require(Fade = Fade(0.0), UiTransform)]
+pub struct Beckons(f32);
+
 pub fn smooth(t: f32) -> f32 {
     let t = t.clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
@@ -139,5 +144,17 @@ fn shake(
             place.translation = Val2::ZERO;
             commands.entity(entity).try_remove::<Shakes>();
         }
+    }
+}
+
+fn beckon(
+    time: Res<Time<Real>>,
+    mut rings: Query<(&mut Beckons, &mut Fade, &mut UiTransform), (Without<Comes>, Without<Goes>)>,
+) {
+    for (mut ring, mut fade, mut place) in &mut rings {
+        ring.0 += time.delta_secs();
+        let share = (ring.0 / 1.4).fract();
+        fade.0 = (share * 8.0).min(1.0) * (1.0 - share);
+        place.scale = Vec2::splat(0.94 + 0.46 * settle(share));
     }
 }

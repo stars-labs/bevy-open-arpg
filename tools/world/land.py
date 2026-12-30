@@ -35,7 +35,7 @@ class Kit:
     def __init__(self, path=ROOT / "assets/models/kit.ron"):
         text = path.read_text()
         self.pieces = {}
-        row = re.compile(r'"([\w]+)": \(mesh: (\d+), height: ([\d.]+), reach: ([\d.]+), fire: (None|Some\(\([^)]*\)\)), plan: (None|Some\(\(x: (-?\d+), z: (-?\d+), w: (\d+), h: (\d+),\s*low: "([^"]*)",\s*tall: "([^"]*)")')
+        row = re.compile(r'"([\w]+)": \(mesh: (\d+), height: ([\d.]+), reach: ([\d.]+), fire: (None|Some\(\([^)]*\)\)), gives: [\w.()]+, wide: [\d.]+, plan: (None|Some\(\(x: (-?\d+), z: (-?\d+), w: (\d+), h: (\d+),\s*low: "([^"]*)",\s*tall: "([^"]*)")')
         for m in row.finditer(text):
             plan = None
             if m[6] != "None":

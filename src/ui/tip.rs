@@ -3,7 +3,8 @@
 
 use super::hud::bar::{Tells, seconds, stat_sign};
 use super::look::{
-    BLOOD, BONE, COLD, DIM, EMBER, FAINT, Form, GOLD, Ink, LEAF, Look, TEAL, column, row, spot,
+    BLOOD, BONE, COLD, DIM, EMBER, FAINT, Form, GOLD, Ink, LEAF, Look, TEAL, at_dots, column, row,
+    spot, told_row,
 };
 use super::motion::{Comes, Goes};
 use super::paint::Feed;
@@ -22,9 +23,10 @@ use bevy::prelude::*;
 use bevy::ui::{ComputedNode, UiGlobalTransform, UiSystems};
 
 /// Seconds the pointer has to rest before a card comes, and once one is open already.
-const PATIENCE: (f32, f32) = (0.24, 0.05);
-/// Width of a card.
-const WIDE: f32 = 330.0;
+pub const PATIENCE: (f32, f32) = (0.24, 0.05);
+/// Width of a card, and of one with two columns.
+pub const WIDE: f32 = 330.0;
+const WIDER: f32 = 560.0;
 /// It keeps this far from the edge of the window and from what it explains.
 const EDGE: f32 = 12.0;
 const GAP: f32 = 14.0;
@@ -43,7 +45,6 @@ pub enum Tip {
     Tells(Tells),
     Slot(Option<Slot>),
     Skill(usize),
-    Rune(usize, bool),
     Talent(usize, usize),
     Flasks,
     Evasions,
@@ -181,6 +182,16 @@ impl Card {
         self
     }
 
+    /// How wide it is where there is more room beside it than below it.
+    pub fn spread(&self) -> f32 {
+        let gains = |line: &&Line| matches!(line, Line::Gain(..));
+        if self.lines.iter().filter(gains).count() > 3 {
+            WIDER
+        } else {
+            WIDE
+        }
+    }
+
     /// Everything that is written on it.
     #[cfg(test)]
     pub fn words(&self) -> Vec<String> {
@@ -238,10 +249,10 @@ fn time_words(seconds: f32) -> String {
 
 pub fn slot_name(slot: Slot) -> L {
     match slot {
-        Slot::Step => L("身法", "Step"),
-        Slot::Field => L("领域", "Field"),
+        Slot::Step => L("身法", "Mobility"),
+        Slot::Field => L("领域", "Area"),
         Slot::Finish => L("终结", "Finisher"),
-        Slot::Great => L("终极", "Great skill"),
+        Slot::Great => L("终极", "Ultimate"),
     }
 }
 
@@ -269,23 +280,23 @@ pub fn rune_text(rune: Rune) -> L {
     match rune {
         Rune::Expose => L(
             "命中的敌人在 6 秒内承受的伤害提高 25%。",
-            "Enemies it hits suffer 25% more damage for 6 seconds.",
+            "Enemies it hits take 25% more damage for 6 seconds.",
         ),
         Rune::Hemorrhage => L(
             "命中的敌人流血 3 秒，每秒失去这一击伤害的 18%。",
-            "Enemies it hits bleed for 3 seconds and lose 18% of its damage each second.",
+            "Enemies it hits bleed for 3 seconds, losing 18% of the hit's damage each second.",
         ),
         Rune::Cleanse => L(
             "施放时洗去燃烧、流血与寒冷，并恢复 10% 的生命，多余的部分化为护盾。",
-            "Casting washes off fire, blood and cold and restores 10% of your life. What is too much becomes a barrier.",
+            "Removes burning, bleeding and chill and restores 10% of your life. Any excess becomes a barrier.",
         ),
         Rune::Reap => L(
             "每命中一名敌人，恢复 4% 的生命，多余的部分化为护盾。",
-            "Restores 4% of your life for every enemy it hits. What is too much becomes a barrier.",
+            "Restores 4% of your life for every enemy it hits. Any excess becomes a barrier.",
         ),
         Rune::Ember => L(
             "点燃命中的敌人 3 秒，每秒造成这一击伤害的 18%。",
-            "Sets enemies it hits ablaze for 3 seconds, 18% of its damage each second.",
+            "Sets enemies it hits ablaze for 3 seconds, dealing 18% of the hit's damage each second.",
         ),
         Rune::Frost => L(
             "命中的敌人被寒霜拖慢 4 秒。",
@@ -334,7 +345,7 @@ impl Harm {
             ),
             Self::Exposed => (
                 L("破绽", "Exposed"),
-                L("承受的伤害提高 25%。", "You suffer 25% more damage."),
+                L("承受的伤害提高 25%。", "You take 25% more damage."),
             ),
         }
     }
@@ -513,6 +524,9 @@ impl Tip {
         if touch {
             for card in &mut cards {
                 card.lines.retain(|line| !matches!(line, Line::Hands(_)));
+                if matches!(card.lines.last(), Some(Line::Rule)) {
+                    card.lines.pop();
+                }
             }
         }
         cards
@@ -547,11 +561,11 @@ impl Tip {
                 let text = match class.resource.regen {
                     regen if regen > 0.0 => L(
                         "随时间恢复，用来施放技能。",
-                        "Returns with time; skills are paid with it.",
+                        "Recovers over time and is spent on skills.",
                     ),
                     _ => L(
                         "普通攻击命中时获得，用来施放技能。",
-                        "Gained when basic attacks hit; skills are paid with it.",
+                        "Gained when basic attacks hit and spent on skills.",
                     ),
                 };
                 Card::new(class.resource.name.get(), GOLD)
@@ -589,12 +603,12 @@ impl Tip {
                 let words = if gain > 0.0 {
                     L(
                         "没有代价。每次命中都积攒施放技能的力量。",
-                        "It costs nothing. Every hit gathers power for your skills.",
+                        "Costs nothing. Every hit gathers power for your skills.",
                     )
                 } else {
                     L(
                         "没有代价。施放技能的力量会自行恢复。",
-                        "It costs nothing. The power for your skills returns by itself.",
+                        "Costs nothing. The power for your skills returns by itself.",
                     )
                 };
                 Card::new(L("普通攻击", "Basic attack").get(), GOLD)
@@ -610,32 +624,25 @@ impl Tip {
                 }
             },
             Self::Skill(index) => skill_card(own, *index),
-            Self::Rune(index, second) => {
-                let skill = &class.skills[*index];
-                let rune = if *second { skill.runes.1 } else { skill.runes.0 };
-                let mut card = Card::new(rune_name(rune).get(), EMBER)
-                    .picture(Picture::Sign(rune_sign(rune).into(), EMBER))
-                    .under(skill.name.get())
-                    .say(rune_text(rune).get());
-                if growth.level < skill.rune_level() {
-                    card = card.line(Line::Say(opens_at(skill.rune_level()), BLOOD));
-                }
-                card
-            }
             Self::Talent(branch, step) => {
                 let branches = branches(class.id);
                 let talent = &branches[*branch].talents[*step];
                 let taken = growth.taken(*branch);
                 let great = *step + 1 == ROW;
+                // Of the three last ones only one can be had.
+                let other = great && (0..branches.len()).any(|other| growth.taken(other) == ROW);
                 let state = if *step < taken {
                     Line::Say(L("已领悟", "Learned").get().into(), LEAF)
                 } else if *step == taken && growth.may_take(*branch) {
                     Line::Say(L("消耗 1 点天赋即可领悟", "Costs one talent point").get().into(), GOLD)
+                } else if other {
+                    let words = L("已领悟另一个最终天赋", "Another final talent is already learned");
+                    Line::Say(words.get().into(), FAINT)
                 } else if *step == taken {
-                    Line::Say(L("没有可用的天赋点", "No talent point left").get().into(), FAINT)
+                    Line::Say(L("没有可用的天赋点", "No talent points left").get().into(), FAINT)
                 } else {
                     Line::Say(
-                        L("先领悟上一层", "Learn the one before it first").get().into(),
+                        L("先领悟上一层", "Requires the talent before it").get().into(),
                         FAINT,
                     )
                 };
@@ -651,6 +658,13 @@ impl Tip {
                             .lines()
                             .map(|line| Line::Gain(line.to_string(), BONE)),
                     )
+                    .lines(great.then(|| {
+                        let words = L(
+                            "三个最终天赋，只能领悟其中一个。",
+                            "Only one of the three final talents can be learned.",
+                        );
+                        Line::Say(words.get().into(), DIM)
+                    }))
                     .line(state)
             }
             Self::Flasks => Card::new(L("药瓶", "Flasks").get(), BLOOD)
@@ -667,12 +681,12 @@ impl Tip {
                         ),
                     },
                 ),
-            Self::Evasions => Card::new(L("闪避", "Evasion").get(), GOLD)
+            Self::Evasions => Card::new(L("闪避", "Dodge").get(), GOLD)
                 .under(format!("{:.0} / 2", arsenal.evades.floor()))
                 .say(
                     L(
                         "朝行走的方向翻滚，站立时朝瞄准的方向，途中不会受伤。用过之后会慢慢恢复。",
-                        "Roll the way you walk, or the way you aim if you stand. Nothing hurts you meanwhile. It returns after a while.",
+                        "Roll the way you walk, or the way you aim when standing still. Nothing can hurt you meanwhile. Dodges return after a while.",
                     )
                     .get(),
                 ),
@@ -722,26 +736,30 @@ impl Tip {
                 let Some(item) = gear.bag.get(*index) else {
                     return Vec::new();
                 };
-                return self.compared(own, item, *use_);
+                let last = match use_ {
+                    Use::Wear => vec![hands(
+                        L("穿戴", "Wear"),
+                        Some(L("丢弃", "Drop")),
+                    )],
+                    Use::Trade => vec![
+                        price_line(item.price(), L("售价", "Sells for")),
+                        hands(L("卖出", "Sell"), None),
+                    ],
+                };
+                return compared(own, item, last);
             }
             Self::Offer(index) => {
                 let Some(Some(item)) = facts.stock.offers.get(*index) else {
                     return Vec::new();
                 };
                 let price = Stock::price(item);
-                let mut cards = self.compared(own, item, Use::Wear);
-                cards[0].lines.retain(|line| !matches!(line, Line::Hands(_)));
-                cards[0].lines.push(Line::Rule);
-                cards[0]
-                    .lines
-                    .push(price_line(price, L("价格", "Price")));
-                if gear.gold < price {
-                    let poor = L("金币不足", "Not enough gold").get().to_string();
-                    cards[0].lines.push(Line::Say(poor, BLOOD));
+                let may = if gear.gold < price {
+                    Line::Say(L("金币不足", "Not enough gold").get().into(), BLOOD)
                 } else {
-                    cards[0].lines.push(hands(L("买下", "Buy"), None));
-                }
-                return cards;
+                    hands(L("买下", "Buy"), None)
+                };
+                let last = vec![price_line(price, L("价格", "Price")), may];
+                return compared(own, item, last);
             }
             Self::Worn(place, use_) => {
                 let Some(item) = gear.worn(*place) else {
@@ -781,48 +799,41 @@ impl Tip {
         };
         vec![card]
     }
+}
 
-    /// A thing beside what is worn in its place.
-    fn compared(
-        &self,
-        own: &<Own as bevy::ecs::query::QueryData>::Item<'_, '_>,
-        item: &Item,
-        use_: Use,
-    ) -> Vec<Card> {
-        let (arsenal, _, sheet, growth, gear, ..) = own;
-        let mut card = item_card(item);
-        if item.fits(arsenal.class.id) {
-            let (attack, tough) = gear.compare(item, arsenal.class, growth.level, sheet);
-            card = card.line(Line::Rule).line(Line::Weigh(attack, tough));
-            if item.level > growth.level {
-                let words = match Lang::current() {
-                    Lang::Chinese => format!("需要 {} 级", item.level),
-                    Lang::English => format!("Needs level {}", item.level),
-                };
-                card = card.line(Line::Say(words, BLOOD));
-            }
-        } else {
-            card = card.line(Line::Rule).line(Line::Say(
-                L("你的职业无法使用", "Your class cannot use this")
-                    .get()
-                    .into(),
-                BLOOD,
-            ));
+/// A thing beside what is worn in its place. First comes what it would change, then what it
+/// is, at the end what can be done with it.
+fn compared(
+    own: &<Own as bevy::ecs::query::QueryData>::Item<'_, '_>,
+    item: &Item,
+    last: Vec<Line>,
+) -> Vec<Card> {
+    let (arsenal, _, sheet, growth, gear, ..) = own;
+    let mut first = Vec::new();
+    if item.fits(arsenal.class.id) {
+        let (attack, tough) = gear.compare(item, arsenal.class, growth.level, sheet);
+        first.push(Line::Weigh(attack, tough));
+        if item.level > growth.level {
+            let words = match Lang::current() {
+                Lang::Chinese => format!("需要 {} 级", item.level),
+                Lang::English => format!("Needs level {}", item.level),
+            };
+            first.push(Line::Say(words, BLOOD));
         }
-        card = match use_ {
-            Use::Wear => card.line(hands(L("穿戴", "Wear"), Some(L("丢弃", "Throw away")))),
-            Use::Trade => card
-                .line(price_line(item.price(), L("售价", "Sells for")))
-                .line(hands(L("卖出", "Sell"), None)),
-        };
-        let mut cards = vec![card];
-        if let Some(worn) = gear.worn(item.place()) {
-            let mut worn = item_card(worn);
-            worn.under = format!("{} · {}", L("穿戴中", "Worn now"), worn.under);
-            cards.push(worn);
-        }
-        cards
+    } else {
+        let words = L("你的职业无法使用", "Your class cannot use this");
+        first.push(Line::Say(words.get().into(), BLOOD));
     }
+    first.push(Line::Rule);
+    let mut card = item_card(item);
+    card.lines.splice(0..0, first);
+    let mut cards = vec![card.line(Line::Rule).lines(last)];
+    if let Some(worn) = gear.worn(item.place()) {
+        let mut worn = item_card(worn);
+        worn.under = format!("{} · {}", L("穿戴中", "Worn now"), worn.under);
+        cards.push(worn);
+    }
+    cards
 }
 
 fn next_of<'a>(skills: impl Iterator<Item = &'a Skill>, slot: Slot) -> u32 {
@@ -839,42 +850,36 @@ fn stat_card(stat: Stat) -> Card {
             "武器本身的伤害，一切攻击由此而来。",
             "What the weapon itself adds to every blow.",
         ),
-        Stat::Damage => L("所有攻击造成的伤害。", "Damage of everything you do."),
+        Stat::Damage => L("所有攻击造成的伤害。", "Damage of all your attacks."),
         Stat::Basic => L("普通攻击造成的伤害。", "Damage of your basic attacks."),
         Stat::Skill => L("技能造成的伤害。", "Damage of your skills."),
-        Stat::Crit => L("一击命中要害的几率。", "How often a blow strikes true."),
-        Stat::CritSize => L(
-            "命中要害时造成的伤害。",
-            "How hard a blow is that strikes true.",
-        ),
+        Stat::Crit => L("一击命中要害的几率。", "Chance of a critical hit."),
+        Stat::CritSize => L("命中要害时造成的伤害。", "Damage of a critical hit."),
         Stat::Haste => L(
             "普通攻击的速度。",
             "How fast your basic attacks follow each other.",
         ),
-        Stat::Life | Stat::Bulk => L("你能承受多少伤害。", "How much you can suffer."),
+        Stat::Life | Stat::Bulk => L("你能承受多少伤害。", "How much damage you can take."),
         Stat::Armour => L(
             "护甲挡下每次伤害的一部分。",
-            "Armour keeps a share of every wound away.",
+            "Armour blocks a share of all damage.",
         ),
         Stat::Guard => L(
-            "每次受到的伤害都会减少这一部分。",
-            "Every wound is smaller by this share.",
+            "每次受到的伤害都会减少这一部分，护甲使它提高。",
+            "All damage you take is reduced by this share. Armour raises it.",
         ),
         Stat::LifeOnHit => L(
             "普通攻击每次命中恢复的生命。",
-            "Life that returns with every basic hit.",
+            "Life restored by every basic attack that hits.",
         ),
-        Stat::LifeOnKill => L(
-            "每击杀一名敌人恢复的生命。",
-            "Life that returns with every kill.",
-        ),
+        Stat::LifeOnKill => L("每击杀一名敌人恢复的生命。", "Life restored by every kill."),
         Stat::Cooling => L("技能提前就绪。", "Skills are ready again sooner."),
         Stat::Flow => L(
             "获得更多施放技能的力量。",
             "You gather more power for your skills.",
         ),
         Stat::Speed => L("行走与奔跑的速度。", "How fast you walk."),
-        Stat::Evade => L("闪避更快恢复。", "Evasions return sooner."),
+        Stat::Evade => L("闪避更快恢复。", "Your dodges return sooner."),
         Stat::Flask => L("每瓶药恢复更多生命。", "Every flask restores more life."),
     };
     let name = stat.name().get();
@@ -982,7 +987,8 @@ fn explain(
         .with_children(|root| {
             for (i, card) in cards.iter().enumerate() {
                 let mut place = root.spawn(Node::default());
-                place.with_children(|p| draw(p, &look, card, i > 0));
+                let room = Vec2::new(WIDE, form.size.y);
+                place.with_children(|p| draw(p, &look, card, room, i > 0));
                 if !same {
                     place.insert(Comes::from(0.0, 6.0).within(0.13).after(0.02));
                 }
@@ -1007,36 +1013,44 @@ fn leave(commands: &mut Commands, root: Entity, roots: &Query<(&Children, &mut B
         .try_insert(Goes::to(0.0, 0.0).within(0.09));
 }
 
-pub fn draw(parent: &mut ChildSpawnerCommands, look: &Look, card: &Card, second: bool) {
+/// `room` is what it may take. Its width is told, not found: only then it knows how many lines
+/// there will be. On a phone that lies the lines stand closer, so that it ends in the window.
+pub fn draw(parent: &mut ChildSpawnerCommands, look: &Look, card: &Card, room: Vec2, second: bool) {
     let small = card.lines.is_empty() && card.picture.is_none();
+    let (side, edge, gap) = if small {
+        (18.0, 12.0, 7.0)
+    } else if room.y < 400.0 {
+        (22.0, 16.0, 3.0)
+    } else {
+        (24.0, 22.0, 7.0)
+    };
     parent
         .spawn(Node {
-            padding: if small {
-                UiRect::axes(Val::Px(18.0), Val::Px(12.0))
-            } else {
-                UiRect::axes(Val::Px(24.0), Val::Px(22.0))
-            },
-            min_width: Val::Px(if small { 0.0 } else { WIDE * 0.7 }),
-            max_width: Val::Px(WIDE),
-            row_gap: Val::Px(7.0),
-            ..column(7.0)
+            padding: UiRect::axes(Val::Px(side), Val::Px(edge)),
+            width: if small { Val::Auto } else { Val::Px(room.x) },
+            max_width: Val::Px(room.x),
+            flex_shrink: 0.0,
+            ..column(gap)
         })
         .with_children(|c| {
             c.spawn(look.glass(if small { "slot" } else { "card" }, 1.0));
-            fill(c, look, card, second);
+            fill(c, look, card, room.x - 2.0 * side, second);
         });
 }
 
-/// What stands on a card.
-pub fn fill(c: &mut ChildSpawnerCommands, look: &Look, card: &Card, second: bool) {
+/// What stands on a card, in a room as wide as this.
+pub fn fill(c: &mut ChildSpawnerCommands, look: &Look, card: &Card, wide: f32, second: bool) {
     let small = card.lines.is_empty() && card.picture.is_none();
+    let size = if second { 48.0 } else { 60.0 };
+    let gap = 14.0;
+    let beside = card.picture.as_ref().map_or(0.0, |_| size + gap);
     c.spawn(Node {
         flex_shrink: 0.0,
-        ..row(14.0)
+        ..row(gap)
     })
     .with_children(|head| {
         if let Some(picture) = &card.picture {
-            portrait(head, look, picture, if second { 48.0 } else { 60.0 });
+            portrait(head, look, picture, size);
         }
         let words = if small { row(12.0) } else { column(2.0) };
         head.spawn(Node {
@@ -1051,13 +1065,40 @@ pub fn fill(c: &mut ChildSpawnerCommands, look: &Look, card: &Card, second: bool
             };
             names.spawn(look.write(ink.of(card.colour), &card.name));
             if !card.under.is_empty() {
-                let colour = if small { GOLD } else { DIM };
-                names.spawn(look.write(Ink::text(15.0).of(colour), &card.under));
+                let ink = Ink::text(15.0).of(if small { GOLD } else { DIM });
+                let words = at_dots(&card.under, ink.size, wide - beside);
+                names.spawn(look.write(ink, words));
             }
         });
     });
-    for line in &card.lines {
-        draw_line(c, look, line);
+    let gain = |line: &Line| matches!(line, Line::Gain(..));
+    for lines in card.lines.chunk_by(|one, next| gain(one) && gain(next)) {
+        // What a thing gives stands in two columns on a card that is wider than others.
+        if lines.len() == 1 || wide < WIDE {
+            for line in lines {
+                draw_line(c, look, line, wide);
+            }
+            continue;
+        }
+        let gap = 16.0;
+        let each = ((wide - gap) / 2.0).floor();
+        c.spawn(Node {
+            flex_wrap: FlexWrap::Wrap,
+            flex_shrink: 0.0,
+            column_gap: Val::Px(gap),
+            row_gap: Val::Px(3.0),
+            ..default()
+        })
+        .with_children(|both| {
+            for line in lines {
+                let place = Node {
+                    width: Val::Px(each),
+                    ..default()
+                };
+                both.spawn(place)
+                    .with_children(|c| draw_line(c, look, line, each));
+            }
+        });
     }
 }
 
@@ -1124,17 +1165,15 @@ pub fn picture(look: &Look, shows: &Shows, size: f32, dim: f32) -> impl Bundle {
     )
 }
 
-fn draw_line(parent: &mut ChildSpawnerCommands, look: &Look, line: &Line) {
+fn draw_line(parent: &mut ChildSpawnerCommands, look: &Look, line: &Line, wide: f32) {
     match line {
         Line::Say(words, colour) => {
-            parent.spawn(look.write(Ink::text(16.0).of(*colour), words));
+            parent.spawn(look.told(Ink::text(16.0).of(*colour), words, wide));
         }
         Line::Gain(words, colour) => {
+            let ink = Ink::text(16.0).of(*colour);
             parent
-                .spawn(Node {
-                    align_items: AlignItems::FlexStart,
-                    ..row(9.0)
-                })
+                .spawn(told_row(words, ink.size, wide, 14.0, 9.0))
                 .with_children(|r| {
                     // A small nail of gold instead of a dot.
                     r.spawn((
@@ -1148,7 +1187,7 @@ fn draw_line(parent: &mut ChildSpawnerCommands, look: &Look, line: &Line) {
                         BackgroundColor(GOLD.with_alpha(0.75)),
                         UiTransform::from_rotation(Rot2::degrees(45.0)),
                     ));
-                    r.spawn(look.write(Ink::text(16.0).of(*colour), words));
+                    r.spawn(look.write(ink, words));
                 });
         }
         Line::Value(name, value, colour) => {

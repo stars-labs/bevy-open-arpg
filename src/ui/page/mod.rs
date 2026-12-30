@@ -9,12 +9,11 @@ mod options;
 mod skills;
 mod trade;
 
-use super::look::{Form, Look};
-use super::look::{column, row, spot};
+use super::look::{Form, Look, spot};
 use super::motion::{Comes, Goes};
 use super::parts::{Kit, Slides};
 use super::press::{Act, Choice, Front, Pick, Stops, key_name};
-use super::tip::{Facts, Tip, draw as draw_card};
+use super::tip::{self, Facts, Tip, draw as draw_card};
 use crate::chapter::ActiveChapter;
 use crate::door::Curtain;
 use crate::hero::{Arsenal, ClassId, Growth, Hero, Sheet};
@@ -40,7 +39,8 @@ pub fn plugin(app: &mut App) {
         .add_systems(
             Update,
             (
-                turn,
+                skills::look_at.run_if(in_state(Page::Skills)),
+                turn.after(crate::hero::tally),
                 (remember, slide).run_if(any_with_component::<Sheeted>),
             )
                 .chain()
@@ -139,6 +139,7 @@ pub fn list(open: &Open, name: &'static str, gap: f32, size: Option<Vec2>) -> im
         scrolls,
         ScrollPosition(Vec2::new(0.0, at)),
         Keeps(name),
+        super::press::more(&open.look),
     )
 }
 
@@ -184,7 +185,8 @@ impl Open<'_, '_> {
     }
 }
 
-/// What a page looks like depends on this, besides what the rules say.
+/// What a page looks like depends on this, besides what the rules say. The language is the
+/// one in which its words were written.
 #[derive(Clone, Debug, PartialEq)]
 struct Drawn(Option<Page>, Form, Lang, Quality, bool, Desk);
 
@@ -217,13 +219,16 @@ fn turn(
     let now = Drawn(
         page,
         *open.form,
-        settings.lang,
+        Lang::current(),
         settings.quality,
         settings.numbers,
         open.desk.clone(),
     );
-    let other =
-        !open.changed.is_empty() || open.facts.stock.is_changed() || open.journey.is_changed();
+    let other = !open.changed.is_empty()
+        || open.facts.stock.is_changed()
+        || open.journey.is_changed()
+        || open.record.is_changed()
+        || open.books.is_changed();
     if !other && drawn.as_ref() == Some(&now) {
         return;
     }
@@ -319,7 +324,7 @@ fn tabs(root: &mut ChildSpawnerCommands, kit: &Kit, lit: Page) {
     let (wide, gap) = if kit.form.tall() {
         (76.0, 2.0)
     } else {
-        kit.of((172.0, 4.0), (118.0, 4.0))
+        kit.of((172.0, 4.0), (122.0, 4.0))
     };
     let count = TABS.len() as f32;
     let all = count * (wide + gap) - gap;
@@ -364,7 +369,7 @@ pub fn block(
     gap: f32,
     inside: impl FnOnce(&mut ChildSpawnerCommands, Vec2),
 ) {
-    let edge = kit.of(Vec2::new(58.0, 50.0), Vec2::new(18.0, 15.0));
+    let edge = kit.of(Vec2::new(58.0, 50.0), Vec2::new(21.0, 19.0));
     let room = at.size() - 2.0 * edge;
     parent
         .spawn((spot(at.min.x, at.min.y, at.width(), at.height()), Stops))
@@ -405,53 +410,76 @@ fn picked(root: &mut ChildSpawnerCommands, open: &Open, tip: &Tip, deeds: Vec<(L
         return;
     };
     kit.over(root, 40, Act::Pick(Pick::Nothing), |kit, p| {
-        let wide = kit.form.size.x - 24.0;
-        let high = kit.form.size.y - 20.0;
+        const DEED: f32 = 142.0;
+        let tall = kit.form.tall();
+        let room = kit.form.size - Vec2::new(24.0, 8.0);
+        // One below the other in a window that stands, beside each other in one that lies: the
+        // thing, what is worn now, and what can be done.
+        let (way, other_way) = if tall {
+            (FlexDirection::Column, FlexDirection::Row)
+        } else {
+            (FlexDirection::Row, FlexDirection::Column)
+        };
+        let beside = if tall || deeds.is_empty() {
+            0.0
+        } else {
+            DEED + 10.0
+        };
+        let abreast = if tall { 1.0 } else { cards.len() as f32 };
+        let most = if tall || cards.len() > 1 {
+            tip::WIDE
+        } else {
+            card.spread()
+        };
+        let wide = ((room.x - beside - 8.0 - 10.0 * (abreast - 1.0)) / abreast).min(most);
         let mut sheet = p.spawn((
             Node {
-                max_width: Val::Px(wide),
-                max_height: Val::Px(high),
+                max_width: Val::Px(room.x),
+                max_height: Val::Px(room.y),
+                flex_direction: way,
                 align_items: AlignItems::Center,
-                ..column(10.0)
+                column_gap: Val::Px(10.0),
+                row_gap: Val::Px(10.0),
+                ..default()
             },
             Stops,
         ));
         sheet.with_children(|sheet| {
-            // Beside each other where the window is wide: the thing and what is worn now.
             let (mut node, scrolls) = super::press::list();
             node.min_height = Val::Px(0.0);
-            node.flex_shrink = 1.0;
-            sheet.spawn((node, scrolls)).with_children(|list| {
-                list.spawn(Node {
-                    flex_direction: if kit.form.tall() {
-                        FlexDirection::Column
-                    } else {
-                        FlexDirection::Row
-                    },
-                    align_items: AlignItems::FlexStart,
-                    column_gap: Val::Px(10.0),
-                    row_gap: Val::Px(8.0),
-                    padding: UiRect::all(Val::Px(4.0)),
-                    ..default()
-                })
-                .with_children(|both| {
-                    draw_card(both, kit.look, card, false);
-                    for other in &cards[1..] {
-                        draw_card(both, kit.look, other, true);
-                    }
+            node.max_height = Val::Px(room.y);
+            sheet
+                .spawn((node, scrolls, super::press::more(kit.look)))
+                .with_children(|list| {
+                    list.spawn(Node {
+                        flex_direction: way,
+                        align_items: AlignItems::FlexStart,
+                        column_gap: Val::Px(10.0),
+                        row_gap: Val::Px(8.0),
+                        padding: UiRect::all(Val::Px(4.0)),
+                        flex_shrink: 0.0,
+                        ..default()
+                    })
+                    .with_children(|both| {
+                        let each = Vec2::new(wide, room.y);
+                        draw_card(both, kit.look, card, each, false);
+                        for other in &cards[1..] {
+                            draw_card(both, kit.look, other, each, true);
+                        }
+                    });
                 });
-            });
             if !deeds.is_empty() {
                 sheet
                     .spawn(Node {
+                        flex_direction: other_way,
                         flex_shrink: 0.0,
-                        ..row(10.0)
+                        column_gap: Val::Px(10.0),
+                        row_gap: Val::Px(14.0),
+                        ..default()
                     })
                     .with_children(|r| {
-                        let wide =
-                            ((wide - 10.0 * deeds.len() as f32) / deeds.len() as f32).min(150.0);
                         for (words, act, may) in deeds {
-                            kit.button(r, words.get(), act, wide, may);
+                            kit.button(r, words.get(), act, DEED, may);
                         }
                     });
             }

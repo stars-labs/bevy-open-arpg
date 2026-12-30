@@ -8,7 +8,7 @@
     mesh_view_bindings::{globals, view},
     view_transformations::position_world_to_clip,
 }
-#import "shaders/world.wgsl"::{Mood, Scan, Surface, calm, cloud, hash21, lit, night, noise, scan, slate}
+#import "shaders/world.wgsl"::{Mood, Scan, Surface, calm, cloud, hash21, lit, noise, scan, slate}
 
 @group(#{MATERIAL_BIND_GROUP}) @binding(0) var<uniform> mood: Mood;
 @group(#{MATERIAL_BIND_GROUP}) @binding(1) var colours: texture_2d_array<f32>;
@@ -74,7 +74,7 @@ fn waves(p: vec2<f32>, strength: f32) -> vec3<f32> {
     var run = vec2(0.10, 0.36);
     var share = 0.50;
     var slope = vec2(0.0);
-    for (var i = 0; i < 3; i += 1) {
+    for (var i = 0; i < 4; i += 1) {
         let at = q + run * t;
         slope += share * vec2(noise(at + e.xy) - noise(at - e.xy), noise(at + e.yx) - noise(at - e.yx));
         q = on * q + 11.3;
@@ -205,19 +205,30 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     // Soot of the great fire.
     colour *= mix(1.0, 0.36, in.more.z * smoothstep(0.15, 0.75, in.more.z + (fine - 0.5) * 0.5));
 
-    // Damp everywhere, water in the hollows.
+    // Damp everywhere, water in the hollows. Between cobbles it stands in the joints, and
+    // their crowns look out of it.
     let water = in.more.y * mood.focus.z;
-    let level = min(water * 1.2, 0.85) - 0.10 + (broad - 0.5) * 0.9 + (fine - 0.5) * 0.25;
+    let hollow = min(water * 1.2, 0.85) - 0.10 + (broad - 0.5) * 0.9 + (fine - 0.5) * 0.25;
+    let level = min(hollow, mix(9.0, 0.44 + (fine - 0.5) * 0.35, in.hard.w));
     let puddle = smoothstep(0.0, 0.14, level - height * 0.72) * smoothstep(0.93, 0.985, form.y) * smoothstep(0.05, 0.25, water);
     let damp = clamp(water * 1.2 + puddle, 0.0, 1.0);
-    colour *= mix(1.0, 0.48, damp);
-    // The surface lies still before it mirrors: no glitter along the shore.
-    rough = mix(mix(rough, rough * 0.72, damp), 0.08, smoothstep(0.42, 0.55, puddle));
-    // Nor does the edge where the ground breaks off.
+    colour *= mix(1.0, 0.48, damp) * mix(1.0, 0.55, puddle);
+    rough = mix(mix(rough, rough * 0.72, damp), 0.12, smoothstep(0.42, 0.55, puddle));
+    // The edge where the ground breaks off does not shine.
     rough = mix(rough, 1.0, smoothstep(0.7, 1.6, bend));
-    normal = normalize(mix(normal, form, smoothstep(0.0, 0.40, puddle) * 0.97));
 
     var glow = vec3(0.0);
+    var dim = 0.0;
+    if puddle > 0.0 {
+        // Still water mirrors the night: it is black, and the clouds round the moon lie in it.
+        // The moon itself only glints there; along the shore it would draw a white line.
+        normal = normalize(mix(normal, waves(p.xz * 1.6, 0.12), smoothstep(0.0, 0.40, puddle)));
+        let up = reflect(normalize(p - view.world_position), normal);
+        let clouds = smoothstep(0.36, 0.70, cloud(p.xz * 0.30 + up.xz * 3.0 + globals.time * vec2(0.010, 0.006)));
+        let moonlit = 0.14 + 0.90 * pow(max(dot(up, mood.moon.xyz), 0.0), 10.0);
+        glow = mood.sky.rgb * moonlit * mix(0.15, 1.0, clouds) * smoothstep(0.25, 0.80, puddle) * in.more.w;
+        dim = 0.88 * smoothstep(0.0, 0.20, puddle);
+    }
     // Open water far below the way is black and deep, and the wind goes over it. Water with
     // soot in it is as black, but lies still.
     let deep = smoothstep(2.2, 3.0, mood.focus.w - p.y);
@@ -225,9 +236,11 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     let lake = max(deep, still) * smoothstep(0.90, 0.98, in.more.y) * smoothstep(0.93, 0.985, form.y);
     if lake > 0.0 {
         colour = mix(colour, vec3(0.004, 0.011, 0.013), lake);
-        glow = drowned_lamps(p.xz) * lake;
-        rough = mix(rough, mix(0.13, 0.28, deep), lake);
-        normal = normalize(mix(normal, waves(p.xz, mix(0.30, 0.75, deep)), lake));
+        glow = mix(glow, drowned_lamps(p.xz), lake);
+        // The moon breaks into flecks on the waves.
+        rough = mix(rough, mix(0.13, 0.22, deep), lake);
+        normal = normalize(mix(normal, waves(p.xz, mix(0.30, 2.0, deep)), lake));
+        dim = mix(dim, 0.86, lake);
     }
 
     var s: Surface;
@@ -237,9 +250,7 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     s.normal = normal;
     s.form = form;
     s.open = in.more.w * mix(0.62 + 0.38 * height, 1.0, puddle);
-    // Still water shows the clouds: a black mirror would look like a hole.
-    let up = reflect(normalize(p - view.world_position), normal);
-    let clouds = mix(0.45, 1.35, cloud(p.xz * 0.05 + up.xz * 2.2));
-    s.glow = glow + night(mood, up, 0.12) * clouds * 0.32 * smoothstep(0.2, 0.7, puddle) * (1.0 - lake) * in.more.w;
+    s.glow = glow;
+    s.dim = dim;
     return lit(mood, s, in.position, in.world, MESH_FLAGS_SHADOW_RECEIVER_BIT);
 }

@@ -32,6 +32,9 @@ pub fn plugin(app: &mut App) {
 #[derive(Component)]
 struct Backdrop;
 
+/// Metres before the eye in which nothing is drawn.
+pub const NEAR: f32 = 1.0;
+
 fn open_eyes(mut commands: Commands) {
     commands.spawn((
         Name::new("Eye"),
@@ -43,7 +46,7 @@ fn open_eyes(mut commands: Commands) {
         ShadowLodOrigin,
         Projection::Perspective(PerspectiveProjection {
             fov: world::lens(16.0 / 9.0),
-            near: 1.0,
+            near: NEAR,
             far: 90.0,
             ..default()
         }),

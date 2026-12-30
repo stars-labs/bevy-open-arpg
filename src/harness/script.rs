@@ -22,8 +22,10 @@
 //! | `lamps` | print every lamp that burns within 16 m of the hero: place, lumens, range |
 //! | `god` | the hero cannot fall and never lacks anything |
 //! | `calm` | no enemy of the map comes, and the view stays with the hero |
+//! | `fell` | everybody who has come falls |
 //! | `skill NAME` | choose a skill for its key |
-//! | `eye DISTANCE PITCH` | bring the camera closer; no words: back to normal |
+//! | `eye DISTANCE PITCH [HEIGHT]` | bring the camera closer; it looks at this height above the feet of the hero |
+//! | `turn DEGREES` | the hero turns that much away from the camera |
 //! | `over WORDS` | move the cursor to what bears these words, whose explanation does, or that does this (`Bag(3`) |
 //! | `press WORDS` | the same, and click it |
 //! | `page NAME` | open a page of the game: `hero`, `skills`, `journal`, `trade`, `pause`, `fallen`, `end`, `none` |
@@ -31,19 +33,22 @@
 //! | `wear NAME...` | the hero wears these things of `loot.ron` and nothing else |
 //! | `lang zh\|en` | the language of everything |
 //! | `life SHARE` | how much life the hero has left |
+//! | `learn SHARE` | experience, as a share of what the level asks for (1: the hero rises) |
+//! | `say PERSON WORDS` | somebody (`edda`) says something |
 //! | `strip FIGURE CLIP COUNT [TURN [RIGHT [LEFT]]]` | one figure many times: a clip from its beginning to its end, with weapons in the hands (`-`: none) |
 
 use super::player::Person;
 use crate::actor::{Act, Body, Looks, Marks, Posture};
+use crate::arena::strike_down;
 use crate::chapter::{ActiveChapter, ChapterId};
 use crate::combat::Vitals;
 use crate::dice::Dice;
 use crate::door::{Bound, enter_chapter};
 use crate::foe::{self, Rank};
-use crate::hero::{Arsenal, ClassId, Growth, Hero};
-use crate::lang::Lang;
+use crate::hero::{Arsenal, ClassId, Growth, Hero, Taught, needed};
+use crate::lang::{Both, Lang};
 use crate::loot::{Gear, Item, Place};
-use crate::quest::{Journey, tale};
+use crate::quest::{Journey, Speech, tale};
 use crate::record::Record;
 use crate::settings::Settings;
 use crate::wish::Wish;
@@ -98,13 +103,17 @@ pub enum WorldChange {
     Lamps,
     God,
     Calm,
+    Fell,
     Page(Page),
     Bag(usize),
     Wear(Vec<String>),
     Lang(Lang),
     Life(f32),
+    Learn(f32),
+    Say(String, String),
     Skill(String),
-    Eye(f32, f32),
+    Eye(f32, f32, Option<f32>),
+    Turn(f32),
     Strip {
         figure: String,
         clip: String,
@@ -185,6 +194,7 @@ impl WorldChange {
                 let tale = tale(world.resource::<ActiveChapter>().0);
                 world.resource_mut::<Journey>().see_all(tale);
             }
+            Self::Fell => strike_down(world, |_| true),
             Self::Page(page) => world.resource_mut::<NextState<Page>>().set(page),
             Self::Lang(lang) => world.resource_mut::<Settings>().lang = lang,
             Self::Life(share) => {
@@ -192,6 +202,15 @@ impl WorldChange {
                 for mut vitals in hero.iter_mut(world) {
                     vitals.life = vitals.most * share;
                 }
+            }
+            Self::Learn(share) => {
+                let mut hero = world.query_filtered::<&Growth, With<Hero>>();
+                let level = hero.iter(world).next().map_or(1, |growth| growth.level);
+                world.write_message(Taught(needed(level) * share));
+            }
+            Self::Say(who, words) => {
+                let words = Both(words.clone(), words);
+                world.resource_mut::<Speech>().say(&who, &words);
             }
             Self::Wear(names) => {
                 let id = |item: &Item| item.legend().map_or(item.base().id, |legend| legend.id);
@@ -244,10 +263,18 @@ impl WorldChange {
                 let front = from_screen(Vec3::Z).xz() * site.radius() * 0.35;
                 Self::Teleport(site.at + front).apply(world);
             }
-            Self::Eye(distance, pitch) => {
+            Self::Eye(distance, pitch, height) => {
                 let mut rig = world.resource_mut::<ViewRig>();
-                rig.pose(distance, pitch);
+                rig.pose(distance, pitch, height);
                 rig.jump();
+            }
+            Self::Turn(degrees) => {
+                let to_eye = world.resource::<ViewRig>().back().xz();
+                let mut hero = world.query_filtered::<&mut Body, With<Hero>>();
+                for mut body in hero.iter_mut(world) {
+                    body.look_along(Vec2::from_angle(-degrees.to_radians()).rotate(to_eye));
+                    body.facing = body.look;
+                }
             }
             Self::Strip {
                 figure,
@@ -372,7 +399,9 @@ fn parse_command(command: &str) -> Option<Command> {
         "eye" => Command::World(WorldChange::Eye(
             number(0).unwrap_or(19.5),
             number(1).unwrap_or(42.0),
+            number(2),
         )),
+        "turn" => Command::World(WorldChange::Turn(number(0)?)),
         "strip" => Command::World(WorldChange::Strip {
             figure: rest.first()?.to_string(),
             clip: rest.get(1)?.to_string(),
@@ -403,6 +432,7 @@ fn parse_command(command: &str) -> Option<Command> {
         "lamps" => Command::World(WorldChange::Lamps),
         "god" => Command::World(WorldChange::God),
         "calm" => Command::World(WorldChange::Calm),
+        "fell" => Command::World(WorldChange::Fell),
         "page" => Command::World(WorldChange::Page(match *rest.first()? {
             "none" => Page::None,
             "pause" => Page::Pause,
@@ -424,6 +454,11 @@ fn parse_command(command: &str) -> Option<Command> {
             _ => return None,
         })),
         "life" => Command::World(WorldChange::Life(number(0)?)),
+        "learn" => Command::World(WorldChange::Learn(number(0)?)),
+        "say" => {
+            let (who, words) = rest.split_first()?;
+            Command::World(WorldChange::Say(who.to_string(), words.join(" ")))
+        }
         "skill" => Command::World(WorldChange::Skill(rest.first()?.to_string())),
         _ => return None,
     })

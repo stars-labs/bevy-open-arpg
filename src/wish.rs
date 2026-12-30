@@ -76,7 +76,7 @@ type Owner<'a> = (
 );
 
 /// Things, talents and skills.
-fn own(
+pub fn own(
     mut commands: Commands,
     mut wishes: MessageReader<Wish>,
     mut granted: MessageWriter<Granted>,
@@ -250,7 +250,10 @@ pub fn set_out_for(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::actor::Looks;
     use crate::arena::Arena;
+    use crate::combat::Power;
+    use crate::hero::Sheet;
     use crate::loot::ROOM;
     use crate::world::Ground;
 
@@ -291,6 +294,43 @@ mod tests {
         assert_eq!(gear.bag.len(), 1);
         assert!(gear.worn(Place::Helm).is_some());
         assert!(gear.bag.len() <= ROOM);
+    }
+
+    #[test]
+    fn what_is_worn_and_learnt_counts_at_once_while_the_world_stands_still() {
+        let class = ClassId::Warden;
+        let mut arena = Arena::new(class, 8, Ground::flat(2), 3);
+        let made = |place| Item::make_for(&mut Dice::new(5), class, 8, Rarity::Rare, place);
+        arena.change::<Gear>(arena.hero, |gear| {
+            for place in [Place::Weapon, Place::Helm] {
+                gear.receive(made(place)).unwrap();
+            }
+        });
+        let page = arena.app.world_mut().resource_mut::<NextState<Page>>();
+        page.into_inner().set(Page::Hero);
+        arena.step();
+        let own = |arena: &Arena| {
+            let of = |name: Option<&str>| name.map(str::to_string);
+            let (sheet, looks) = (
+                arena.get::<Sheet>(arena.hero),
+                arena.get::<Looks>(arena.hero),
+            );
+            let strength = sheet.strength(class.class(), 8);
+            assert_eq!(arena.get::<Power>(arena.hero).strength, strength);
+            (strength, of(looks.right), of(looks.worn[0]))
+        };
+        let bare = own(&arena);
+        assert!(ask(&mut arena, Wish::Wear(0)));
+        let armed = own(&arena);
+        assert!(armed.0 > bare.0, "{armed:?} after {bare:?}");
+        assert_eq!(armed.1, Some(made(Place::Weapon).shows().to_string()));
+        assert!(ask(&mut arena, Wish::Wear(1)));
+        assert_eq!(own(&arena).2, Some(made(Place::Helm).shows().to_string()));
+        assert!(ask(&mut arena, Wish::TakeOff(Place::Helm)));
+        assert_eq!(own(&arena), armed);
+        // Hot blood makes every blow harder.
+        assert!(ask(&mut arena, Wish::Learn(2)));
+        assert!(own(&arena).0 > armed.0);
     }
 
     #[test]

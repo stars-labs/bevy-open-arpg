@@ -47,6 +47,15 @@ buttons of their own. A finger that rests shows what a mouse shows by hovering.
 ## Rules for new parts
 
 - Whatever can be pressed carries an `Act` and explains itself with a `Tip` or with words on it.
+- A width told to a button, a tab or a choice is the least it has: it grows with its words, and
+  its ends keep their shape. No label lies on the bronze around it.
+- A list (`list` in `src/ui/page/mod.rs`) may be longer than its place: it fades where it goes
+  on, with a small arrow.
+- An open page is drawn from what the rules say and follows it. What a page is newly drawn from
+  has to wake it (`Open`, `Drawn` in `src/ui/page/mod.rs`).
+- A new way to do something belongs into `src/ui/keys.rs`: the page of the options lists it from
+  there. If nobody finds it alone, it becomes a `Lesson`, told by `src/ui/hud/hint.rs` until it
+  has been done once.
 - The interface reads the rules and asks them for something with a `Wish`. It never changes them.
 - Numbers that move live in a `Feed`, not in a material of their own: one material draws all
   frames, one all icons.
@@ -66,6 +75,7 @@ buttons of their own. A finger that rests shows what a mouse shows by hovering.
 | `src/ui/page/` | the pages over the world that stands still |
 | `src/ui/title.rs` | loading, title, choice of a hero |
 | `src/ui/tip.rs` | what everything says about itself |
+| `src/ui/keys.rs`, `src/ui/hud/hint.rs` | what is pressed for what, and the first lessons |
 | `src/ui/paint.rs`, `assets/shaders/ui_*.wgsl` | how it is drawn |
 | `tools/ui/` | how the pictures and letters are made; each program says how to call it |
 
@@ -83,4 +93,5 @@ BEVY_OPEN_ARPG_TOUCH=1 cargo run --release --features harness --bin capture -- o
 ```
 
 `cargo test ui::` lays out every page in five windows and both languages and complains about
-what leaves the window, lies on something else, is too small to read or does not explain itself.
+what leaves the window or its frame, lies on something else, is too small to read, does not explain
+itself or stays as it was when what it shows has changed.

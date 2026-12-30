@@ -201,10 +201,12 @@ BUILD_ID="$(scripts/stamp_web_build_id.py \
 echo "Stamped web build id: ${BUILD_ID}"
 
 cp -R assets web/assets
+# The page draws no picture larger than these; they take the place of the large ones.
+cp -R assets/small/. web/assets
 # The page that starts the game shows the painting of its title.
 cp assets/images/ui/title.webp web/title.webp
 # The rules and the maps are built into the program.
-rm -r web/assets/data web/assets/maps
+rm -r web/assets/data web/assets/maps web/assets/small
 python3 - "$engine_fingerprint" <<'RECEIPT'
 import hashlib,json,pathlib,subprocess,sys
 sys.path.insert(0,'tools')

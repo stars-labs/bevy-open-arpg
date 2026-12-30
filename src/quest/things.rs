@@ -68,6 +68,8 @@ pub struct Near {
 pub struct Used {
     pub thing: &'static Thing,
     pub at: Vec3,
+    /// For the first time in this chapter.
+    pub first: bool,
 }
 
 /// A boss has come: its name is shown.
@@ -316,6 +318,7 @@ pub struct Hands<'w, 's> {
     dice: ResMut<'w, Dice>,
     luck: ResMut<'w, Luck>,
     ground: ResMut<'w, Ground>,
+    trail: Res<'w, Trail>,
     record: ResMut<'w, Record>,
     page: ResMut<'w, NextState<Page>>,
     state: ResMut<'w, NextState<GameState>>,
@@ -343,14 +346,17 @@ pub fn make_use(
         Without<Hero>,
     >,
 ) {
-    let arrived = hero.single_mut().is_ok_and(|mut hero| hero.7.arrive());
-    if !(intent.interact || arrived) || near.bar.is_some() {
+    // What the player pointed at goes before what happens to be nearer.
+    let visited = hero.single_mut().ok().and_then(|mut hero| hero.7.arrive());
+    let Some(entity) = visited.or(near.thing.filter(|_| intent.interact)) else {
         return;
-    }
-    let Some(entity) = near.thing else { return };
+    };
     let Ok((entity, mut thing, stand, folk)) = things.get_mut(entity) else {
         return;
     };
+    if thing.bar(&journey).is_some() {
+        return;
+    }
     let Ok((mut act, mut body, mut vitals, mut arsenal, mut boons, growth, hero, _, gear)) =
         hero.single_mut()
     else {
@@ -371,6 +377,7 @@ pub fn make_use(
     });
     let class = arsenal.class.id;
     let level = growth.level;
+    let first = !journey.has_used(placing.at);
     match what {
         Thing::Folk(id) => {
             let person = person(id).expect("somebody of the camp");
@@ -421,9 +428,17 @@ pub fn make_use(
         }
         Thing::Seal { rouses, .. } => {
             if !rouses.is_empty() {
+                let around = foe::Around {
+                    ground: &world.ground,
+                    trail: &world.trail,
+                    reach: 5.0,
+                    by: None,
+                };
+                let spots = around.spots(&mut world.dice, at.xz(), rouses.len());
                 world.commands.spawn((
                     Roused {
                         who: rouses,
+                        spots,
                         left: STIR,
                         level,
                     },
@@ -492,7 +507,11 @@ pub fn make_use(
             set_out_for(*to, &mut world.record, &mut world.bound, &mut world.state);
         }
     }
-    world.used.write(Used { thing: what, at });
+    world.used.write(Used {
+        thing: what,
+        at,
+        first,
+    });
 }
 
 /// What a chest or a won trial gives.
@@ -540,12 +559,22 @@ impl Hoard {
 #[derive(Component)]
 pub struct Roused {
     who: &'static [String],
+    /// Where each of them comes out; the ground breaks open there before.
+    pub spots: Vec<Vec2>,
     left: f32,
     level: u32,
 }
 
-/// Seconds from the taking of a seal to those it rouses: the dark comes first.
-const STIR: f32 = 1.4;
+impl Roused {
+    /// How near their moment is, 0 to 1.
+    pub fn nearing(&self) -> f32 {
+        1.0 - self.left / STIR
+    }
+}
+
+/// Seconds from the taking of a seal to those it rouses: the dark comes first, then the ground
+/// breaks, and there is time to step out from between the places.
+const STIR: f32 = 2.6;
 /// They fight together.
 pub(super) const ROUSED_PACK: u32 = super::BOSS_PACK + 2;
 
@@ -574,10 +603,11 @@ pub fn rouse(
         let around = foe::Around {
             ground: &ground,
             trail: &trail,
-            reach: 5.0,
+            reach: 0.0,
             by: None,
         };
-        around.emerge(&mut commands, &mut dice, roused.who, place, &mut emerged);
+        let (who, spots) = (roused.who, &roused.spots);
+        around.come_out(&mut commands, &mut dice, who, spots, place, &mut emerged);
     }
 }
 

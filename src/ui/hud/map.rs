@@ -4,14 +4,17 @@
 use crate::actor::Body;
 use crate::chapter::{ActiveChapter, ChapterId};
 use crate::data::load_ron;
+use crate::foe::Alarm;
 use crate::hero::Hero;
 use crate::input::key;
 use crate::lang::{L, Lang};
-use crate::quest::{Journey, Thing, Usable, goals, tale};
+use crate::quest::{Journey, Near, Roused, Thing, Usable, goals, tale};
 use crate::record::Record;
 use crate::ui::hud::top::News;
 use crate::ui::hud::{Hud, Shown};
-use crate::ui::look::{BONE, DIM, EMBER, Form, GOLD, Ink, LEAF, Look, TEAL, around, column, spot};
+use crate::ui::look::{
+    BONE, DIM, EMBER, Form, GOLD, Ink, LEAF, Look, TEAL, around, column, spot, told_row,
+};
 use crate::ui::motion::Comes;
 use crate::ui::paint::{Chart, Feed};
 use crate::ui::press::key_name;
@@ -24,7 +27,11 @@ use std::collections::HashMap;
 
 pub fn plugin(app: &mut App) {
     app.init_resource::<Atlas>()
-        .add_systems(OnEnter(crate::GameState::Playing), Atlas::forget)
+        .init_resource::<Visits>()
+        .add_systems(
+            OnEnter(crate::GameState::Playing),
+            (Atlas::forget, Visits::forget),
+        )
         .add_systems(
             Update,
             (
@@ -336,14 +343,14 @@ pub fn build(root: &mut ChildSpawnerCommands, look: &Look, form: &Form, atlas: &
         Node {
             left: Val::Px(12.0),
             top: Val::Px(54.0),
-            width: Val::Px(190.0),
+            width: Val::Px(goal_room(form)),
             ..column(1.0)
         }
     } else {
         Node {
             right: Val::Px(22.0),
             top: Val::Px(top + side + 2.0),
-            width: Val::Px(330.0),
+            width: Val::Px(goal_room(form)),
             align_items: AlignItems::FlexEnd,
             ..column(3.0)
         }
@@ -574,6 +581,42 @@ pub fn name_of_part(chapter: ChapterId, part: &str) -> L {
     }
 }
 
+/// When the hero was last at the places whose names have been told, by a clock of its own.
+#[derive(Resource, Default)]
+struct Visits {
+    clock: f32,
+    last: HashMap<String, f32>,
+    /// The title of the chapter is told where a story begins, not the name of the place.
+    titled: bool,
+}
+
+/// Seconds after which the name of a place is told once more to somebody who comes back.
+const AWAY: f32 = 300.0;
+
+impl Visits {
+    /// Where a story begins every name is new.
+    fn forget(journey: Res<Journey>, mut visits: ResMut<Self>) {
+        if !journey.has_begun() {
+            *visits = Self {
+                titled: true,
+                ..default()
+            };
+        }
+    }
+
+    /// The hero is there now. Says whether the name is told: not at every crossing of the
+    /// border, and only when the picture is free for it; until then a new name waits.
+    fn come_to(&mut self, name: &str, free: bool) -> bool {
+        let last = self.last.get(name);
+        let new = last.is_none_or(|last| self.clock - last > AWAY);
+        if new && !free {
+            return false;
+        }
+        self.last.insert(name.to_string(), self.clock);
+        new && !std::mem::take(&mut self.titled)
+    }
+}
+
 fn name_place(
     mut commands: Commands,
     look: Res<Look>,
@@ -581,11 +624,15 @@ fn name_place(
     chapter: Res<ActiveChapter>,
     hero: Query<&Transform, With<Hero>>,
     mut names: Query<(Entity, &mut PlaceName)>,
+    alarm: Res<Alarm>,
+    near: Res<Near>,
+    roused: Query<(), With<Roused>>,
     mut news: MessageWriter<News>,
     mut stays: Local<(String, f32)>,
-    mut told: Local<String>,
+    mut visits: ResMut<Visits>,
     time: Res<Time>,
 ) {
+    visits.clock += time.delta_secs();
     let Ok(hero) = hero.single() else {
         return;
     };
@@ -601,11 +648,11 @@ fn name_place(
     if stays.1 < 0.4 {
         return;
     }
-    if *told != stays.0 {
-        if !told.is_empty() {
-            news.write(News::Place(stays.0.clone()));
-        }
-        told.clone_from(&stays.0);
+    // Nobody reads it in a fight or where the ground breaks open, and beside something to use
+    // stands the label of that.
+    let free = !alarm.rings() && roused.is_empty() && near.thing.is_none();
+    if visits.come_to(&stays.0, free) {
+        news.write(News::Place(stays.0.clone()));
     }
     for (entity, mut name) in &mut names {
         if name.0 == stays.0 {
@@ -617,6 +664,11 @@ fn name_place(
             Comes::softly(),
         ));
     }
+}
+
+/// How wide the words of the goal may be.
+fn goal_room(form: &Form) -> f32 {
+    if form.touch { 190.0 } else { 330.0 }
 }
 
 fn tell_goal(
@@ -644,17 +696,17 @@ fn tell_goal(
             .entity(entity)
             .despawn_children()
             .with_children(|g| {
-                let mut line = g.spawn(Node {
-                    column_gap: Val::Px(size * 0.45),
-                    align_items: AlignItems::FlexStart,
-                    ..default()
-                });
+                let words = step.goal.get();
+                // What is counted stands close beside it.
+                let count = if all > 1 { size * 2.2 } else { 0.0 };
+                let room = goal_room(&form);
+                let mut line = g.spawn(told_row(words, size, room, count, size * 0.45));
                 line.with_children(|l| {
                     let mut ink = Ink::text(size).of(BONE).lit();
                     if !form.touch {
                         ink.justify = Justify::Right;
                     }
-                    l.spawn(look.write(ink, step.goal.get()));
+                    l.spawn(look.write(ink, words));
                     if all > 1 {
                         let count = format!("{done}/{all}");
                         let colour = if done > 0 { GOLD } else { DIM };
@@ -665,5 +717,40 @@ fn tell_goal(
                     line.insert(Comes::from(18.0, 0.0).within(0.22));
                 }
             });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_name_is_told_at_the_first_visit_and_after_a_long_time() {
+        let mut visits = Visits {
+            titled: true,
+            ..default()
+        };
+        let mut told = Vec::new();
+        // To and fro over the border, into a long fight far off, and back.
+        for (place, stays, free) in [
+            ("camp", 20.0, true),
+            ("road", 5.0, true),
+            ("camp", 5.0, true),
+            ("road", 60.0, true),
+            ("chapel", 400.0, false),
+            ("chapel", 400.0, true),
+            ("chapel", 400.0, false),
+            ("chapel", 5.0, true),
+            ("road", 5.0, true),
+            ("chapel", 5.0, true),
+        ] {
+            for _ in 0..(stays * 10.0) as usize {
+                visits.clock += 0.1;
+                if visits.come_to(place, free) {
+                    told.push((place, free));
+                }
+            }
+        }
+        assert_eq!(told, [("road", true), ("chapel", true), ("road", true)]);
     }
 }

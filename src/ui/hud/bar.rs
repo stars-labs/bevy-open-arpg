@@ -7,8 +7,9 @@ use crate::hero::{
     Slot, Spirit, Stat, needed,
 };
 use crate::input::key;
-use crate::ui::hud::{self, say::Whisper};
-use crate::ui::look::{BONE, COLD, FAINT, Fill, Form, GOLD, Ink, Look, around, row, spot};
+use crate::settings::Lesson;
+use crate::ui::hud::{self, hint::Teaches, say::Whisper, world::key_cap};
+use crate::ui::look::{BONE, COLD, FAINT, Fill, Form, GOLD, Ink, Look, around, haze, row, spot};
 use crate::ui::motion::{Comes, Shakes};
 use crate::ui::paint::Feed;
 use crate::ui::press::{Act, Glows, key_name};
@@ -217,6 +218,9 @@ pub fn build(root: &mut ChildSpawnerCommands, look: &Look, form: &Form, class: &
             let at = place(name);
             let act = (Act::Page(Page::Skills), Tip::Slot(slot));
             socket(b, look, at.xy(), at.z + 1.0, slot, 17.0 + at.z * 0.12, act);
+            if slot.is_none() {
+                b.spawn((around(at.xy(), at.z + 4.0), Teaches(Lesson::Strike)));
+            }
         }
         b.spawn(piece("over_great", place("great").xy()));
         // The letters of the keys.
@@ -231,8 +235,8 @@ pub fn build(root: &mut ChildSpawnerCommands, look: &Look, form: &Form, class: &
                 .with_child(look.write(Ink::strong(14.0).of(GOLD).one_line(), key_name(key)));
         }
         let mouse = place("key0");
-        b.spawn(centred(mouse.xy(), 24.0, 18.0))
-            .with_child(look.sign("mouse_left", 16.0, GOLD));
+        b.spawn((centred(mouse.xy(), 14.0, 20.0), haze(0.9, 5.0)))
+            .with_child(look.sign("mouse_left", 24.0, GOLD));
         // Flasks and evasions.
         for i in 0..FLASKS as usize {
             let at = place(&format!("vial{i}"));
@@ -248,6 +252,12 @@ pub fn build(root: &mut ChildSpawnerCommands, look: &Look, form: &Form, class: &
             ),
             Tip::Flasks,
         ));
+        // Their key hangs from the last bead.
+        b.spawn((
+            centred(low.xy() + Vec2::new(6.0, 40.0) * k, 34.0, 30.0),
+            Teaches(Lesson::Flask),
+        ))
+        .with_children(|c| key_cap(c, look, key_name(key::FLASK), 0.84));
         for i in 0..2 {
             let at = place(&format!("evade{i}"));
             b.spawn((piece("pip_on", at.xy()), Mark(i)));
@@ -262,6 +272,11 @@ pub fn build(root: &mut ChildSpawnerCommands, look: &Look, form: &Form, class: &
             ),
             Tip::Evasions,
         ));
+        b.spawn((
+            centred(low.xy() + Vec2::new(18.0, 64.0) * k, 68.0, 30.0),
+            Teaches(Lesson::Evade),
+        ))
+        .with_children(|c| key_cap(c, look, key_name(key::EVADE), 0.84));
         // What was learned, and the level.
         let line = place("line");
         b.spawn((
@@ -350,8 +365,10 @@ pub fn socket(
                 look.write(Ink::strong(letters).of(BONE).lit().one_line(), ""),
                 Seconds,
             ));
+            // It lies over the middle and takes no room beside the seconds.
             s.spawn((
-                look.sign("lock", half * 0.7, FAINT),
+                around(Vec2::splat(half), half * 0.35),
+                look.sign_image("lock", FAINT),
                 Visibility::Hidden,
                 Closed,
             ));
@@ -503,12 +520,14 @@ pub fn basic_of(class: &Class) -> String {
     format!("{}_basic", format!("{:?}", class.id).to_lowercase())
 }
 
-/// Whole seconds, and tenths at the very end.
+/// Whole seconds, and tenths at the very end. While something is left it never says that
+/// nothing is.
 pub fn seconds(left: f32) -> String {
-    if left <= 0.0 {
+    let tenths = (left * 10.0).ceil();
+    if tenths <= 0.0 {
         String::new()
-    } else if left < 1.0 {
-        format!("{left:.1}")
+    } else if tenths < 10.0 {
+        format!("0.{tenths:.0}")
     } else {
         format!("{:.0}", left.ceil())
     }
@@ -701,12 +720,16 @@ fn marks(
 fn refuse(
     mut commands: Commands,
     mut refused: MessageReader<Refused>,
+    hero: Query<&Arsenal, With<Hero>>,
     sockets: Query<(Entity, &Socket)>,
     vials: Query<Entity, With<Vial>>,
     mut whispers: MessageWriter<Whisper>,
 ) {
+    let Ok(arsenal) = hero.single() else {
+        return;
+    };
     for why in refused.read() {
-        whispers.write(Whisper::why(*why));
+        whispers.write(Whisper::why(*why, arsenal.class));
         let Some(slot) = why.slot() else {
             for vial in &vials {
                 commands.entity(vial).try_insert(Shakes(0.0));
@@ -718,5 +741,16 @@ fn refuse(
                 commands.entity(entity).try_insert(Shakes(0.0));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn seconds_end_with_one_tenth() {
+        let said = [12.3, 1.0, 0.93, 0.9, 0.31, 0.04, 0.0, -1.0].map(seconds);
+        assert_eq!(said, ["13", "1", "1", "0.9", "0.4", "0.1", "", ""]);
     }
 }

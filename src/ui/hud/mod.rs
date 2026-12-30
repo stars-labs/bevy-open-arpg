@@ -2,6 +2,7 @@
 
 pub mod bar;
 pub mod edge;
+pub mod hint;
 pub mod map;
 pub mod say;
 pub mod top;
@@ -12,7 +13,6 @@ use super::look::{Form, Look};
 use super::paint::Fade;
 use crate::hero::{Arsenal, ClassId, Hero};
 use crate::lang::Lang;
-use crate::settings::Settings;
 use crate::world::ViewRig;
 use crate::{GameState, Page};
 use bevy::prelude::*;
@@ -21,6 +21,7 @@ pub fn plugin(app: &mut App) {
     app.add_plugins((
         bar::plugin,
         edge::plugin,
+        hint::plugin,
         map::plugin,
         say::plugin,
         top::plugin,
@@ -44,7 +45,7 @@ pub struct Shown;
 #[derive(Component)]
 pub struct Hud;
 
-/// For whom the interface was built.
+/// For whom the interface was built, and in which language.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Built(Form, Lang, ClassId);
 
@@ -55,7 +56,6 @@ fn raise(
     rig: Res<ViewRig>,
     look: Res<Look>,
     form: Res<Form>,
-    settings: Res<Settings>,
     atlas: Res<map::Atlas>,
     hero: Query<&Arsenal, With<Hero>>,
     old: Query<Entity, With<Hud>>,
@@ -67,7 +67,7 @@ fn raise(
     if rig.opening() {
         return;
     }
-    let now = Built(*form, settings.lang, arsenal.class.id);
+    let now = Built(*form, Lang::current(), arsenal.class.id);
     if *built == Some(now) && !old.is_empty() {
         return;
     }

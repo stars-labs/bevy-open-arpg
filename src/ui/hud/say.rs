@@ -1,13 +1,13 @@
 //! What is said: by people, by old pages, by the hero's own tired arms; and what was found.
 
 use crate::foe::Alarm;
-use crate::hero::Refused;
-use crate::lang::L;
+use crate::hero::{Class, Refused};
+use crate::lang::{L, Lang};
 use crate::loot::{Find, Looted};
 use crate::quest::{Speech, Voice, speaker};
 use crate::ui::hud::bar::SHARE;
 use crate::ui::hud::{Hud, Shown};
-use crate::ui::look::{BONE, COLD, Form, GOLD, Ink, Look, column, haze, middle, row, spot};
+use crate::ui::look::{BONE, COLD, Form, GOLD, Ink, Look, column, even, haze, row, spot};
 use crate::ui::motion::{Comes, Goes};
 use crate::ui::press::Act;
 use crate::ui::tip::{Tip, colour_of, number, picture, shows};
@@ -27,14 +27,23 @@ pub fn plugin(app: &mut App) {
 pub struct Whisper(pub String, pub Color);
 
 impl Whisper {
-    pub fn why(refused: Refused) -> Self {
-        let (words, colour) = match refused {
-            Refused::NotReady(_) => (L("尚未就绪", "Not ready yet"), BONE),
-            Refused::NoResource(_) => (L("力量不足", "Not enough power"), COLD),
-            Refused::NoFlask => (L("药瓶已空", "The flasks are empty"), BONE),
-            Refused::NotKnown(_) => (L("尚未领悟", "Not learned yet"), BONE),
+    /// What a class lacks is called by its own name.
+    pub fn why(refused: Refused, class: &Class) -> Self {
+        let words = match refused {
+            Refused::NoResource(_) => return Self(lacking(class), COLD),
+            Refused::NotReady(_) => L("尚未就绪", "Not ready yet"),
+            Refused::NoFlask => L("药瓶已空", "The flasks are empty"),
+            Refused::NotKnown(_) => L("尚未领悟", "Not learned yet"),
         };
-        Self(words.get().to_string(), colour)
+        Self(words.get().to_string(), BONE)
+    }
+}
+
+fn lacking(class: &Class) -> String {
+    let name = class.resource.name.get();
+    match Lang::current() {
+        Lang::Chinese => format!("{name}不足"),
+        Lang::English => format!("Not enough {}", name.to_lowercase()),
     }
 }
 
@@ -103,7 +112,7 @@ fn whisper(
 
 /// What is being said now; in a fight it steps aside.
 #[derive(Component, PartialEq)]
-struct Said(Voice, String, bool);
+pub struct Said(Voice, String, bool);
 
 /// Subtitles with a face; an old page lies open at the side.
 fn speak(
@@ -114,6 +123,7 @@ fn speak(
     speech: Res<Speech>,
     alarm: Res<Alarm>,
     old: Query<(Entity, &Said), Without<Goes>>,
+    leaving: Query<(), (With<Said>, With<Goes>)>,
     mut whispers: MessageWriter<Whisper>,
 ) {
     let now = speech
@@ -135,7 +145,9 @@ fn speak(
             }
         }
     }
-    let Some(said) = now.filter(|_| !stands) else {
+    // Two lines over each other cannot be read: the next one waits until the last is gone.
+    let free = old.is_empty() && leaving.is_empty();
+    let Some(said) = now.filter(|_| !stands && free) else {
         return;
     };
     let place = match &said.0 {
@@ -144,17 +156,6 @@ fn speak(
     };
     commands.entity(place).insert(said);
     commands.entity(*hud).add_child(place);
-}
-
-/// Width in which some words fill their lines evenly, so that none is left over with a single
-/// sign.
-fn even(words: &str, size: f32, wide: f32) -> f32 {
-    let long: f32 = words
-        .chars()
-        .map(|sign| if sign as u32 > 0x2E80 { 1.0 } else { 0.52 })
-        .sum();
-    let lines = (long * size / wide).ceil().max(1.0);
-    (long * size / lines * 1.04 + size).min(wide)
 }
 
 fn subtitles(
@@ -174,13 +175,15 @@ fn subtitles(
     } else if fight {
         // In the corner, beside the bar.
         let bar = look.known("bar").size.x * SHARE;
-        let room = (form.size.x - bar) / 2.0 - 40.0;
-        (20.0, room.min(440.0), 20.0, 74.0, 16.0)
+        let room = (form.size.x - bar) / 2.0 - 48.0;
+        (24.0, room.min(440.0), 44.0, 74.0, 16.0)
     } else {
         ((form.size.x - 820.0) / 2.0, 820.0, 222.0, 116.0, 21.0)
     };
     let niche = look.known("niche").size;
     let room = wide - face * (0.78 + niche.x / niche.y);
+    let small = (size * 0.82_f32).max(size.min(14.0));
+    let name = speaker(who);
     let mut place = commands.spawn((
         Name::new("Speech"),
         Node {
@@ -196,21 +199,14 @@ fn subtitles(
     ));
     place.with_children(|p| {
         portrait(p, look, who, face);
+        // Its width is told, not found: only then the box knows how many lines there will be.
         p.spawn(Node {
-            flex_shrink: 1.0,
-            max_width: Val::Px(even(words, size, room)),
+            flex_shrink: 0.0,
+            width: Val::Px(even(words, size, room).max(even(name, small, room))),
             ..column(2.0)
         })
         .with_children(|c| {
-            c.spawn(
-                look.write(
-                    Ink::strong((size * 0.82).max(14.0_f32.min(size)))
-                        .of(GOLD)
-                        .lit()
-                        .one_line(),
-                    speaker(who),
-                ),
-            );
+            c.spawn(look.write(Ink::strong(small).of(GOLD).lit().one_line(), name));
             c.spawn(look.write(Ink::text(size).lit(), words));
         });
     });
@@ -272,6 +268,7 @@ fn parchment(commands: &mut Commands, look: &Look, form: &Form, name: &str, word
             top,
             width: Val::Px(wide),
             padding: UiRect::axes(Val::Px(wide * 0.115), Val::Px(wide * 0.12)),
+            align_items: AlignItems::Center,
             ..column(10.0)
         },
         Act::Skip,
@@ -279,10 +276,9 @@ fn parchment(commands: &mut Commands, look: &Look, form: &Form, name: &str, word
         Comes::from(-26.0, 0.0).within(0.22),
     ));
     place.with_children(|p| {
-        let paper = ImageNode::new(look.leaf.clone()).with_mode(NodeImageMode::Stretch);
-        p.spawn((middle(), paper));
+        p.spawn(look.paper());
         p.spawn(look.write(Ink::title(size * 1.25).of(INK).centred(), name));
-        p.spawn(look.write(Ink::text(size).of(INK), words));
+        p.spawn(look.told(Ink::text(size).of(INK), words, wide * 0.77));
     });
     place.id()
 }
@@ -408,19 +404,5 @@ fn find(
         line.insert((Lasts(3.4), Comes::from(side, 0.0)));
         let line = line.id();
         commands.entity(list).add_child(line);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn no_sign_is_left_alone_on_the_last_line() {
-        // 36 signs, where 35 fit into a line.
-        let words = "三".repeat(36);
-        let wide = even(&words, 20.0, 700.0);
-        assert!((360.0..420.0).contains(&wide), "{wide}");
-        assert!(even("三道封印。", 20.0, 700.0) < 130.0);
     }
 }

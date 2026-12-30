@@ -13,6 +13,7 @@ use crate::settings::Settings;
 use crate::ui::hud::Hud;
 use crate::ui::hud::bar::Tide;
 use crate::ui::hud::map::sign_of;
+use crate::ui::hud::top::Banner;
 use crate::ui::look::{
     BLOOD, BONE, DIM, Fill, Form, GOLD, Ink, Look, around, column, haze, middle, row, spot,
 };
@@ -23,6 +24,7 @@ use crate::ui::tip::colour_of;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::text::FontSize;
+use bevy::ui::UiGlobalTransform;
 
 pub fn plugin(app: &mut App) {
     app.add_systems(
@@ -652,7 +654,7 @@ fn signs(
 
 /// What stands over the thing the hero could use now.
 #[derive(Component, Default)]
-struct Prompt {
+pub struct Prompt {
     says: Option<(Entity, String, Option<Bar>)>,
 }
 
@@ -681,6 +683,7 @@ fn prompt(
     near: Res<Near>,
     speech: Res<Speech>,
     things: Query<(&Usable, &Transform)>,
+    banners: Query<(&ComputedNode, &UiGlobalTransform), (With<Banner>, Without<Prompt>)>,
     mut prompts: Query<(
         Entity,
         &mut Prompt,
@@ -757,15 +760,26 @@ fn prompt(
                     });
                 });
         }
-        // Over the thing, but never out of the window or under the bar.
+        // Over the thing, but never out of the window, under the bar or on the life of the foe
+        // that is fought, which stands at the upper edge.
         let size = node.size() * node.inverse_scale_factor();
-        let room = if touch { 8.0 } else { 20.0 };
-        let below = if touch { 60.0 } else { 270.0 };
-        let least = Vec2::splat(room);
+        let (room, above, below) = if touch {
+            (8.0, 46.0 + eye.form.sky(), 60.0)
+        } else {
+            (20.0, 84.0, 270.0)
+        };
+        let least = Vec2::new(room, above);
         let most = (eye.form.size - size - Vec2::new(room, below)).max(least);
         let corner = (on - Vec2::new(size.x / 2.0, size.y)).clamp(least, most);
         put(&mut place, corner.round());
-        let ready = size.x > 1.0;
+        // It is not written over great news: it waits until they have been read.
+        let own = Rect::from_corners(corner, corner + size);
+        let covered = banners.iter().any(|(node, place)| {
+            let k = node.inverse_scale_factor();
+            let news = Rect::from_center_size(place.translation * k, node.size() * k);
+            !news.intersect(own).is_empty()
+        });
+        let ready = size.x > 1.0 && !covered;
         shown.set_if_neq(if ready {
             Visibility::Inherited
         } else {
@@ -788,7 +802,7 @@ pub fn key_cap(parent: &mut ChildSpawnerCommands, look: &Look, key: &str, k: f32
             ..default()
         })
         .with_children(|c| {
-            c.spawn(look.frame("key"));
+            c.spawn(look.plate("key", piece.size.y * k));
             c.spawn(middle())
                 .with_child(look.write(Ink::strong(17.0 * k).of(GOLD).one_line(), key));
         });

@@ -8,6 +8,7 @@ Generated files are never edited by hand: change the program and run it again.
 | `textures/` | `tools/textures/surfaces.py` | Poly Haven scans, CC0 (list below) |
 | `models/` | `tools/blender/kit/build.py` | own forms; rocks, roots and trunks from Poly Haven scans, CC0 (`tools/blender/kit/scans.py`); statues made like the figures (`tools/blender/kit/statues.py`) |
 | `figures/` | `tools/cast/` (`rig.py`, `finish.py`, `pack.py`; cloaks: `cloaks.py`; moves: `collect.py`, `moves.py`, `clips.py`) | own pictures made with FLUX.2 klein (Apache-2.0; every prompt in `tools/cast/pictures.tsv`), turned into models with TRELLIS.2 (MIT) and fitted to a skeleton here; skeleton and single clips of motion from Mesh2Motion, CC0 |
+| `small/` | `tools/textures/small.py` | the pictures of `textures/` and `figures/` that are larger than the web draws them, in its size |
 | `maps/` | `tools/world/reliquary.py`, `tools/world/bastion.py` | own design |
 | `shaders/` | by hand | own |
 | `data/` | by hand | own |

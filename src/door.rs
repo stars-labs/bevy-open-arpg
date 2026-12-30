@@ -74,7 +74,7 @@ pub fn open_chapter(bound: Res<Bound>, record: Res<Record>, mut chapter: ResMut<
 }
 
 /// The figures of everybody who can appear in a chapter.
-fn cast(chapter: ChapterId, class: ClassId) -> HashSet<&'static str> {
+pub fn cast(chapter: ChapterId, class: ClassId) -> HashSet<&'static str> {
     let place = world::place(chapter);
     // Thieves walk about in every chapter.
     let thieves = kinds().iter().filter(|(_, kind)| kind.role == Role::Thief);
@@ -141,6 +141,7 @@ fn arrive(
     wardrobe: Option<Res<Wardrobe>>,
     stacking: Option<Res<world::Stacking>>,
     drawn: Option<Res<world::KitMeshes>>,
+    realm: Option<Res<world::Realm>>,
     mut arrived: ResMut<Arrived>,
     mut next: ResMut<NextState<GameState>>,
 ) {
@@ -165,7 +166,7 @@ fn arrive(
         Bound::Chapter => {
             let files = share(&mut needed.chapter.iter().map(|one| one.id()));
             let cast = wardrobe.map_or(1.0, |wardrobe| share(&mut wardrobe.sent_for()));
-            let land = world::loaded(stacking.as_deref(), drawn.as_deref());
+            let land = world::loaded(stacking.as_deref(), drawn.as_deref(), realm.as_deref());
             // By what they weigh: a figure is eight times a sound.
             land * 0.40 + cast * 0.45 + files * 0.15
         }
@@ -241,6 +242,7 @@ fn raise(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::arena::Arena;
 
     #[test]
     fn everybody_has_a_chapter_to_appear_in() {
@@ -251,6 +253,28 @@ mod tests {
         for (id, kind) in kinds() {
             assert!(both.contains(kind.figure), "{id} appears nowhere");
         }
+    }
+
+    #[test]
+    fn the_land_comes_square_by_square_and_stands_when_the_door_opens() {
+        let squares = |arena: &mut Arena| {
+            let world = arena.app.world_mut();
+            world.query::<&world::Chunk>().iter(world).count()
+        };
+        let mut arena = Arena::on_map(ClassId::Warden, 5, ChapterId::ALL[0], 3);
+        arena.app.world_mut().resource_mut::<Record>().chapter = ChapterId::ALL[1];
+        enter_chapter(arena.app.world_mut());
+        arena.app.update();
+        let mut there = squares(&mut arena);
+        assert!(there <= 1, "{there} squares at once");
+        while *arena.app.world().resource::<State<GameState>>() == GameState::Loading {
+            arena.await_land();
+            arena.app.update();
+            let now = squares(&mut arena);
+            assert!(now <= there + 1, "{} squares in one frame", now - there);
+            there = now;
+        }
+        assert_eq!(there, 9);
     }
 
     #[test]

@@ -249,7 +249,8 @@ jobs:
 
           if not assets_path.is_dir():
             raise SystemExit(f"missing runtime assets directory: {assets_path}")
-          shutil.copytree(assets_path, staging_dir / assets_path.name)
+          # The small pictures are for the web.
+          shutil.copytree(assets_path, staging_dir / assets_path.name, ignore=shutil.ignore_patterns("small"))
 
           if PACKAGE_TYPE == "zip":
             with zipfile.ZipFile(artifact_path, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as zf:

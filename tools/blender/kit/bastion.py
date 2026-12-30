@@ -231,7 +231,7 @@ def bell_shard(m):
     m.move(0, turn((1, 0, 0), math.radians(80)), (0, 0.30, -1.3))
 
 
-@piece("bell_great", variants=1, opens=True)
+@piece("bell_great", variants=1)
 def bell_great(m):
     """The great bell of the court on its side, 7 m across; its mouth looks to the front."""
     radius = 3.5

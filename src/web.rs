@@ -1,6 +1,6 @@
 //! The game in a web page. The page starts the program (`web/launcher.js`) and brings the
-//! pack of the chapters before the first of them is entered (`web/downloads.js`); until
-//! then the files of the pack are asked for but not fetched.
+//! pack of the chapters while the title stands (`web/downloads.js`); until it is there the
+//! files of the pack are asked for but not fetched.
 
 use bevy::asset::io::{AssetReader, AssetReaderError, PathStream, Reader};
 use std::future::poll_fn;
@@ -91,7 +91,7 @@ mod page {
     use super::*;
     use crate::GameState;
     use crate::chapter::ActiveChapter;
-    use crate::door::{Arrived, Bound, open_chapter};
+    use crate::door::{Arrived, Bound, Curtain, open_chapter};
     use crate::lang::Lang;
     use crate::settings::Settings;
     use bevy::asset::io::{AssetSourceBuilder, AssetSourceId, wasm::HttpWasmAssetReader};
@@ -131,7 +131,8 @@ mod page {
                 .add_systems(
                     Update,
                     (
-                        await_pack.run_if(in_state(GameState::Loading)),
+                        open_pack,
+                        turn_back.run_if(in_state(GameState::Loading)),
                         give_language.run_if(resource_changed::<Settings>),
                         report,
                     ),
@@ -167,29 +168,42 @@ mod page {
         }
     }
 
-    /// The page brings the pack, or the player has thought better of it.
-    fn await_pack(
+    /// Its files are read as soon as the page has brought it and the title stands, so that
+    /// nothing keeps the title waiting and most is done when somebody sets out.
+    fn open_pack(
         pack: Res<Pack>,
-        mut bound: ResMut<Bound>,
-        mut state: ResMut<NextState<GameState>>,
+        bound: Res<Bound>,
+        state: Res<State<GameState>>,
+        curtain: Option<Res<Curtain>>,
+        mut opened: Local<bool>,
     ) {
-        if *bound != Bound::Chapter {
-            return;
-        }
-        let status = Reflect::get(&value("arpgChapterDownload"), &"status".into());
-        match status.ok().and_then(|status| status.as_string()).as_deref() {
-            Some("ready") => pack.0.open(),
-            Some("cancelled") => {
-                *bound = Bound::Title;
-                state.set(GameState::Menu);
-            }
-            _ => {}
+        let hidden = *state.get() == GameState::Loading || curtain.is_some();
+        let title_comes = hidden && *bound == Bound::Title;
+        if !*opened && !title_comes && value("arpgPackReady").is_truthy() {
+            *opened = true;
+            pack.0.open();
         }
     }
 
-    /// Lets the page know what is on the screen, and that something is missing.
-    fn report(state: Res<State<GameState>>, arrived: Res<Arrived>, mut told: Local<bool>) {
+    /// Who sets out before it is there can think better of it.
+    fn turn_back(mut bound: ResMut<Bound>, mut state: ResMut<NextState<GameState>>) {
+        let status = Reflect::get(&value("arpgChapterDownload"), &"status".into());
+        let status = status.ok().and_then(|status| status.as_string());
+        if *bound == Bound::Chapter && status.as_deref() == Some("cancelled") {
+            *bound = Bound::Title;
+            state.set(GameState::Menu);
+        }
+    }
+
+    /// Lets the page know what can be seen, and that something is missing.
+    fn report(
+        state: Res<State<GameState>>,
+        curtain: Option<Res<Curtain>>,
+        arrived: Res<Arrived>,
+        mut told: Local<bool>,
+    ) {
         let shown = match state.get() {
+            _ if curtain.is_some() => "loading",
             GameState::Loading => "loading",
             GameState::Menu => "menu",
             GameState::Playing => "game",
@@ -259,6 +273,9 @@ mod page {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hero::ClassId;
+    use crate::lang::Both;
+    use crate::record::Record;
     use bevy::asset::io::VecReader;
     use bevy::tasks::{block_on, poll_once};
 
@@ -297,10 +314,29 @@ mod tests {
         };
         let title = files.read(Path::new("images/ui/title.webp"));
         assert!(block_on(poll_once(title)).is_some_and(|read| read.is_ok()));
-        let mut kit = Box::pin(files.read(Path::new("models/kit.glb")));
+        let mut kit = Box::pin(files.read(Path::new("models/kit.forms")));
         assert!(block_on(poll_once(&mut kit)).is_none());
         gate.open();
         assert!(block_on(poll_once(&mut kit)).is_some_and(|read| read.is_ok()));
+    }
+
+    /// The page names the hero who goes on before the game has started: it reads their book.
+    #[test]
+    fn the_page_reads_names_and_levels_as_they_are_written_down() {
+        let script = include_str!("../web/launcher.js");
+        let heroes = script.split_once("const heroes={").expect("the heroes").1;
+        let heroes = heroes.split_once("};").expect("their end").0;
+        for id in ClassId::ALL {
+            let Both(chinese, english) = &id.class().name;
+            let line = format!("{id:?}:{{en:'{english}','zh-CN':'{chinese}'}},");
+            assert!(heroes.contains(&line), "{line} is not in web/launcher.js");
+            let mut record = Record::new(id, 23);
+            record.order = 41;
+            let book = ron::to_string(&record).expect("a book");
+            // `/growth:\(level:(\d+)/` and `/,order:(\d+)\)$/` of the script.
+            assert!(book.contains(",growth:(level:23,"), "{book}");
+            assert!(book.ends_with(",order:41)"), "{book}");
+        }
     }
 
     #[test]

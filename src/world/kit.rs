@@ -30,10 +30,24 @@ impl Plan {
     }
 }
 
+/// What becomes of a piece that hides the hero.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub enum Gives {
+    /// It is too slender or too low to hide anybody.
+    Stays,
+    /// It is taken away above this height, where a surface in its mesh closes it.
+    Cut(f32),
+    /// It hangs, or nothing would close it: it goes as a whole.
+    Goes,
+}
+
 #[derive(Debug)]
 pub struct Piece {
     pub name: String,
     pub height: f32,
+    pub gives: Gives,
+    /// How much of its width hides somebody: the crown of a tree is mostly air.
+    pub wide: f32,
     /// Farthest point from the middle, seen from above.
     pub reach: f32,
     pub fire: Option<Vec3>,
@@ -54,6 +68,8 @@ struct PieceRow {
     height: f32,
     reach: f32,
     fire: Option<(f32, f32, f32)>,
+    gives: Gives,
+    wide: f32,
     plan: Option<PlanRow>,
 }
 
@@ -83,6 +99,8 @@ impl Kit {
                 flames: names.get(&format!("{name}_flames")).copied(),
                 name,
                 height: row.height,
+                gives: row.gives,
+                wide: row.wide,
                 reach: row.reach,
                 fire: row.fire.map(Vec3::from),
                 plan: row.plan.map(PlanRow::read),
@@ -170,6 +188,36 @@ mod tests {
             assert_eq!(door.at(Vec2::new(x as f32 * 0.1, 0.0)), 0);
         }
         assert_ne!(door.at(Vec2::new(1.7, 0.0)), 0);
+    }
+
+    #[test]
+    fn whatever_could_hide_somebody_gives_way_down_to_the_knee() {
+        let kit = Kit::load();
+        let tall = kit
+            .pieces
+            .iter()
+            .filter(|piece| piece.plan.is_some() && piece.height > 1.7);
+        let mut stays: Vec<&str> = tall
+            .filter(|piece| piece.gives == Gives::Stays)
+            .map(|piece| &*piece.name)
+            .collect();
+        stays.sort_unstable();
+        // Posts, pickets and frames that one sees past, and a well with its thin arch.
+        let slender = [
+            "candle_tree",
+            "fence_2",
+            "fence_post",
+            "lamp_post",
+            "rack",
+            "tree_5",
+            "well",
+        ];
+        assert_eq!(stays, slender);
+        for piece in &kit.pieces {
+            if let Gives::Cut(high) = piece.gives {
+                assert!((0.35..0.65).contains(&high), "{}: {high}", piece.name);
+            }
+        }
     }
 
     #[test]
