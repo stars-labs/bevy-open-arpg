@@ -24,7 +24,10 @@ const {gzipSync}=require('node:zlib');
  const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_EXECUTABLE_PATH,args:['--no-sandbox']});
  try{
   const context=await browser.newContext({viewport:{width:667,height:375},hasTouch:true});
-  await context.addInitScript(()=>Object.defineProperty(navigator,'gpu',{value:{requestAdapter:async()=>({})},configurable:true}));
+  await context.addInitScript(()=>{
+   window.GPUAdapter=class {async requestDevice(){return {lost:new Promise(tell=>{window.takeThePicture=tell;})};}};
+   Object.defineProperty(navigator,'gpu',{value:{requestAdapter:async()=>new GPUAdapter()},configurable:true});
+  });
   const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(String(e)));
   await page.goto(`http://127.0.0.1:${server.address().port}/`);
   await page.locator('[data-language="zh-CN"]').click();assert.equal(await page.locator('#start').textContent(),'开始旅程');
@@ -48,8 +51,11 @@ const {gzipSync}=require('node:zlib');
   assert(requests.some(p=>p.includes('enemy.glb')));
   await page.evaluate(()=>window.arpgAssetFailure());assert(await page.locator('#loading').isVisible());assert.equal(await page.locator('#start').textContent(),'Retry');
   await page.setViewportSize({width:390,height:844});await page.screenshot({path:path.join(output,'portrait-retry.png')});
+  await page.evaluate(async()=>{await new GPUAdapter().requestDevice();window.takeThePicture({reason:'unknown'});});
+  await page.locator('#lost').waitFor({state:'visible'});await stands('lost-again');await page.screenshot({path:path.join(output,'portrait-lost.png')});
+  await Promise.all([page.waitForEvent('load'),page.locator('#lost-again').click()]);assert(!await page.locator('#lost').isVisible());assert.equal(await page.locator('#start').textContent(),'Begin journey');
   assert.deepEqual(errors,[]);
-  await fs.writeFile(path.join(output,'result.json'),JSON.stringify({passed:['prelaunch language persistence','language during initialization','real readiness gate','no battle requests at menu','the size of the first download is told','arrows and Enter cancel and accept the chapter','decode failure recovery UI'],requests},null,2));
-  console.log('PASS 8 launcher scenarios (fixture engine, actual HTTP/Service Worker)');
+  await fs.writeFile(path.join(output,'result.json'),JSON.stringify({passed:['prelaunch language persistence','language during initialization','real readiness gate','no battle requests at menu','the size of the first download is told','arrows and Enter cancel and accept the chapter','decode failure recovery UI','a picture that was taken away can be opened again'],requests},null,2));
+  console.log('PASS 9 launcher scenarios (fixture engine, actual HTTP/Service Worker)');
  }finally{await browser.close();await new Promise(r=>server.close(r));await fs.rm(dir,{recursive:true,force:true});}
 })().catch(e=>{console.error(e);process.exitCode=1;});

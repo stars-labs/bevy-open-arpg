@@ -1,3 +1,4 @@
+@font-face {font-family:Ashen;font-weight:400 700;font-display:swap;src:url(./assets/fonts/title.ttf)}
 :root {color-scheme:dark;--ink:#e9e0cf;--dim:#a99f8f;--gold:#c8a05b;--night:#07090d;--steel:#141a22;font-family:Georgia,"Noto Serif SC","Songti SC",serif;color:var(--ink);background:var(--night)}
 * {box-sizing:border-box}
 html,body {width:100%;height:100%;margin:0;overflow:hidden;overscroll-behavior:none}
@@ -14,6 +15,7 @@ button[aria-pressed=true] {border-color:var(--gold);color:#f3d9a4}
 #start {min-width:230px;min-height:54px;margin-top:4px;border-color:var(--gold);background:linear-gradient(#4a3319,#2a1b0d);box-shadow:inset 0 0 0 3px rgb(7 9 13/.65),0 6px 22px rgb(0 0 0/.55);color:#f7e6c0;font-size:19px;letter-spacing:.08em}
 #start:hover {background:linear-gradient(#6a4a22,#392511)}
 button:disabled {opacity:.6;cursor:wait}
+h1,#start,dialog h2 {font-family:Ashen,Georgia,serif}
 h1 {margin:0;font-size:clamp(34px,5.2vw,66px);font-weight:600;line-height:1.05;letter-spacing:.10em;color:#ecdcb8;text-shadow:0 2px 18px #000}
 h1::after {content:"";display:block;width:min(300px,70%);height:1px;margin-top:16px;background:linear-gradient(90deg,var(--gold),transparent)}
 p {margin:0;line-height:1.6}

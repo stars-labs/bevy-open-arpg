@@ -3,7 +3,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Open ARPG</title>
+  <title>The Ashen Reliquary · Open ARPG</title>
+  <meta name="description" content="The Ashen Reliquary: three seals, a keeper of ash, a drowned bastion. An action role-playing game, played in the browser.">
+  <!-- What a chat shows for the address. -->
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="The Ashen Reliquary · 灰烬圣匣">
+  <meta property="og:description" content="Three seals, a keeper of ash, a drowned bastion. An action role-playing game, played in the browser.">
+  <meta property="og:url" content="https://stars-labs.github.io/bevy-open-arpg/">
+  <meta property="og:image" content="https://stars-labs.github.io/bevy-open-arpg/share.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
   <meta name="theme-color" content="#07090d">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -27,6 +37,7 @@
     <section id="install-card" hidden><p id="install-summary"></p><button id="install-button" class="install-action"><span id="install-label"></span></button></section>
   </main>
   <dialog id="install-dialog" aria-labelledby="install-title"><h2 id="install-title"></h2><ol id="install-steps"></ol><p id="install-note"></p><button id="install-close" class="install-action"></button></dialog>
+  <dialog id="lost" aria-labelledby="lost-title"><h2 id="lost-title"></h2><p id="lost-copy"></p><button id="lost-again"></button></dialog>
   <script type="module">
     import {boot} from './launcher.js';
     const buildId = "f2c3af6019db1489";

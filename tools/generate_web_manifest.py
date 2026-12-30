@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 
 TOKEN = '/* BUILD_MANIFEST */ null'
-EXCLUDED = {'sw.js', 'asset-manifest.json', 'build.json', 'release-index.json', 'update-size-report.json', '.nojekyll'}
+EXCLUDED = {'sw.js', 'asset-manifest.json', 'build.json', 'release-index.json', 'share.jpg', 'update-size-report.json', '.nojekyll'}
 
 
 # These shrink to less than half. The page's worker unpacks them before it keeps them, so

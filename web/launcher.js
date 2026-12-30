@@ -1,8 +1,8 @@
 import {setInstallLanguage} from './pwa.js';
 import {setCacheLanguage, prepareGameCache, markGameStarted, consumeCacheResume} from './game-cache.js';
 const copy = {
-  en: {name:'The Ashen Reliquary', intro:'Three seals, a keeper of ash, a drowned bastion. Choose who walks into the dark.', start:'Begin journey', loading:'Preparing…', ready:'', resources:'Looking for what is already downloaded…', engine:'Starting the game…', world:'Preparing the menu…', error:'Unable to start. Check your connection and try again.', retry:'Retry', gpu:'This browser cannot run the game yet. Try a current Chrome or Edge.', download:(a,b)=>`Loading · ${a}${b ? ' / '+b : ''} MB`},
-  'zh-CN': {name:'灰烬圣匣', intro:'三道封印，一位灰烬守护者，一座沉没的堡垒。选好英雄，走进黑暗。', start:'开始旅程', loading:'准备中…', ready:'', resources:'正在查看已下载的内容…', engine:'正在启动游戏…', world:'正在准备主菜单…', error:'启动失败，请检查网络后重试。', retry:'重试', gpu:'这个浏览器还不能运行本游戏，请换用新版的 Chrome 或 Edge。', download:(a,b)=>`正在载入 · ${a}${b ? ' / '+b : ''} MB`},
+  en: {name:'The Ashen Reliquary', intro:'Three seals, a keeper of ash, a drowned bastion. Choose who walks into the dark.', start:'Begin journey', loading:'Preparing…', ready:'', resources:'Looking for what is already downloaded…', engine:'Starting the game…', world:'Preparing the menu…', error:'Unable to start. Check your connection and try again.', retry:'Retry', gpu:'This browser cannot run the game yet. Try a current Chrome or Edge.', lost:'The picture is gone', lostCopy:'The browser has taken it away, as it does with pages that wait in the background. Open the game again: your hero is where you left them, half a minute back at most.', lostAgain:'Open again', wechat:'The game does not run inside WeChat. Tap “…” at the top right and choose “Open in Browser”.', download:(a,b)=>`Loading · ${a}${b ? ' / '+b : ''} MB`},
+  'zh-CN': {name:'灰烬圣匣', intro:'三道封印，一位灰烬守护者，一座沉没的堡垒。选好英雄，走进黑暗。', start:'开始旅程', loading:'准备中…', ready:'', resources:'正在查看已下载的内容…', engine:'正在启动游戏…', world:'正在准备主菜单…', error:'启动失败，请检查网络后重试。', retry:'重试', gpu:'这个浏览器还不能运行本游戏，请换用新版的 Chrome 或 Edge。', lost:'画面中断了', lostCopy:'浏览器收回了画面，页面在后台放久了就会这样。重新打开就能接着走，最多退回半分钟。', lostAgain:'重新打开', wechat:'在微信里还玩不了：请点右上角的“…”，选“在浏览器打开”。', download:(a,b)=>`正在载入 · ${a}${b ? ' / '+b : ''} MB`},
 };
 const spoken=/^zh/i.test(navigator.language||'')?'zh-CN':'en';
 let language=spoken, phase='ready', busy=false, engineStarted=false, received=0, total=0;
@@ -15,6 +15,9 @@ function render() {
   document.querySelector('h1').textContent=t.name;
   document.querySelector('#intro').textContent=t.intro;
   document.querySelector('#status').textContent=phase==='download' ? t.download((received/1048576).toFixed(1),total ? (total/1048576).toFixed(1):'') : t[phase];
+  document.querySelector('#lost-title').textContent=t.lost;
+  document.querySelector('#lost-copy').textContent=t.lostCopy;
+  document.querySelector('#lost-again').textContent=t.lostAgain;
   document.querySelector('#start').textContent=busy?t.loading:phase==='error'?t.retry:t.start;
   for (const button of document.querySelectorAll('[data-language]')) button.setAttribute('aria-pressed',String(button.dataset.language===language));
   setInstallLanguage(language); setCacheLanguage(language);
@@ -33,7 +36,21 @@ async function downloadEngine(buildId) {
   const progress=new TransformStream({transform(chunk,controller){received+=chunk.byteLength;render();controller.enqueue(chunk);}});
   return new Response(response.body.pipeThrough(progress).pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
 }
+// Now and then a browser takes the graphics away from a page, above all from one that waited in the background of a
+// phone. The game cannot draw after that.
+function watchPicture() {
+  const lost=document.querySelector('#lost'), requestDevice=window.GPUAdapter?.prototype.requestDevice;
+  if (!requestDevice) return;
+  GPUAdapter.prototype.requestDevice=async function(...wishes) {
+    const device=await requestDevice.apply(this,wishes);
+    void device.lost.then(({reason})=>{if (reason!=='destroyed') lost.showModal();});
+    return device;
+  };
+  lost.addEventListener('cancel',event=>event.preventDefault());
+  document.querySelector('#lost-again').addEventListener('click',()=>location.reload());
+}
 export function boot(buildId) {
+  watchPicture();
   window.arpgAssetFailure=()=>{
     window.arpgLoadError=true;
     phase='error';busy=false;
@@ -50,7 +67,7 @@ export function boot(buildId) {
     busy=true;start.disabled=true;phase='resources';render();
     try {
       const adapter=await navigator.gpu?.requestAdapter();
-      if (!adapter) {phase='gpu';return;}
+      if (!adapter) {phase=/MicroMessenger/.test(navigator.userAgent)?'wechat':'gpu';return;}
       await prepareGameCache();
       const {default:init}=await import(`./pkg/bevy_open_arpg.js?v=${buildId}`);
       const bytes=await downloadEngine(buildId);phase='engine';render();

@@ -18,7 +18,7 @@ class BuildTests(unittest.TestCase):
     def test_content_update_reuses_engine_without_compilation(self):
         with tempfile.TemporaryDirectory() as temporary:
             root=Path(temporary)/'project'
-            for directory in ['scripts','tools','src','web/icons','assets/fonts','assets/data','assets/maps','fakebin']:
+            for directory in ['scripts','tools','src','web/icons','assets/fonts','assets/data','assets/maps','assets/images/ui','fakebin']:
                 (root/directory).mkdir(parents=True)
             for name in ['scripts/build_web.sh','scripts/stamp_web_build_id.py','tools/web_engine_inputs.py','tools/reuse_web_engine.py',
                          'tools/generate_web_manifest.py','tools/retain_web_releases.py','tools/sw-template.js']:
@@ -33,6 +33,7 @@ class BuildTests(unittest.TestCase):
             (root/'web/manifest.webmanifest').write_text('{}')
             (root/'web/icons/icon.png').write_bytes(b'icon')
             (root/'assets/fonts/font.otf').write_bytes(b'font')
+            (root/'assets/images/ui/title.webp').write_bytes(b'painting')
             programs={
                 'git':'#!/usr/bin/env sh\necho fixture-revision\n',
                 'cargo':'''#!/usr/bin/env python3
