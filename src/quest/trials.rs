@@ -59,7 +59,12 @@ fn beat(arena: &mut Arena, pack: &str) {
     arena.put(at + Vec2::new(0.0, 6.0));
     arena.run(1.0);
     let wild = outside.map(|own| foe::number_in(own.site.square));
-    arena.strike_down(|foe| wild.map_or(foe.pack < 1000, |own| foe.pack == own));
+    // With a pack of the story fall those who stood on the way to it, and whom a seal has roused.
+    let inside = || foe::number_of(chapter, pack);
+    arena.strike_down(|foe| match wild {
+        Some(own) => foe.pack == own,
+        None => foe.pack <= inside() || foe.pack == things::ROUSED_PACK,
+    });
     arena.run(0.2);
 }
 

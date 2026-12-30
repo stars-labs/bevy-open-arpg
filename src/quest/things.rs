@@ -547,7 +547,7 @@ pub struct Roused {
 /// Seconds from the taking of a seal to those it rouses: the dark comes first.
 const STIR: f32 = 1.4;
 /// They fight together.
-const ROUSED_PACK: u32 = super::BOSS_PACK + 2;
+pub(super) const ROUSED_PACK: u32 = super::BOSS_PACK + 2;
 
 pub fn rouse(
     mut commands: Commands,

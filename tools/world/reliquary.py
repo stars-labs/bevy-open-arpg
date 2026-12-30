@@ -249,8 +249,9 @@ L.put("bones_2", -7.8, 28.6)
 L.cover(FLAGS, L.mask(L.rect(HX - 2.4, 33, 4.4, 26), 0.8, 0.7) * 0.85)
 L.anchor("shrine_road", 1.9, 37.4, 320)
 L.anchor("ravens_road", -9.0, 32.0)
+# The first two are small, and the second stands well behind the first.
 L.pack("road_a", -5.6, 36.0, ["skeleton", "skeleton", "skeleton"], 2.4)
-L.pack("road_b", -5.0, 24.6, ["skeleton", "skeleton", "skeleton", "bonestalker", "acolyte"], 3.2)
+L.pack("road_b", -4.6, 19.0, ["skeleton", "skeleton", "bonestalker", "acolyte"], 2.8)
 
 # ---- the crossing
 
@@ -385,7 +386,7 @@ L.put("lectern", -30, 4.6, 320)
 L.anchor("lore_1", -30, 4.6, 320)
 L.pack("field_a", -32, -3, ["skeleton", "skeleton", "bonestalker", "bonestalker", "acolyte"], 3.4)
 L.pack("field_b", -44, 6, ["bonestalker", "bonestalker", "bonestalker", "marksman", "marksman"], 3.4)
-L.pack("cache", mx + 1, mz + 2, ["brute", "skeleton", "skeleton", "skeleton", "acolyte", "acolyte"], 3.4)
+L.pack("cache", mx + 1, mz + 2, ["brute", "skeleton", "skeleton", "skeleton", "acolyte"], 3.4)
 L.zone("ossuary", -45, -1, 46, 46)
 L.put("rift_shards", -60, 13, keep=6.5)
 L.anchor("rift", -60, 13)

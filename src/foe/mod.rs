@@ -142,10 +142,19 @@ impl Plugin for FoePlugin {
     }
 }
 
-/// How much stronger an enemy of a level is than one of the first.
+/// The level from which on enemies have all their strength, and the shares of life and of
+/// strength that those of the first level lack.
+const GROWN: u32 = 4;
+const TENDER: (f32, f32) = (0.38, 0.2);
+
+/// How tough and how strong an enemy of a level is, compared with what `foes.ron` says.
 pub fn growth(level: u32) -> (f32, f32) {
     let steps = level.saturating_sub(1) as f32;
-    (1.18f32.powf(steps), 1.12f32.powf(steps))
+    let young = GROWN.saturating_sub(level) as f32 / (GROWN - 1) as f32;
+    (
+        1.18f32.powf(steps) * (1.0 - TENDER.0 * young),
+        1.12f32.powf(steps) * (1.0 - TENDER.1 * young),
+    )
 }
 
 /// Where and as what an enemy comes into the world.
@@ -371,6 +380,7 @@ fn haunt(
                     level: tale.wilds,
                     champions: (luck < 0.45) as usize,
                     elite: luck > 0.85,
+                    patient: false,
                 }),
             number: number_in(site.square),
         };
@@ -434,7 +444,10 @@ impl Group<'_> {
                     _ => Rank::Common,
                 },
             };
-            spawn(commands, dice, ground, id, place);
+            let one = spawn(commands, dice, ground, id, place);
+            if self.orders.patient {
+                commands.entity(one).insert(mind::Patient);
+            }
         }
         if dice.chance(THIEF) {
             let way = Vec2::from_angle(dice.between(0.0, std::f32::consts::TAU));

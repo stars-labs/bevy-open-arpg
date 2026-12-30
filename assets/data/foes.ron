@@ -1,4 +1,4 @@
-// Everyone the hero fights. Life and strength are those of level 1; `src/foe` says how they grow.
+// Everyone the hero fights. `growth` in `src/foe` says what a level makes of life and strength.
 // An attack's `near` is the distance to the hero's skin from which it is used, `wait` the seconds
 // until it is used again. A wind-up shorter than 0.35 s cannot be read and is refused by a test.
 #![enable(implicit_some)]
@@ -122,8 +122,8 @@
         name: ("封印守卫 瓦尔", "Vhal, Seal Warden"),
         figure: "vhal", right: "censer_mace", left: "tower_shield",
         role: Boss, made: Armour, voice: "boss_wake",
-        life: 2000, strength: 18, walk: 1.8, run: 3.4, armour: 0.15,
-        radius: 0.62, weight: 260, poise: 130, sight: 13,
+        life: 5000, strength: 40, walk: 1.8, run: 3.4, armour: 0.15,
+        radius: 0.62, weight: 260, poise: 130, sight: 13, breath: (1.2, 2.2),
         xp: 160, gold: (40, 70), rest: "kneel",
         attacks: [
             (
@@ -132,7 +132,7 @@
                 near: (0, 3.6), wait: 1.8, weight: 4,
             ),
             (
-                attack: (clip: "slam", windup: 0.95, recovery: 0.9, damage: 1.5, kind: Ember, shake: 30, push: 5, gift: (burn: 0.1),
+                attack: (clip: "slam", windup: 0.95, recovery: 0.9, damage: 1.5, kind: Ember, shake: 30, push: 5, gift: (burn: 0.06),
                     what: Strike(Lane(length: 6.5, width: 1.8)), look: "fissure", tell: true),
                 near: (1.0, 6.0), wait: 5.0, weight: 3,
             ),
@@ -142,7 +142,7 @@
                 near: (3.4, 6.4), wait: 6.0, weight: 4,
             ),
             (
-                attack: (clip: "summon", windup: 0.8, recovery: 1.0, damage: 1.1, kind: Ember, push: 3,
+                attack: (clip: "summon", windup: 0.8, recovery: 1.0, kind: Ember, push: 3,
                     what: Blast((range: 13, radius: 1.9, delay: 0.9, count: 5, scatter: 4.5, every: 0.18)), look: "pyre", tell: true),
                 near: (0, 12), wait: 9.0, weight: 2, life: (0, 0.66),
             ),
@@ -150,7 +150,7 @@
         turns: [
             (
                 below: 0.55,
-                attack: (clip: "roar", windup: 1.0, recovery: 1.1, damage: 0.8, shake: 40, push: 11,
+                attack: (clip: "roar", windup: 1.0, recovery: 1.1, shake: 40, push: 11,
                     what: Strike(Ring(radius: 5.5)), look: "roar", tell: true),
                 call: ["skeleton", "skeleton", "acolyte"],
                 shout: ("封印不容亵渎！", "The seal will not be profaned!"),
@@ -161,8 +161,8 @@
         name: ("灰烬守护者 马尔雷克", "Malrec, Keeper of Ash"),
         figure: "malrec", right: "ember_crozier",
         role: Boss, made: Armour, voice: "boss_wake",
-        life: 6200, strength: 28, walk: 1.9, run: 3.6, armour: 0.15,
-        radius: 0.80, weight: 500, poise: 220, sight: 16,
+        life: 8200, strength: 43, walk: 1.9, run: 3.6, armour: 0.15,
+        radius: 0.80, weight: 500, poise: 220, sight: 16, breath: (1.0, 1.9),
         xp: 420, gold: (90, 140),
         attacks: [
             (
@@ -171,17 +171,17 @@
                 near: (0, 4.6), wait: 1.8, weight: 4,
             ),
             (
-                attack: (clip: "slam", windup: 1.0, recovery: 1.0, damage: 1.5, kind: Ember, shake: 34, push: 6, gift: (burn: 0.1),
+                attack: (clip: "slam", windup: 1.0, recovery: 1.0, damage: 1.5, kind: Ember, shake: 34, push: 6, gift: (burn: 0.06),
                     what: Strike(Lane(length: 9, width: 2.4)), look: "fissure", tell: true),
                 near: (1.0, 8.5), wait: 5.0, weight: 3,
             ),
             (
-                attack: (clip: "throw", windup: 0.75, recovery: 0.8, damage: 0.8, kind: Ember, gift: (burn: 0.1),
+                attack: (clip: "throw", windup: 0.75, recovery: 0.8, damage: 0.55, kind: Ember, gift: (burn: 0.1),
                     what: Shots((speed: 12, range: 18, radius: 0.4, count: 7, spread: 80)), look: "ember_bolt"),
                 near: (3.0, 14), wait: 5.0, weight: 3,
             ),
             (
-                attack: (clip: "leap_slam", windup: 1.1, recovery: 1.1, damage: 1.7, kind: Ember, shake: 40, push: 10,
+                attack: (clip: "leap_slam", windup: 1.1, recovery: 1.1, damage: 1.5, kind: Ember, shake: 40, push: 10,
                     what: Leap(range: 11, radius: 4.0), look: "quake", tell: true),
                 near: (5.0, 11), wait: 9.0, weight: 4, life: (0, 0.7),
             ),
@@ -194,14 +194,14 @@
         turns: [
             (
                 below: 0.70,
-                attack: (clip: "roar", windup: 1.1, recovery: 1.2, damage: 0.8, kind: Ember, shake: 50, push: 12,
+                attack: (clip: "roar", windup: 1.1, recovery: 1.2, kind: Ember, shake: 50, push: 12,
                     what: Strike(Ring(radius: 7)), look: "roar", tell: true),
                 call: ["acolyte", "acolyte", "skeleton", "skeleton"],
                 shout: ("烧吧，为了无人应答的祈祷！", "Burn, for every prayer nobody answered!"),
             ),
             (
                 below: 0.35,
-                attack: (clip: "roar", windup: 1.1, recovery: 1.2, damage: 0.8, kind: Ember, shake: 50, push: 12,
+                attack: (clip: "roar", windup: 1.1, recovery: 1.2, kind: Ember, shake: 50, push: 12,
                     what: Strike(Ring(radius: 7)), look: "roar", tell: true),
                 call: ["bonestalker", "bonestalker", "bonestalker"],
                 shout: ("圣匣与我同焚！", "The reliquary burns with me!"),
@@ -326,8 +326,8 @@
         name: ("钟楼守卫 维斯珀", "Vesper, Bell Warden"),
         figure: "vesper", right: "bell_hammer",
         role: Boss, made: Armour, voice: "boss_wake",
-        life: 3900, strength: 27, walk: 1.8, run: 3.3, armour: 0.15,
-        radius: 0.70, weight: 420, poise: 190, sight: 16,
+        life: 5400, strength: 46, walk: 1.8, run: 3.3, armour: 0.15,
+        radius: 0.70, weight: 420, poise: 190, sight: 16, breath: (1.0, 1.9),
         xp: 300, gold: (70, 110), rest: "kneel",
         attacks: [
             (
@@ -337,17 +337,17 @@
             ),
             // Three tolls: each ring has to be passed at the right moment or from behind stone.
             (
-                attack: (clip: "slam", windup: 1.05, recovery: 1.2, damage: 1.05, kind: Soul, shake: 22, push: 6, again: (2, 0.95),
+                attack: (clip: "slam", windup: 1.05, recovery: 1.2, kind: Soul, shake: 22, push: 6, again: (2, 0.95),
                     what: Wave(range: 15, speed: 7), look: "toll", tell: true),
                 near: (0, 12), wait: 9.0, weight: 4,
             ),
             (
-                attack: (clip: "leap_slam", windup: 1.05, recovery: 1.0, damage: 1.6, shake: 40, push: 10,
+                attack: (clip: "leap_slam", windup: 1.05, recovery: 1.0, damage: 1.5, shake: 40, push: 10,
                     what: Leap(range: 10, radius: 3.6), look: "quake", tell: true),
                 near: (4.5, 10), wait: 7.5, weight: 4,
             ),
             (
-                attack: (clip: "summon", windup: 0.9, recovery: 1.0, damage: 1.1, kind: Soul, push: 4,
+                attack: (clip: "summon", windup: 0.9, recovery: 1.0, kind: Soul, push: 4,
                     what: Blast((range: 16, radius: 1.9, delay: 1.0, count: 7, scatter: 6, every: 0.18)), look: "drown", tell: true),
                 near: (0, 15), wait: 10.0, weight: 3, life: (0, 0.66),
             ),
@@ -355,14 +355,14 @@
         turns: [
             (
                 below: 0.66,
-                attack: (clip: "roar", windup: 1.1, recovery: 1.1, damage: 0.8, kind: Soul, shake: 46, push: 12,
+                attack: (clip: "roar", windup: 1.1, recovery: 1.1, kind: Soul, shake: 46, push: 12,
                     what: Wave(range: 12, speed: 9), look: "toll", tell: true),
                 call: ["thrall", "thrall", "thrall"],
                 shout: ("听，这钟为你们而鸣！", "Hear it. It tolls for you!"),
             ),
             (
                 below: 0.33,
-                attack: (clip: "roar", windup: 1.1, recovery: 1.1, damage: 0.8, kind: Soul, shake: 46, push: 12,
+                attack: (clip: "roar", windup: 1.1, recovery: 1.1, kind: Soul, shake: 46, push: 12,
                     what: Wave(range: 12, speed: 9), look: "toll", tell: true),
                 call: ["choiracolyte", "choiracolyte", "cantor"],
                 shout: ("最后一口钟，永不停歇！", "The last bell shall never rest!"),
@@ -373,17 +373,17 @@
         name: ("空寂主母 妮克萨拉", "Nyxara, the Hollow Matron"),
         figure: "nyxara", right: "claw_blade",
         role: Boss, made: Cloth, voice: "boss_wake",
-        life: 4600, strength: 29, walk: 2.0, run: 4.0, armour: 0.12,
-        radius: 0.70, weight: 420, poise: 220, sight: 18,
+        life: 6600, strength: 44, walk: 2.0, run: 4.0, armour: 0.12,
+        radius: 0.70, weight: 420, poise: 220, sight: 18, breath: (1.1, 2.1),
         xp: 700, gold: (150, 220),
         attacks: [
             (
-                attack: (clip: "dual", windup: 0.72, recovery: 0.5, damage: 0.85, lunge: (1.6, 0.22), shake: 18, push: 5, again: (1, 0.34),
+                attack: (clip: "dual", windup: 0.72, recovery: 0.5, lunge: (1.6, 0.22), shake: 18, push: 5, again: (1, 0.34),
                     what: Strike(Sweep(reach: 3.4, arc: 170)), look: "claw", tell: true),
                 near: (0, 4.2), wait: 1.7, weight: 4,
             ),
             (
-                attack: (clip: "sing", windup: 0.85, recovery: 0.8, damage: 0.65, kind: Soul,
+                attack: (clip: "sing", windup: 0.85, recovery: 0.8, damage: 0.4, kind: Soul,
                     what: Shots((speed: 7, range: 22, radius: 0.4, count: 7, spread: 170, seek: 52)), look: "soul_bolt"),
                 near: (3.0, 17), wait: 5.0, weight: 3,
             ),
@@ -393,12 +393,12 @@
                 near: (0, 15), wait: 8.0, weight: 3,
             ),
             (
-                attack: (clip: "dodge_back", windup: 0.50, recovery: 0.2, damage: 0.8, kind: Soul, shake: 20, push: 8,
+                attack: (clip: "dodge_back", windup: 0.50, recovery: 0.2, kind: Soul, shake: 20, push: 8,
                     what: Blink(range: 14, radius: 2.6), look: "shade", tell: true),
                 near: (6.0, 14), wait: 5.0, weight: 5,
             ),
             (
-                attack: (clip: "summon", windup: 0.95, recovery: 1.0, damage: 1.1, kind: Soul, push: 3, gift: (chill: 1.0),
+                attack: (clip: "summon", windup: 0.95, recovery: 1.0, kind: Soul, push: 3, gift: (chill: 1.0),
                     what: Blast((range: 18, radius: 2.1, delay: 1.0, count: 11, scatter: 8, every: 0.13, stay: 3.5)), look: "drown", tell: true),
                 near: (0, 17), wait: 11.0, weight: 3, life: (0, 0.75),
             ),
@@ -406,21 +406,21 @@
         turns: [
             (
                 below: 0.75,
-                attack: (clip: "sing", windup: 1.1, recovery: 1.1, damage: 0.8, kind: Soul, shake: 46, push: 12,
+                attack: (clip: "sing", windup: 1.1, recovery: 1.1, kind: Soul, shake: 46, push: 12,
                     what: Wave(range: 14, speed: 9), look: "wail", tell: true),
                 call: ["choiracolyte", "choiracolyte", "cantor"],
                 shout: ("把最后一口气，献给合唱。", "Give the choir your final breath."),
             ),
             (
                 below: 0.50,
-                attack: (clip: "sing", windup: 1.1, recovery: 1.1, damage: 0.8, kind: Soul, shake: 46, push: 12,
+                attack: (clip: "sing", windup: 1.1, recovery: 1.1, kind: Soul, shake: 46, push: 12,
                     what: Wave(range: 14, speed: 9), look: "wail", tell: true),
                 call: ["thrall", "thrall", "thrall", "thrall"],
                 shout: ("一切誓言，都沉在水底。", "Every oath lies drowned."),
             ),
             (
                 below: 0.25,
-                attack: (clip: "sing", windup: 1.1, recovery: 1.1, damage: 0.8, kind: Soul, shake: 46, push: 12,
+                attack: (clip: "sing", windup: 1.1, recovery: 1.1, kind: Soul, shake: 46, push: 12,
                     what: Wave(range: 14, speed: 9), look: "wail", tell: true),
                 call: ["hollowstalker", "hollowstalker", "hollowstalker"],
                 shout: ("不……不许有寂静！", "No... there shall be no silence!"),

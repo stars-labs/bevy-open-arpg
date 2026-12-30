@@ -103,6 +103,13 @@ impl Mind {
     }
 }
 
+/// While another pack fights, somebody with this only minds who comes very close.
+#[derive(Component)]
+pub struct Patient;
+
+/// Metres that count as very close.
+const CLOSE: f32 = 5.0;
+
 fn hears(trail: &Trail, at: Vec2) -> bool {
     trail.distance(at).is_some_and(|way| way < HEARS)
 }
@@ -114,22 +121,32 @@ pub fn notice(
     mut dice: ResMut<Dice>,
     mut hurts: MessageReader<Hurt>,
     hero: Query<(&Transform, &Vitals), With<Hero>>,
-    mut foes: Query<(Entity, &Foe, &Vitals, &Transform, &mut Mind)>,
+    mut foes: Query<(Entity, &Foe, &Vitals, &Transform, &mut Mind, Has<Patient>)>,
 ) {
     let Ok((hero, hero_vitals)) = hero.single() else {
         return;
     };
     let there = hero.translation.xz();
     let hurt: HashSet<Entity> = hurts.read().map(|hurt| hurt.to).collect();
+    let fighting: HashSet<u32> = foes
+        .iter()
+        .filter(|(_, foe, vitals, _, mind, _)| {
+            !vitals.dead && mind.fights() && foe.kind.role != Role::Thief
+        })
+        .map(|(_, foe, ..)| foe.pack)
+        .collect();
     let mut woken: Vec<(u32, Vec2)> = Vec::new();
     let astray = |mind: &Mind, at: Vec2| at.distance(mind.home) > CALM;
-    for (entity, foe, vitals, place, mind) in &foes {
+    for (entity, foe, vitals, place, mind, patient) in &foes {
         let at = place.translation.xz();
         if vitals.dead || mind.fights() || astray(mind, at) {
             continue;
         }
-        let sees = at.distance(there) < foe.kind.sight && ground.sees(at, there);
-        let notices = !hero_vitals.dead && (sees || (mind.wary && hears(&trail, at)));
+        let waits = patient && fighting.iter().any(|pack| *pack != foe.pack);
+        let sight = if waits { CLOSE } else { foe.kind.sight };
+        let sees = at.distance(there) < sight && ground.sees(at, there);
+        let hears = mind.wary && !waits && hears(&trail, at);
+        let notices = !hero_vitals.dead && (sees || hears);
         if notices || hurt.contains(&entity) {
             woken.push((foe.pack, at));
         }
@@ -137,7 +154,7 @@ pub fn notice(
     if woken.is_empty() {
         return;
     }
-    for (_, foe, vitals, place, mut mind) in &mut foes {
+    for (_, foe, vitals, place, mut mind, _) in &mut foes {
         let at = place.translation.xz();
         let near = woken
             .iter()
@@ -423,7 +440,7 @@ pub fn decide(
                 slow,
             );
             mind.ready[index] = chosen.wait * dice.between(0.85, 1.25);
-            mind.pause = dice.between(0.25, 0.8);
+            mind.pause = dice.between(kind.breath.0, kind.breath.1);
             continue;
         }
 

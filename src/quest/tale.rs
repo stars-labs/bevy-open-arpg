@@ -32,6 +32,8 @@ pub struct Orders {
     pub level: (u32, u32),
     pub champions: usize,
     pub elite: bool,
+    /// It leaves the hero alone while another pack fights them.
+    pub patient: bool,
 }
 
 /// Levels that the dead may lie behind a hero, at most.

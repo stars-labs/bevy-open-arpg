@@ -54,6 +54,9 @@ pub struct FoeKind {
     pub armour: f32,
     /// Metres from which it notices the hero.
     pub sight: f32,
+    /// Seconds after an attack until it thinks of the next one: at least, and at most.
+    #[serde(default = "breath")]
+    pub breath: (f32, f32),
     pub xp: f32,
     pub gold: (u32, u32),
     /// How it waits until somebody comes.
@@ -107,6 +110,10 @@ pub struct Turn {
 
 fn one() -> f32 {
     1.0
+}
+
+fn breath() -> (f32, f32) {
+    (0.25, 0.8)
 }
 
 fn always() -> (f32, f32) {

@@ -291,4 +291,14 @@ mod tests {
             assert!(land.ways_out().count() >= 2, "{}", land.map.name);
         }
     }
+
+    /// Whoever has just left the camp meets nobody but those on the road.
+    #[test]
+    fn nobody_of_the_wilderness_waits_beside_the_first_camp() {
+        let chapter = crate::chapter::ChapterId::AshenReliquary;
+        let map = crate::world::place(chapter);
+        let land = Land::new(Arc::new(Kit::load()), map, crate::world::seed_of(chapter));
+        let sites = land.sites_near(map.anchor("camp").at(), 45.0);
+        assert!(sites.iter().all(|site| site.pack(chapter).is_none()));
+    }
 }

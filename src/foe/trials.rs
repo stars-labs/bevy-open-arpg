@@ -1,6 +1,6 @@
 //! Enemies on a flat field: do they behave like a pack?
 
-use super::mind::State;
+use super::mind::{Patient, State};
 use super::{Curse, Foe, Mind, Role, kinds};
 use crate::GameState;
 use crate::actor::{Act, Body};
@@ -8,8 +8,8 @@ use crate::arena::Arena;
 use crate::chapter::ChapterId;
 use crate::combat::{FEET, Vitals, What};
 use crate::hero::{Arsenal, ClassId};
-use crate::quest::{Speech, Voice};
-use crate::world::{Ground, TALL, ViewRig, from_screen};
+use crate::quest::{Speech, Voice, tale};
+use crate::world::{Ground, TALL, ViewRig, from_screen, place};
 use bevy::prelude::*;
 
 fn ring(count: usize, radius: f32) -> impl Iterator<Item = Vec2> {
@@ -201,6 +201,47 @@ fn one_that_is_hurt_wakes_its_pack() {
     });
     arena.run(1.5);
     assert!(arena.get::<Mind>(near).fights() && arena.get::<Mind>(far).fights());
+}
+
+#[test]
+fn a_patient_pack_waits_until_the_other_is_beaten() {
+    for patient_one in [true, false] {
+        let mut arena = patient(Ground::flat(2));
+        let one = arena.foe("skeleton", Vec2::new(0.0, 6.0), 1);
+        let other = arena.foe("skeleton", Vec2::new(0.0, -9.0), 1);
+        let mut entity = arena.app.world_mut().entity_mut(other);
+        entity.get_mut::<Foe>().expect("a foe").pack += 1;
+        if patient_one {
+            entity.insert(Patient);
+        }
+        arena.change::<Mind>(one, |mind| mind.startle(0.0));
+        arena.run(4.0);
+        assert!(arena.get::<Mind>(one).fights());
+        assert_eq!(arena.get::<Mind>(other).fights(), !patient_one);
+        arena.change::<Vitals>(one, |vitals| vitals.dead = true);
+        arena.run(2.0);
+        assert!(arena.get::<Mind>(other).fights(), "it never comes");
+    }
+}
+
+/// Whoever leaves the camp for the first time meets few at once, and one pack after the
+/// other.
+#[test]
+fn the_first_packs_are_small_and_patient() {
+    let chapter = ChapterId::AshenReliquary;
+    let map = place(chapter);
+    let camp = map.anchor("camp").at();
+    let mut near = 0;
+    for pack in map
+        .packs
+        .iter()
+        .filter(|pack| pack.at().distance(camp) < 45.0)
+    {
+        near += 1;
+        assert!((3..=4).contains(&pack.members().len()), "{}", pack.name());
+        assert!(tale(chapter).orders(pack.name()).expect("orders").patient);
+    }
+    assert_eq!(near, 2);
 }
 
 #[test]
