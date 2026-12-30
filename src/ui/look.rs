@@ -756,14 +756,22 @@ pub fn column(gap: f32) -> Node {
 }
 
 /// Width in which some words fill their lines evenly, so that none is left over with a single
-/// sign.
+/// sign. Two lines of Chinese part at a pause, if there is one near the middle, not in a word.
 pub fn even(words: &str, size: f32, wide: f32) -> f32 {
-    let long: f32 = words
-        .chars()
-        .map(|sign| if sign as u32 > 0x2E80 { 1.0 } else { 0.52 })
-        .sum();
-    let lines = (long * size / wide).ceil().max(1.0);
-    (long * size / lines * 1.04 + size).min(wide)
+    let long = |words: &str| -> f32 {
+        let one = |sign| if sign as u32 > 0x2E80 { 1.0 } else { 0.52 };
+        words.chars().map(one).sum::<f32>() * size
+    };
+    let whole = long(words);
+    let lines = (whole / wide).ceil().max(1.0);
+    let pause = words
+        .match_indices(['，', '。', '；', '：', '！', '？'])
+        .map(|(at, pause)| long(&words[..at + pause.len()]) + size * 0.3)
+        .find(|first| (whole * 0.5..wide.min(whole * 0.7)).contains(first));
+    match pause {
+        Some(first) if lines == 2.0 => first,
+        _ => (whole / lines * 1.04 + size).min(wide),
+    }
 }
 
 /// A dark breath behind words on the world, without edges.
@@ -798,5 +806,15 @@ mod tests {
         let wide = even(&words, 20.0, 700.0);
         assert!((360.0..420.0).contains(&wide), "{wide}");
         assert!(even("三道封印。", 20.0, 700.0) < 130.0);
+    }
+
+    #[test]
+    fn two_lines_part_at_a_pause() {
+        // 13 signs up to the comma past the middle, 8 behind it.
+        let words = "钟声停了。井边的灯还亮着，有人在等你回去。";
+        let wide = even(words, 20.0, 340.0);
+        assert!((260.0..280.0).contains(&wide), "{wide}");
+        // In one line there is nothing to part.
+        assert!(even(words, 20.0, 700.0) > 420.0);
     }
 }

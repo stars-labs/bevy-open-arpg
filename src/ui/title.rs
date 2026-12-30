@@ -2,7 +2,7 @@
 //! choice of a hero.
 
 use super::hud::bar::centred;
-use super::look::{BONE, DIM, EMBER, FAINT, Fill, Form, GOLD, Ink, Look, column, row, spot};
+use super::look::{BONE, DIM, EMBER, FAINT, Fill, Form, GOLD, Ink, Look, column, even, row, spot};
 use super::motion::{Comes, Goes, smooth};
 use super::page::Open;
 use super::paint::{Fade, Feed, Scene};
@@ -649,6 +649,16 @@ fn classes(root: &mut ChildSpawnerCommands, open: &Open) {
             sheet.max - Vec2::new(36.0, 20.0),
         )
     };
+    // Its lines are filled evenly, so that none is left with a single word.
+    let told = |text: &str, size: f32, room: f32| {
+        let ink = kit.text(size).of(BONE).lit();
+        let max_width = Val::Px(even(text, ink.size, room));
+        let node = Node {
+            max_width,
+            ..default()
+        };
+        (kit.write(ink, text), node)
+    };
     let words = |c: &mut ChildSpawnerCommands| {
         let first = class
             .skills
@@ -664,6 +674,7 @@ fn classes(root: &mut ChildSpawnerCommands, open: &Open) {
             })
             .with_children(|r| {
                 let wide = kit.of(62.0, 38.0);
+                let room = kit.of(at.width() / 2.0 - 93.0, at.width() - 47.0);
                 match skill {
                     Some(id) => kit.medallion(r, id, wide, 0.0, true),
                     None => kit.emblem(r, passive_sign(picked), wide),
@@ -674,17 +685,14 @@ fn classes(root: &mut ChildSpawnerCommands, open: &Open) {
                 })
                 .with_children(|w| {
                     w.spawn(kit.write(kit.strong(20.0).of(GOLD).lit(), name));
-                    w.spawn(kit.write(kit.text(kit.of(18.0, 16.0)).of(BONE).lit(), text));
+                    w.spawn(told(text, kit.of(18.0, 16.0), room));
                 });
             });
         };
         if touch {
             c.spawn(kit.write(kit.strong(17.0).of(GOLD).lit(), class.role.get()));
         }
-        c.spawn(kit.write(
-            kit.text(kit.of(20.0, 18.0)).of(BONE).lit(),
-            class.story.get(),
-        ));
+        c.spawn(told(class.story.get(), kit.of(20.0, 18.0), at.width()));
         let both = if touch {
             column(7.0)
         } else {
@@ -701,6 +709,8 @@ fn classes(root: &mut ChildSpawnerCommands, open: &Open) {
     };
     let (mut list, scrolls) = super::press::list();
     list.row_gap = Val::Px(kit.of(16.0, 8.0));
+    // On a desk everything fits, and stands in the middle of its sheet.
+    list.justify_content = kit.of(JustifyContent::Center, JustifyContent::FlexStart);
     root.spawn((
         Node {
             position_type: PositionType::Absolute,
@@ -736,7 +746,7 @@ fn classes(root: &mut ChildSpawnerCommands, open: &Open) {
         if book.is_some() {
             let sure = L(
                 "这位英雄的旅程将被新的取代。",
-                "The way of this hero so far will be replaced by a new one.",
+                "This hero's journey will be replaced by a new one.",
             );
             let anew = Act::Ask(Box::new(Act::Wish(Wish::Begin(picked))), sure);
             kit.button(r, L("重新启程", "Start Anew").get(), anew, wide, true);
@@ -791,7 +801,7 @@ fn portrait(
         .with_children(|p| {
             let high = (inner.x * 1.5).max(inner.y);
             let wide = high / 1.5;
-            let light = if lit { 1.0 } else { 0.5 };
+            let light = if lit { 1.0 } else { 0.62 };
             p.spawn((
                 spot((inner.x - wide) / 2.0, 0.0, wide, high),
                 ImageNode {
@@ -832,7 +842,7 @@ fn portrait(
             ..column(kit.of(3.0, 1.0))
         })
         .with_children(|words| {
-            let large = kit.of(25.0, if kit.form.tall() { 16.0 } else { 14.0 });
+            let large = kit.of(25.0, if kit.form.tall() { 15.0 } else { 13.0 });
             let name = Ink::strong(large).of(if lit { BONE } else { DIM });
             // A long name takes two lines on the narrow cards of a phone.
             let name = name.lit().centred();

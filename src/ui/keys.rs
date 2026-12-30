@@ -14,17 +14,17 @@ use bevy::prelude::*;
 pub enum Cap {
     Key(&'static str),
     Sign(&'static str),
-    /// Between two ways to do the same.
-    Or,
+    /// Between two ways to do the same, or beside a sign.
+    Word(L),
 }
 
-use Cap::{Key, Or, Sign};
+use Cap::{Key, Sign, Word};
 
 type Way = (&'static [Cap], L);
 
 const WALK: &[Cap] = &[
     Sign("mouse_left"),
-    Or,
+    Word(L("或", "or")),
     Key("W"),
     Key("A"),
     Key("S"),
@@ -38,9 +38,12 @@ const USE: &[Cap] = &[Key(key_name(key::USE))];
 /// With keys and a mouse.
 const DESK: [Way; 11] = [
     (WALK, L("行走", "Walk")),
-    (STRIKE, L("攻击敌人", "Strike a foe")),
     (
-        &[Sign("mouse_right")],
+        &[Word(L("左键", "Left")), Sign("mouse_left")],
+        L("攻击敌人", "Strike a foe"),
+    ),
+    (
+        &[Word(L("右键", "Right")), Sign("mouse_right")],
         L("原地攻击", "Strike where you stand"),
     ),
     (
@@ -55,7 +58,10 @@ const DESK: [Way; 11] = [
     (EVADE, L("闪避", "Dodge")),
     (DRINK, L("喝药", "Drink a flask")),
     (USE, L("交谈、开启、阅读", "Talk, open, read")),
-    (&[Sign("mouse_wheel")], L("拉近、拉远", "Nearer, farther")),
+    (
+        &[Word(L("滚轮", "Wheel")), Sign("mouse_wheel")],
+        L("拉近、拉远", "Zoom"),
+    ),
     (
         &[
             Key(key_name(key::HERO)),
@@ -91,16 +97,10 @@ const HAND: [Way; 8] = [
         &[Sign("finger")],
         L("点按名字：交谈、开启", "Tap a name: talk, open"),
     ),
-    (
-        &[Sign("pinch")],
-        L("双指：拉近、拉远", "Two fingers: nearer, farther"),
-    ),
+    (&[Sign("pinch")], L("双指：拉近、拉远", "Two fingers: zoom")),
     (
         &[Sign("hourglass")],
-        L(
-            "长按任何东西：查看说明",
-            "Hold anything: it explains itself",
-        ),
+        L("长按任何东西：查看说明", "Hold anything: see what it does"),
     ),
 ];
 
@@ -108,7 +108,7 @@ const HAND: [Way; 8] = [
 pub fn lesson(lesson: Lesson, touch: bool) -> Way {
     match (lesson, touch) {
         (Lesson::Walk, false) => (WALK, L("行走", "Walk")),
-        (Lesson::Walk, true) => (HAND[0].0, L("拖动左侧行走", "Drag on the left to walk")),
+        (Lesson::Walk, true) => (HAND[0].0, L("在左侧拖动行走", "Drag on the left to walk")),
         (Lesson::Use, false) => (USE, DESK[6].1),
         (Lesson::Use, true) => (
             HAND[5].0,
@@ -119,15 +119,15 @@ pub fn lesson(lesson: Lesson, touch: bool) -> Way {
             HAND[1].0,
             L("点按大圆钮攻击", "Tap the large button to strike"),
         ),
-        (Lesson::Evade, false) => (EVADE, L("闪避，可连用两次", "Dodge, twice in a row")),
+        (Lesson::Evade, false) => (EVADE, L("闪避，可连用两次", "Dodge, up to twice in a row")),
         (Lesson::Evade, true) => (
             HAND[3].0,
-            L("点按闪避，可连用两次", "Tap to dodge, twice in a row"),
+            L("点按闪避，可连用两次", "Tap to dodge, up to twice in a row"),
         ),
-        (Lesson::Flask, false) => (DRINK, L("喝药，恢复生命", "Drink to win back life")),
+        (Lesson::Flask, false) => (DRINK, L("喝药，恢复生命", "Drink to recover life")),
         (Lesson::Flask, true) => (
             HAND[4].0,
-            L("点按喝药，恢复生命", "Tap to drink and win back life"),
+            L("点按喝药，恢复生命", "Tap to drink and recover life"),
         ),
     }
 }
@@ -147,9 +147,9 @@ pub fn caps(parent: &mut ChildSpawnerCommands, look: &Look, caps: &[Cap], high: 
                     Sign(name) => {
                         r.spawn(look.sign(name, high * 0.86, GOLD));
                     }
-                    Or => {
+                    Word(words) => {
                         let ink = Ink::text((17.0 * k).max(14.0)).of(DIM).lit().one_line();
-                        r.spawn(look.write(ink, L("或", "or").get()));
+                        r.spawn(look.write(ink, words.get()));
                     }
                 }
             }

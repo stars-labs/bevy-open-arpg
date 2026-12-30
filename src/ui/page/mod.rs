@@ -456,9 +456,10 @@ fn picked(root: &mut ChildSpawnerCommands, open: &Open, tip: &Tip, deeds: Vec<(L
                         ..default()
                     })
                     .with_children(|both| {
-                        draw_card(both, kit.look, card, wide, false);
+                        let each = Vec2::new(wide, room.y);
+                        draw_card(both, kit.look, card, each, false);
                         for other in &cards[1..] {
-                            draw_card(both, kit.look, other, wide, true);
+                            draw_card(both, kit.look, other, each, true);
                         }
                     });
                 });

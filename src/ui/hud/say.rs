@@ -43,7 +43,7 @@ fn lacking(class: &Class) -> String {
     let name = class.resource.name.get();
     match Lang::current() {
         Lang::Chinese => format!("{name}不足"),
-        Lang::English => format!("Not enough {name}"),
+        Lang::English => format!("Not enough {}", name.to_lowercase()),
     }
 }
 

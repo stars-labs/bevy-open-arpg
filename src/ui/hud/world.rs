@@ -757,11 +757,15 @@ fn prompt(
                     });
                 });
         }
-        // Over the thing, but never out of the window or under the bar.
+        // Over the thing, but never out of the window, under the bar or on the life of the foe
+        // that is fought, which stands at the upper edge.
         let size = node.size() * node.inverse_scale_factor();
-        let room = if touch { 8.0 } else { 20.0 };
-        let below = if touch { 60.0 } else { 270.0 };
-        let least = Vec2::splat(room);
+        let (room, above, below) = if touch {
+            (8.0, 46.0 + eye.form.sky(), 60.0)
+        } else {
+            (20.0, 84.0, 270.0)
+        };
+        let least = Vec2::new(room, above);
         let most = (eye.form.size - size - Vec2::new(room, below)).max(least);
         let corner = (on - Vec2::new(size.x / 2.0, size.y)).clamp(least, most);
         put(&mut place, corner.round());

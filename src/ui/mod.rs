@@ -161,7 +161,7 @@ fn keys(
             turn_to(now, Page::Journal, &mut next, &mut desk, &mut cues);
             desk.ask = Some((*act, words));
         } else {
-            let words = L("还没有灰井认得你。", "No ash well knows you yet.");
+            let words = L("还没有点亮灰井。", "You have not lit an ash well yet.");
             whispers.write(Whisper(words.get().to_string(), look::BLOOD));
             cues.write(Cue::say("ui_no"));
         }

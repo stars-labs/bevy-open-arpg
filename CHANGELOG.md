@@ -6,6 +6,7 @@
 - An open page follows what it shows: a thing that is put on changes the numbers and the figure at once, and another language is read at once.
 - The first steps are told in a few words and signs, in the camp, in the first fight and when life is low, each until it has been done once. Flasks and dodges carry the letters of their keys, and the options list everything a hand can do, with keys or with fingers.
 - Labels fit their frames on phones in both languages; values have the same meaning in both.
+- A card says first what a thing would change for the hero, then what it is. The card of a final talent tells that only one of the three can be learned.
 - A list that goes on fades at its end and shows an arrow. On a phone that lies, what can be done with a thing stands beside its card.
 - On an upright phone there is ground behind the whole hero page, and the chosen hero steps out of the dark.
 - The experience bar on the hero page fills. A goal beyond the drawn land is held at the edge of the map by an arrow that points there.

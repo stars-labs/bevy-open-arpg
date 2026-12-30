@@ -30,6 +30,11 @@ pub fn draw(root: &mut ChildSpawnerCommands, open: &Open) {
     if form.touch {
         let side = open.desk.side;
         block(root, &kit, whole, 7.0, |c, room| {
+            // Upright there is room for the one who trades here.
+            if form.tall() && room.y > 600.0 {
+                keeper(c, open, &kit);
+                kit.rule(c);
+            }
             c.spawn(Node {
                 justify_content: JustifyContent::SpaceBetween,
                 flex_shrink: 0.0,
@@ -67,48 +72,7 @@ pub fn draw(root: &mut ChildSpawnerCommands, open: &Open) {
         let left = Rect::new(whole.min.x, whole.min.y, whole.min.x + 560.0, whole.max.y);
         let right = Rect::new(left.max.x + 14.0, whole.min.y, whole.max.x, whole.max.y);
         block(root, &kit, left, 7.0, |c, _| {
-            let trades = |id: &str| person(id).is_some_and(|own| own.trades);
-            let who = tale(open.chapter.0)
-                .things
-                .iter()
-                .find_map(|own| match &own.what {
-                    Thing::Folk(id) if trades(id) => Some(id.as_str()),
-                    _ => None,
-                });
-            let who = who.unwrap_or_default();
-            c.spawn(Node {
-                flex_shrink: 0.0,
-                ..row(16.0)
-            })
-            .with_children(|head| {
-                if let Some(face) = kit.face(who) {
-                    head.spawn(Node {
-                        width: Val::Px(92.0),
-                        height: Val::Px(112.0),
-                        flex_shrink: 0.0,
-                        ..default()
-                    })
-                    .with_children(|f| {
-                        f.spawn((spot(8.0, 8.0, 76.0, 95.0), ImageNode::new(face)));
-                        f.spawn(kit.frame("card"));
-                    });
-                }
-                head.spawn(Node {
-                    flex_shrink: 1.0,
-                    ..column(4.0)
-                })
-                .with_children(|words| {
-                    if let Some(person) = person(who) {
-                        words.spawn((
-                            kit.write(kit.title(24.0).of(GOLD).one_line(), person.name.get()),
-                            gilded(),
-                        ));
-                        if let Some(greet) = person.greets.first() {
-                            words.spawn(kit.write(kit.text(16.0).of(DIM), greet.get()));
-                        }
-                    }
-                });
-            });
+            keeper(c, open, &kit);
             kit.rule(c);
             c.spawn(list(open, "goods", 6.0, None)).with_children(goods);
         });
@@ -148,6 +112,56 @@ pub fn draw(root: &mut ChildSpawnerCommands, open: &Open) {
         }
         _ => {}
     }
+}
+
+/// Who trades here, with their first words to whoever comes.
+fn keeper(parent: &mut ChildSpawnerCommands, open: &Open, kit: &Kit) {
+    let trades = |id: &str| person(id).is_some_and(|own| own.trades);
+    let who = tale(open.chapter.0)
+        .things
+        .iter()
+        .find_map(|own| match &own.what {
+            Thing::Folk(id) if trades(id) => Some(id.as_str()),
+            _ => None,
+        });
+    let who = who.unwrap_or_default();
+    parent
+        .spawn(Node {
+            flex_shrink: 0.0,
+            ..row(kit.of(16.0, 11.0))
+        })
+        .with_children(|head| {
+            if let Some(face) = kit.face(who) {
+                let size = kit.of(Vec2::new(92.0, 112.0), Vec2::new(62.0, 76.0));
+                let edge = kit.of(8.0, 5.0);
+                let inner = size - 2.0 * edge;
+                head.spawn(Node {
+                    width: Val::Px(size.x),
+                    height: Val::Px(size.y),
+                    flex_shrink: 0.0,
+                    ..default()
+                })
+                .with_children(|f| {
+                    f.spawn((spot(edge, edge, inner.x, inner.y), ImageNode::new(face)));
+                    f.spawn(kit.frame("card"));
+                });
+            }
+            head.spawn(Node {
+                flex_shrink: 1.0,
+                ..column(kit.of(4.0, 2.0))
+            })
+            .with_children(|words| {
+                if let Some(person) = person(who) {
+                    words.spawn((
+                        kit.write(kit.title(24.0).of(GOLD).one_line(), person.name.get()),
+                        gilded(),
+                    ));
+                    if let Some(greet) = person.greets.first() {
+                        words.spawn(kit.write(kit.text(16.0).of(DIM), greet.get()));
+                    }
+                }
+            });
+        });
 }
 
 /// One of the goods, or the gap a sold one has left.
@@ -213,7 +227,7 @@ fn good(
                 kit.strong(17.0).of(tip::colour_of(item.rarity)).one_line(),
                 item.name(),
             ));
-            words.spawn(row(kit.of(14.0, 10.0))).with_children(|r| {
+            words.spawn(row(10.0)).with_children(|r| {
                 // What it changes needs the room of what it is, upright all of it.
                 let (attack, tough) = weigh.unwrap_or_default();
                 let plain = item.place().name().to_string();
@@ -246,7 +260,11 @@ fn good(
             });
         });
         let colour = if gold < price { BLOOD } else { GOLD };
-        g.spawn(row(5.0)).with_children(|p| {
+        g.spawn(Node {
+            flex_shrink: 0.0,
+            ..row(5.0)
+        })
+        .with_children(|p| {
             p.spawn(kit.sign("gold", kit.of(18.0, 15.0), colour));
             p.spawn(kit.write(
                 kit.strong(18.0).of(colour).one_line(),
@@ -259,12 +277,22 @@ fn good(
 /// Sells everything that is not rarer than something, with what it brings.
 fn clear_out(parent: &mut ChildSpawnerCommands, kit: &Kit, things: &[Item], wide: f32) {
     let gap = kit.of(10.0, 4.0);
-    // Upright the words before the buttons take two lines, and each button only what it needs.
-    let (first, each) = if kit.form.tall() {
-        (38.0, 0.0)
+    let first = kit.of(82.0, 70.0);
+    let ink = kit.text(16.0).of(DIM);
+    // Upright the words stand above the buttons, and each button takes only what it needs.
+    let upright = kit.form.tall();
+    let each = if upright {
+        let words = L("全部卖出，品质不高于：", "Sell everything up to:");
+        parent.spawn((
+            Node {
+                margin: UiRect::top(Val::Px(4.0)),
+                ..default()
+            },
+            kit.write(ink, words.get()),
+        ));
+        0.0
     } else {
-        let first = kit.of(82.0, 70.0);
-        (first, (wide - first - 3.0 * gap) / 3.0)
+        (wide - first - 3.0 * gap) / 3.0
     };
     parent
         .spawn(Node {
@@ -273,18 +301,20 @@ fn clear_out(parent: &mut ChildSpawnerCommands, kit: &Kit, things: &[Item], wide
             ..row(gap)
         })
         .with_children(|r| {
-            r.spawn(Node {
-                width: Val::Px(first),
-                ..default()
-            })
-            .with_child(kit.write(kit.text(16.0).of(DIM), L("卖出至", "Sell up to").get()));
+            if !upright {
+                r.spawn(Node {
+                    width: Val::Px(first),
+                    ..default()
+                })
+                .with_child(kit.write(ink, L("卖出至", "Sell up to").get()));
+            }
             for (rarity, words, ask) in [
                 (
                     Rarity::Common,
                     L("普通", "Common"),
                     L(
                         "卖掉行囊里所有普通物品？",
-                        "Sell every common thing in the bag?",
+                        "Sell all common items in the bag?",
                     ),
                 ),
                 (
@@ -292,7 +322,7 @@ fn clear_out(parent: &mut ChildSpawnerCommands, kit: &Kit, things: &[Item], wide
                     L("魔法", "Magic"),
                     L(
                         "卖掉所有魔法和普通物品？",
-                        "Sell every magic and common thing?",
+                        "Sell all magic and common items?",
                     ),
                 ),
                 (
@@ -300,7 +330,7 @@ fn clear_out(parent: &mut ChildSpawnerCommands, kit: &Kit, things: &[Item], wide
                     L("稀有", "Rare"),
                     L(
                         "卖掉所有稀有、魔法和普通物品？",
-                        "Sell every rare, magic and common thing?",
+                        "Sell all rare, magic and common items?",
                     ),
                 ),
             ] {
@@ -348,11 +378,12 @@ fn temper(parent: &mut ChildSpawnerCommands, open: &Open, kit: &Kit, wide: f32) 
     };
     let gap = 7.0;
     let count = if kit.form.tall() { 4 } else { Place::ALL.len() };
-    let size = ((wide - gap * (count as f32 - 1.0)) / count as f32).min(kit.of(70.0, 74.0));
+    let gaps = count as f32 - 1.0;
+    let size = ((wide - gap * gaps) / count as f32).min(kit.of(70.0, 74.0));
     parent
         .spawn(Node {
             flex_wrap: FlexWrap::Wrap,
-            justify_content: JustifyContent::SpaceBetween,
+            column_gap: Val::Px(((wide - size * count as f32) / gaps).floor()),
             row_gap: Val::Px(8.0),
             flex_shrink: 0.0,
             ..default()
@@ -382,12 +413,21 @@ fn temper(parent: &mut ChildSpawnerCommands, open: &Open, kit: &Kit, wide: f32) 
                     if item.is_none() {
                         spawned.with_child(kit.sign(sign_of(place), size * 0.46, FAINT));
                     }
-                    let (words, colour) = match price {
-                        Some(price) if price > gear.gold => (tip::number(price as f32), BLOOD),
-                        Some(price) => (tip::number(price as f32), GOLD),
-                        None => ("–".to_string(), FAINT),
+                    // What it costs, or how far it has come.
+                    let (words, colour) = match (price, item) {
+                        (Some(price), _) => {
+                            let colour = if price > gear.gold { BLOOD } else { GOLD };
+                            (tip::number(price as f32), colour)
+                        }
+                        (None, Some(item)) => (tip::level_words(item.level), FAINT),
+                        (None, None) => ("–".to_string(), FAINT),
                     };
-                    one.spawn(kit.write(kit.strong(15.0).of(colour).one_line(), words));
+                    one.spawn(row(3.0)).with_children(|p| {
+                        if price.is_some() {
+                            p.spawn(kit.sign("gold", kit.of(14.0, 12.0), colour));
+                        }
+                        p.spawn(kit.write(kit.strong(15.0).of(colour).one_line(), words));
+                    });
                 });
             }
         });

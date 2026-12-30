@@ -313,7 +313,7 @@ fn story(parent: &mut ChildSpawnerCommands, open: &Open, kit: &Kit) {
     if !any {
         let words = L(
             "点亮的灰井可以带你往返。",
-            "Ash wells that you have lit carry you back and forth.",
+            "Lit ash wells carry you back and forth.",
         );
         parent.spawn(kit.write(kit.text(15.0).of(FAINT), words.get()));
     }
@@ -341,7 +341,7 @@ fn story(parent: &mut ChildSpawnerCommands, open: &Open, kit: &Kit) {
     if missing > 0 {
         let words = match crate::lang::Lang::current() {
             crate::lang::Lang::Chinese => format!("还有 {missing} 页散落在外"),
-            crate::lang::Lang::English => format!("{missing} more lie scattered"),
+            crate::lang::Lang::English => format!("{missing} more to find"),
         };
         parent.spawn(kit.write(kit.text(15.0).of(FAINT), words));
     }

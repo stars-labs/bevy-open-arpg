@@ -178,7 +178,7 @@ pub fn draw(root: &mut ChildSpawnerCommands, open: &Open) {
             let may = item.fits(class.id) && item.level <= growth.level;
             let deeds = vec![
                 (L("穿戴", "Wear"), Act::Wish(Wish::Wear(index)), may),
-                (L("丢弃", "Throw away"), throw(item, index), true),
+                (L("丢弃", "Drop"), throw(item, index), true),
             ];
             picked(root, open, &Tip::Bag(index, Use::Wear), deeds);
         }
@@ -210,7 +210,7 @@ fn throw(item: &Item, index: usize) -> Act {
     if item.rarity == Rarity::Legendary {
         let words = L(
             "把这件传奇装备丢在地上？",
-            "Throw this legendary piece on the ground?",
+            "Drop this legendary item on the ground?",
         );
         Act::Ask(Box::new(act), words)
     } else {
@@ -290,10 +290,11 @@ pub fn bag(
         return;
     };
     let gap = kit.of(6.0, 5.0);
-    let columns = if form.tall() { 6 } else { 8 };
-    let size = ((room.x - gap * (columns as f32 - 1.0)) / columns as f32).floor();
+    // On a phone as many side by side as leave each the size of a fingertip.
+    let columns = kit.of(8.0, ((room.x + gap) / 53.0).floor());
+    let size = ((room.x - gap * (columns - 1.0)) / columns).floor();
     // All of it is seen on a desk; on a phone it is moved.
-    let rows = ROOM.div_ceil(columns) as f32;
+    let rows = (ROOM as f32 / columns).ceil();
     let whole = Vec2::new(room.x, rows * (size + gap) - gap);
     let place = list(open, "bag", 0.0, (!form.touch).then_some(whole));
     parent.spawn(place).with_children(|l| {
@@ -340,7 +341,7 @@ pub fn bag(
 pub fn sell(item: &Item, index: usize) -> Act {
     let act = Act::Wish(Wish::Sell(index));
     if item.rarity == Rarity::Legendary {
-        let words = L("卖掉这件传奇装备？", "Sell this legendary piece?");
+        let words = L("卖掉这件传奇装备？", "Sell this legendary item?");
         Act::Ask(Box::new(act), words)
     } else {
         act

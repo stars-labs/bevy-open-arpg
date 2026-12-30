@@ -9,7 +9,7 @@ use crate::hero::{
 use crate::input::key;
 use crate::settings::Lesson;
 use crate::ui::hud::{self, hint::Teaches, say::Whisper, world::key_cap};
-use crate::ui::look::{BONE, COLD, FAINT, Fill, Form, GOLD, Ink, Look, around, row, spot};
+use crate::ui::look::{BONE, COLD, FAINT, Fill, Form, GOLD, Ink, Look, around, haze, row, spot};
 use crate::ui::motion::{Comes, Shakes};
 use crate::ui::paint::Feed;
 use crate::ui::press::{Act, Glows, key_name};
@@ -235,8 +235,8 @@ pub fn build(root: &mut ChildSpawnerCommands, look: &Look, form: &Form, class: &
                 .with_child(look.write(Ink::strong(14.0).of(GOLD).one_line(), key_name(key)));
         }
         let mouse = place("key0");
-        b.spawn(centred(mouse.xy(), 24.0, 18.0))
-            .with_child(look.sign("mouse_left", 21.0, GOLD));
+        b.spawn((centred(mouse.xy(), 14.0, 20.0), haze(0.9, 5.0)))
+            .with_child(look.sign("mouse_left", 24.0, GOLD));
         // Flasks and evasions.
         for i in 0..FLASKS as usize {
             let at = place(&format!("vial{i}"));

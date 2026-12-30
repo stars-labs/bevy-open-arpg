@@ -39,7 +39,7 @@ pub fn pause(root: &mut ChildSpawnerCommands, open: &Open) {
         .with_children(|b| {
             let home = L(
                 "回到标题？你的旅程会被记下。",
-                "Back to the title? Your way so far is written down.",
+                "Back to the title? Your journey is saved.",
             );
             let leave = Act::Ask(Box::new(Act::Wish(Wish::Leave)), home);
             for (words, act) in [
@@ -221,7 +221,7 @@ const CREDITS: [(L, &[&str]); 5] = [
         &["Poly Haven, CC0"],
     ),
     (
-        L("人物的骨架与动作", "Skeleton and moves of the figures"),
+        L("人物的骨架与动作", "Character skeleton and animations"),
         &["Mesh2Motion, CC0"],
     ),
     (

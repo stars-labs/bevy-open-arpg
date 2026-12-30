@@ -16,7 +16,7 @@ use crate::chapter::ChapterId;
 use crate::combat::Vitals;
 use crate::data::load_ron;
 use crate::foe::Alarm;
-use crate::hero::{Arsenal, ClassId, Growth, Hero, branches};
+use crate::hero::{Arsenal, ClassId, Growth, Hero, Risen, Slot, branches};
 use crate::input::Intent;
 use crate::lang::{Both, L, Lang};
 use crate::loot::{Gear, Item, Place, Rarity, Stock};
@@ -67,7 +67,7 @@ const PAGES: [Page; 7] = [
 const BRONZE: [(&str, f32, f32); 10] = [
     ("panel", 46.0, 40.0),
     ("card", 14.0, 11.0),
-    ("slot", 5.0, 3.0),
+    ("slot", 10.0, 7.0),
     ("key", 7.0, 3.0),
     ("tab_idle", 25.0, 4.0),
     ("tab_lit", 25.0, 4.0),
@@ -756,6 +756,10 @@ fn a_list_that_goes_on_says_so() {
     }
     room.rest();
     assert_eq!(ends(&mut room), [true, false], "at its end");
+    // The light around the bronze of its last slots lies below it, but nothing to be seen.
+    room.window(WINDOWS[4], Lang::Chinese);
+    room.open(Page::Hero, Desk::default());
+    assert_eq!(ends(&mut room), [false, false], "a bag that is seen whole");
 }
 
 /// Whether two parts lie on each other. What is round is measured as a disc.
@@ -849,6 +853,71 @@ fn who_speaks_in_a_fight_keeps_clear_of_the_edge() {
                 room.rest();
             }
         }
+    }
+    Lang::Chinese.make_current();
+}
+
+/// Of the three last talents only one can be had: the card says so, not that points are lacking.
+#[test]
+fn a_second_last_talent_says_why_it_cannot_be_learned() {
+    let mut room = Room::new(ClassId::Warden);
+    room.window(WINDOWS[4], Lang::English);
+    alter(room.app.world_mut(), |growth: &mut Growth| {
+        *growth = Growth::new(20);
+        for branch in [0, 0, 0, 0, 0, 1, 1, 1, 1] {
+            assert!(growth.take(branch));
+        }
+        assert!(growth.open() > 0);
+    });
+    let mut card = |branch| {
+        let pick = Pick::Talent(branch, 4);
+        room.open(
+            Page::Skills,
+            Desk {
+                side: 1,
+                pick,
+                ..default()
+            },
+        );
+        let words = room.words();
+        let says = |line: &str| words.iter().any(|word| word == line);
+        (
+            says("Learned"),
+            says("Another final talent is already learned"),
+            says("No talent points left"),
+        )
+    };
+    assert_eq!(card(0), (true, false, false));
+    assert_eq!(card(1), (false, true, false));
+    Lang::Chinese.make_current();
+}
+
+/// A new skill comes with its key, but nobody is told of keys who plays with fingers.
+#[test]
+fn a_new_skill_names_its_key_only_where_there_are_keys() {
+    let mut room = Room::new(ClassId::Warden);
+    let mut skills = ClassId::Warden.class().skills.iter();
+    let skill = skills.find(|skill| skill.slot == Slot::Field);
+    let name = &skill.expect("a skill of the field").name.1;
+    for (size, times) in [(WINDOWS[0], 2), (WINDOWS[4], 0)] {
+        room.window(size, Lang::English);
+        room.play();
+        room.app.world_mut().write_message(Risen {
+            level: 6,
+            skill,
+            point: false,
+        });
+        // The name of the chapter goes first.
+        let told = (0..12).any(|_| {
+            room.rest();
+            room.words().contains(name)
+        });
+        assert!(told, "{size:?}: {:?}", room.words());
+        let words = room.words();
+        let keys = words
+            .iter()
+            .filter(|words| words.split_whitespace().last() == Some("E"));
+        assert_eq!(keys.count(), times, "{size:?}: {words:?}");
     }
     Lang::Chinese.make_current();
 }

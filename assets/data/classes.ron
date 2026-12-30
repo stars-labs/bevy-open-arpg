@@ -252,7 +252,7 @@
     (
         id: Soulbinder,
         name: ("缚魂使", "Soulbinder"),
-        role: ("召唤 · 灵契共战", "Summoner · Directs a bonded spirit"),
+        role: ("召唤 · 灵契共战", "Summoner · Fights with a spirit"),
         story: ("法杖标记猎物，指挥契灵追击、护主，或献祭破阵。",
                 "Mark prey with your staff, then command your spirit to strike, guard or sacrifice."),
         passive: (
@@ -272,7 +272,7 @@
         skills: [
             (
                 id: "covenant", slot: Finish, level: 1, cost: 30, cooldown: 12.0,
-                name: ("解契狂攻", "Unbound Covenant"),
+                name: ("解契狂攻", "Unbound Rage"),
                 text: ("短暂解放契灵，显著加快攻击并强化每次命中。", "Free your spirit for a while: it strikes faster and harder."),
                 attack: (clip: "summon", windup: 0.30, recovery: 0.30, damage: 0, kind: Soul, what: Nothing, look: "covenant"),
                 order: Rage,
@@ -327,7 +327,7 @@
             ),
             (
                 id: "choir", slot: Great, level: 8, cost: 0, cooldown: 45,
-                name: ("亡者合唱", "Choir of the Dead"),
+                name: ("亡者合唱", "Grave Choir"),
                 text: ("四名亡者从地底升起，为你战斗十二秒。", "Four of the dead rise and fight for you for twelve seconds."),
                 attack: (clip: "summon", windup: 0.60, recovery: 0.55, damage: 2.0, kind: Soul, shake: 60, push: 8,
                     what: Strike(Ring(radius: 5.0)), look: "choir"),

@@ -232,7 +232,11 @@ fn one(
         Node {
             width: Val::Px(size.x),
             height: Val::Px(size.y),
-            padding: UiRect::horizontal(Val::Px(kit.of(8.0, 6.0))),
+            padding: UiRect {
+                left: Val::Px(kit.of(8.0, 6.0)),
+                right: Val::Px(11.0),
+                ..default()
+            },
             ..row(kit.of(11.0, 8.0))
         },
         act,
@@ -317,20 +321,36 @@ fn detail(
         }
     };
     parent.spawn(kit.write(kit.strong(16.0).of(if open_ { GOLD } else { FAINT }), words));
+    // One below the other where the page is narrow.
+    let upright = kit.form.tall();
+    let each = if upright {
+        wide
+    } else {
+        (wide - kit.of(12.0, 8.0)) / 2.0
+    };
     parent
         .spawn(Node {
             flex_shrink: 0.0,
+            flex_direction: if upright {
+                FlexDirection::Column
+            } else {
+                FlexDirection::Row
+            },
             align_items: AlignItems::Stretch,
-            ..row(kit.of(12.0, 8.0))
+            column_gap: Val::Px(kit.of(12.0, 8.0)),
+            row_gap: Val::Px(6.0),
+            ..default()
         })
         .with_children(|r| {
             for (second, rune) in [(false, skill.runes.0), (true, skill.runes.1)] {
                 let on = arsenal.runes[index] == Some(second);
                 let mut place = r.spawn(Node {
-                    width: Val::Px((wide - kit.of(12.0, 8.0)) / 2.0),
+                    width: Val::Px(each),
                     padding: UiRect {
-                        bottom: Val::Px(kit.of(12.0, 14.0)),
-                        ..UiRect::all(Val::Px(kit.of(12.0, 9.0)))
+                        left: Val::Px(12.0),
+                        right: Val::Px(kit.of(14.0, 13.0)),
+                        top: Val::Px(if upright { 13.0 } else { kit.of(12.0, 10.0) }),
+                        bottom: Val::Px(kit.of(12.0, 13.0)),
                     },
                     align_items: AlignItems::FlexStart,
                     ..row(kit.of(10.0, 7.0))

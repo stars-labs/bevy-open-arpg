@@ -50,11 +50,11 @@ with Nix, `nix develop` brings them all.
 | --- | --- | --- | --- |
 | Walk | WASD, or hold the left button on the ground | left stick | left thumb, anywhere |
 | Strike | left button on an enemy; right button on the spot | X | the large button |
-| Skills | Q, E, R, and C for the great one | Y, right shoulder and trigger; left trigger | the arc around it |
+| Skills | Q, E, R, and C for the ultimate | Y, right shoulder and trigger; left trigger | the arc around it |
 | Dodge | Shift | B | its button |
 | Drink | F | left shoulder | its button |
 | Use, talk, read | Space | A | the button that appears |
-| Nearer, farther | wheel | – | two fingers |
+| Zoom | wheel | – | two fingers |
 | Way home | T | – | on the map |
 | Hero, skills, journal and map | I, K, J, M | – | signs at the upper edge |
 | Pause, close | Escape | – | sign at the upper edge |

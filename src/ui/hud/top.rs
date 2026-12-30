@@ -7,6 +7,7 @@ use crate::hero::{Focus, Risen, Skill};
 use crate::lang::L;
 use crate::quest::{Advanced, Journey, Near, RiftNews, Torn, tale};
 use crate::ui::hud::bar::Tide;
+use crate::ui::hud::world::key_cap;
 use crate::ui::hud::{Hud, Shown};
 use crate::ui::look::{
     BLOOD, BONE, COLD, DIM, EMBER, Fill, Form, GOLD, Ink, Look, around, column, haze, middle, row,
@@ -633,7 +634,7 @@ fn herald(
                     b.spawn(large(&words, 52.0));
                     flourish(b, &look, k);
                     if let Some(skill) = skill {
-                        gained(b, &look, k, skill);
+                        gained(b, &kit, k, skill);
                     } else if *point {
                         let words = L("获得一点天赋", "One talent point to spend");
                         b.spawn(row(10.0 * k)).with_children(|r| {
@@ -701,8 +702,8 @@ fn flourish(parent: &mut ChildSpawnerCommands, look: &Look, k: f32) {
         .with_child(look.scaled("flourish", size / 2.0, k * 0.72));
 }
 
-/// The skill a level has opened, with its key.
-fn gained(parent: &mut ChildSpawnerCommands, look: &Look, k: f32, skill: &'static Skill) {
+/// The skill a level has opened, with its key where there are keys.
+fn gained(parent: &mut ChildSpawnerCommands, kit: &Kit, k: f32, skill: &'static Skill) {
     parent.spawn(row(16.0 * k)).with_children(|r| {
         let side = 76.0 * k;
         r.spawn(Node {
@@ -711,29 +712,24 @@ fn gained(parent: &mut ChildSpawnerCommands, look: &Look, k: f32, skill: &'stati
             ..default()
         })
         .with_children(|s| {
-            let half = look.known("round_m").spot("glass").z * k + 1.0;
+            let half = kit.known("round_m").spot("glass").z * k + 1.0;
             s.spawn((
                 around(Vec2::splat(side / 2.0), half),
-                MaterialNode(look.skills.clone()),
-                Feed([
-                    1.0,
-                    look.skill_index(skill.id),
-                    0.0,
-                    1.0,
-                    0.0,
-                    0.0,
-                    0.0,
-                    0.0,
-                ]),
+                MaterialNode(kit.skills.clone()),
+                Feed([1.0, kit.skill_index(skill.id), 0.0, 1.0, 0.0, 0.0, 0.0, 0.0]),
             ));
-            s.spawn(look.scaled("round_m", Vec2::splat(side / 2.0), k));
+            s.spawn(kit.scaled("round_m", Vec2::splat(side / 2.0), k));
         });
         r.spawn(column(2.0)).with_children(|c| {
             let ink = Ink::strong(25.0 * k.max(0.6)).of(BONE).lit().one_line();
-            c.spawn(look.write(ink, skill.name.get()));
-            let words = format!("{}  {}", slot_name(skill.slot).get(), slot_key(skill.slot));
-            let ink = Ink::text(18.0 * k.max(0.66)).of(DIM).lit().one_line();
-            c.spawn(look.write(ink, words));
+            c.spawn(kit.write(ink, skill.name.get()));
+            c.spawn(row(9.0)).with_children(|under| {
+                let ink = Ink::text(18.0 * k.max(0.66)).of(DIM).lit().one_line();
+                under.spawn(kit.write(ink, slot_name(skill.slot).get()));
+                if !kit.form.touch {
+                    key_cap(under, kit, slot_key(skill.slot), 0.72);
+                }
+            });
         });
     });
 }

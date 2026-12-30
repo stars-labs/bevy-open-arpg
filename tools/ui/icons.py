@@ -129,22 +129,19 @@ def drawn(build):
 
 
 def mouse(meant):
-    """A mouse whose meant part shines, a button (-1, 1) or the wheel (0); the rest is dull."""
-    dull = 135
+    """A mouse as a line; what is meant is full, a button (-1, 1) or the wheel (0)."""
 
     def build(d):
-        d.rounded_rectangle((116, 24, 396, 488), 138, fill=255)
-        d.rounded_rectangle((144, 256, 368, 460), 110, fill=dull, corners=(False, False, True, True))
-        left, right = (144, 52, 238, 200), (274, 52, 368, 200)
-        for side, room in ((-1, left), (1, right)):
+        d.rounded_rectangle((104, 16, 408, 496), 152, fill=255)
+        d.rounded_rectangle((144, 262, 368, 456), 111, fill=0, corners=(False, False, True, True))
+        for side, x, turn in ((-1, 144, 180), (1, 256, 270)):
             if side != meant:
-                d.rounded_rectangle(room, 92, fill=dull, corners=(side < 0, side > 0, False, False))
-        d.rectangle((116, 200, 396, 232), fill=0)
+                d.pieslice((144, 56, 368, 280), turn, turn + 90, fill=0)
+                d.rectangle((x, 167, x + 112, 228), fill=0)
         if meant:
-            d.rectangle((240, 24, 272, 216), fill=0)
+            d.rectangle((239, 16, 273, 228), fill=0)
         else:
-            d.rectangle((238, 52, 274, 200), fill=0)
-            d.rounded_rectangle((222, 66, 290, 188), 30, fill=255)
+            d.rounded_rectangle((216, 88, 296, 200), 40, fill=255)
 
     return build
 

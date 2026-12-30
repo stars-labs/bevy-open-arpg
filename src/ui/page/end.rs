@@ -138,15 +138,16 @@ pub fn fallen(root: &mut ChildSpawnerCommands, open: &Open) {
                 .get()
                 .to_string(),
             };
+            let ink = kit.text(18.0).of(BONE).lit().centred();
             ways.spawn((
                 Node {
-                    max_width: Val::Px(kit.form.size.x - 40.0),
+                    max_width: Val::Px(even(&hope, ink.size, kit.form.size.x - 40.0)),
                     margin: UiRect::bottom(Val::Px(kit.of(8.0, 2.0))),
                     ..default()
                 },
                 haze(0.62, kit.of(18.0, 11.0)),
             ))
-            .with_child(kit.write(kit.text(18.0).of(BONE).lit().centred(), hope));
+            .with_child(kit.write(ink, hope));
             for (words, wish) in [
                 (L("从余烬中站起", "Rise from the Embers"), Wish::Rise),
                 (L("回到标题", "Back to the Title"), Wish::Leave),
@@ -289,8 +290,15 @@ pub fn told(root: &mut ChildSpawnerCommands, open: &Open) {
         let more = L(
             "你带着一切上路，而死者也随你变强。",
             "You keep all you have, and the dead have grown with you.",
-        );
+        )
+        .get();
         let ink = kit.text(16.0).of(DIM).lit();
-        c.spawn(kit.write(if upright { ink.centred() } else { ink }, more.get()));
+        // It stands on snow and rubble.
+        let place = Node {
+            max_width: Val::Px(even(more, ink.size, room)),
+            ..default()
+        };
+        c.spawn((place, haze(0.62, kit.of(16.0, 11.0))))
+            .with_child(kit.write(if upright { ink.centred() } else { ink }, more));
     });
 }
