@@ -9,6 +9,7 @@ licence stands in [docs/ASSET_SOURCES.md](../docs/ASSET_SOURCES.md).
 | Pieces of buildings, nature, weapons, things | `blender -b --factory-startup -P tools/blender/kit/build.py -- out/kit [piece ...]` | `kit.forms`, `kit.ron` to `assets/models/`, then build the maps again: they contain the ground plans of the pieces |
 | Maps | `python3 tools/world/<name>.py out/maps` | `<name>.map` to `assets/maps/`; `<name>.jpg` is the plan |
 | Surfaces | `python3 tools/textures/surfaces.py <cache> out/textures` | to `assets/textures/` |
+| Pictures for the web | `python3 tools/textures/small.py [name ...]` after a picture of a figure or a surface has changed | writes `assets/small/` itself |
 | Figures | picture (`tools/cast/pictures.tsv`), model (TRELLIS.2), `rig.py` with the options in `tools/cast/figures.tsv`, `pack.py figure` | `.fig` and three pictures to `assets/figures/` |
 | Cloaks | `python3 tools/cast/cloaks.py <cloth.png> <out> <name>` | to `assets/figures/`; the cut is `<name>.cloak` |
 | Moves | `collect.py` once, then `python3 tools/cast/pack.py moves <collected.glb> moves.bin` | to `assets/figures/`; the moves are put together in `tools/cast/moves.py` |

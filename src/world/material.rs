@@ -3,7 +3,7 @@
 
 use super::chunk::{PAINT_HARD, PAINT_MORE, PAINT_SOFT};
 use super::mood::Mood;
-use crate::pictures::{shrink, texture};
+use crate::pictures::{SIDE, shrink, texture};
 use bevy::asset::RenderAssetUsages;
 use bevy::image::ImageLoaderSettings;
 use bevy::mesh::MeshVertexBufferLayoutRef;
@@ -19,13 +19,6 @@ const SURFACES: [&str; 16] = [
     "ash", "dirt", "flags", "crazed", "cobbles", "rubble", "mud", "moss", "cliff", "ashlar",
     "masonry", "planks", "slates", "iron", "bark", "straw",
 ];
-/// Side of the largest picture that goes to the graphics card.
-const SIDE: usize = if cfg!(target_arch = "wasm32") {
-    512
-} else {
-    1024
-};
-
 #[derive(Asset, AsBindGroup, TypePath, Clone)]
 pub struct GroundMaterial {
     #[uniform(0)]

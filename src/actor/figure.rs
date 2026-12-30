@@ -2,7 +2,7 @@
 //! `figures/moves.bin`, the library everyone shares. `tools/cast` makes both.
 
 use super::pose::{BONES, Bone, PARENT, Pose, Spot};
-use crate::pictures::{halved, shrink, texture};
+use crate::pictures::{SIDE, halved, shrink, texture};
 use bevy::asset::{AssetLoader, LoadContext, RenderAssetUsages, io::Reader};
 use bevy::image::{CompressedImageFormats, ImageSampler, ImageType};
 use bevy::mesh::skinning::SkinnedMeshInverseBindposes;
@@ -10,13 +10,6 @@ use bevy::mesh::{Indices, PrimitiveTopology, VertexAttributeValues};
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use serde::Deserialize;
-
-/// Side of the largest picture of a figure that goes to the graphics card.
-const SIDE: usize = if cfg!(target_arch = "wasm32") {
-    512
-} else {
-    1024
-};
 
 #[derive(Asset, TypePath)]
 pub struct Figure {
