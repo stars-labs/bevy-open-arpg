@@ -5,6 +5,7 @@
 
 mod chunk;
 mod fire;
+mod forms;
 mod ground;
 mod iris;
 mod kit;
@@ -37,7 +38,8 @@ use crate::quest::Journey;
 use bevy::platform::collections::{HashMap, HashSet};
 use bevy::prelude::*;
 use bevy::tasks::{AsyncComputeTaskPool, Task, block_on, poll_once};
-use chunk::{Built, SmallMesh};
+use chunk::Built;
+use forms::{Form, Forms};
 use ground::{CHUNK, chunk_of};
 use kit::Kit;
 use land::Land;
@@ -94,6 +96,8 @@ impl Plugin for WorldRenderPlugin {
             MaterialPlugin::<material::KitMaterial>::default(),
             MaterialPlugin::<FireMaterial>::default(),
         ))
+        .init_asset::<Forms>()
+        .init_asset_loader::<forms::FormsLoader>()
         .add_systems(
             Startup,
             (
@@ -108,7 +112,7 @@ impl Plugin for WorldRenderPlugin {
             Update,
             (
                 material::stack_surfaces.run_if(resource_exists::<material::Stacking>),
-                read_small.run_if(resource_exists::<KitMeshes>),
+                hand_on.run_if(resource_exists::<KitMeshes>),
                 fire::flicker,
             ),
         )
@@ -159,7 +163,7 @@ pub fn place(chapter: ChapterId) -> &'static Map {
 #[cfg(any(test, feature = "harness"))]
 pub fn ground_of(chapter: ChapterId, low: Vec2, high: Vec2) -> Ground {
     let land = Land::new(kit().clone(), place(chapter), seed_of(chapter));
-    let small: Vec<Option<SmallMesh>> = (0..land.kit.len()).map(|_| None).collect();
+    let small = vec![None; land.kit.len()];
     let (first, last) = (chunk_of(low), chunk_of(high));
     let mut ground = Ground::default();
     for y in first.y..=last.y {
@@ -204,7 +208,11 @@ pub fn outposts(chapter: ChapterId) -> impl Iterator<Item = Outpost> {
 #[derive(Resource)]
 pub struct KitMeshes {
     meshes: Vec<Handle<Mesh>>,
-    small: Option<Arc<Vec<Option<SmallMesh>>>>,
+    /// The file they come from, and how many have been taken out of it.
+    file: Handle<Forms>,
+    done: usize,
+    /// What lies around in such numbers that it is drawn together.
+    small: Arc<Vec<Option<Form>>>,
 }
 
 impl KitMeshes {
@@ -214,40 +222,58 @@ impl KitMeshes {
     }
 }
 
-fn load_kit(mut commands: Commands, server: Res<AssetServer>, rules: Res<KitRules>) {
-    let form = |mesh| {
-        let label = GltfAssetLabel::Primitive { mesh, primitive: 0 };
-        server.load(label.from_asset("models/kit.glb"))
-    };
+fn load_kit(
+    mut commands: Commands,
+    server: Res<AssetServer>,
+    rules: Res<KitRules>,
+    meshes: Res<Assets<Mesh>>,
+) {
+    let count = rules.0.len();
     commands.insert_resource(KitMeshes {
-        meshes: (0..rules.0.len()).map(form).collect(),
-        small: None,
+        meshes: (0..count).map(|_| meshes.reserve_handle()).collect(),
+        file: server.load("models/kit.forms"),
+        done: 0,
+        small: Arc::new(vec![None; count]),
     });
 }
 
-/// Takes the forms of the small pieces once their file has arrived.
-fn read_small(mut drawn: ResMut<KitMeshes>, rules: Res<KitRules>, meshes: Res<Assets<Mesh>>) {
-    if drawn.small.is_some() || !drawn.meshes.iter().all(|mesh| meshes.contains(mesh)) {
+/// Bytes of forms that go to the graphics card in one frame: with all of them at once the
+/// picture would stand still.
+const HELPING: usize = 1_000_000;
+
+/// Hands the forms on, some in every frame, once their file has arrived.
+fn hand_on(
+    mut drawn: ResMut<KitMeshes>,
+    rules: Res<KitRules>,
+    mut files: ResMut<Assets<Forms>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+) {
+    let Some(file) = files.get(&drawn.file) else {
         return;
+    };
+    let mut handed = 0;
+    while drawn.done < drawn.meshes.len() && handed < HELPING {
+        let i = drawn.done;
+        let form = file.read(i);
+        handed += file.size(i);
+        let piece = rules.0.piece(i as u16);
+        let burns = piece.fire.is_some() || piece.flames.is_some();
+        if piece.plan.is_none() && !burns && piece.height < 1.3 {
+            Arc::make_mut(&mut drawn.small)[i] = Some(form.clone());
+        }
+        let slot = meshes.insert(&drawn.meshes[i], form.mesh());
+        slot.expect("a place for the form");
+        drawn.done += 1;
     }
-    let small = drawn
-        .meshes
-        .iter()
-        .enumerate()
-        .map(|(i, mesh)| {
-            let piece = rules.0.piece(i as u16);
-            let burns = piece.fire.is_some() || piece.flames.is_some();
-            let small = piece.plan.is_none() && !burns && piece.height < 1.3;
-            small.then(|| SmallMesh::read(meshes.get(mesh)?)).flatten()
-        })
-        .collect();
-    drawn.small = Some(Arc::new(small));
+    if drawn.done == drawn.meshes.len() {
+        files.remove(&drawn.file);
+    }
 }
 
 /// Share of the world's surfaces and forms that has arrived; 1 when it can be entered.
 pub fn loaded(stacking: Option<&material::Stacking>, drawn: Option<&KitMeshes>) -> f32 {
     let surfaces = stacking.map_or(1.0, |stacking| stacking.share());
-    let forms = drawn.is_none_or(|drawn| drawn.small.is_some()) as u8 as f32;
+    let forms = drawn.map_or(1.0, |drawn| drawn.done as f32 / drawn.meshes.len() as f32);
     surfaces * 0.6 + forms * 0.4
 }
 
@@ -257,7 +283,7 @@ pub use material::Stacking;
 #[derive(Resource)]
 struct Realm {
     land: Arc<Land>,
-    small: Arc<Vec<Option<SmallMesh>>>,
+    small: Arc<Vec<Option<Form>>>,
     roots: HashMap<IVec2, Entity>,
     coming: HashMap<IVec2, Task<Built>>,
     /// Squares whose place has been reached.
@@ -359,8 +385,8 @@ fn enter(
     let small = drawing
         .drawn
         .as_ref()
-        .and_then(|drawn| drawn.small.clone())
-        .unwrap_or_else(|| Arc::new((0..drawing.kit.0.len()).map(|_| None).collect()));
+        .map(|drawn| drawn.small.clone())
+        .unwrap_or_else(|| Arc::new(vec![None; drawing.kit.0.len()]));
     let middle = chunk_of(journey.rest(land.map).0);
     let wanted: Vec<IVec2> = around(middle).collect();
     let built = AsyncComputeTaskPool::get().scope(|scope| {

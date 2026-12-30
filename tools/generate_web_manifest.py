@@ -12,7 +12,7 @@ EXCLUDED = {'sw.js', 'asset-manifest.json', 'build.json', 'release-index.json', 
 
 # These shrink to less than half. The page's worker unpacks them before it keeps them, so
 # what is counted and checked on the way is the packed file.
-PACKED = {'.bin', '.cloak', '.fig', '.glb', '.ttf', '.wgsl'}
+PACKED = {'.bin', '.cloak', '.fig', '.forms', '.ttf', '.wgsl'}
 
 # How the paths of the files begin that the title needs, below assets/. `TITLE` in
 # src/web.rs draws the same line, and a test there compares them.

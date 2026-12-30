@@ -47,7 +47,7 @@ async function main() {
     await fs.writeFile(path.join(directory, 'index.html'), `<!doctype html><html><head><link rel="icon" href="data:,"></head><body><h1>${shell}</h1><p>On-demand update integration fixture</p></body></html>`);
     await fs.writeFile(path.join(directory, 'assets/models/enemy.glb'), revision === 'v1' ? 'enemy-v1' : revision === 'v4' ? 'enemy-v4' : 'enemy-v2');
     await fs.writeFile(path.join(directory, 'assets/models/shared.glb'), 'shared-model');
-    await fs.writeFile(path.join(directory, 'assets/models/walls.glb'), WALLS);
+    await fs.writeFile(path.join(directory, 'assets/models/walls.forms'), WALLS);
     await fs.writeFile(path.join(directory, 'assets/shaders/sky.wgsl'), revision === 'v1' || revision === 'v2' ? 'dusk' : 'dawn');
     await fs.writeFile(path.join(directory, 'THIRD_PARTY_NOTICES/license.txt'), 'optional-license-' + revision);
     const engine = Buffer.from('same-engine-for-data-only-update');
@@ -132,9 +132,9 @@ async function main() {
     assert.equal(requests.filter(r => r.path === 'assets/models/enemy.glb').length, 1, 'verified earlier file survives cancel and is reused');
     assert.equal(requests.filter(r => r.path === 'assets/models/shared.glb').length, 2, 'partial file is fetched again');
     pass('canceling chapter download leaves launcher usable and retry reuses already verified files');
-    assert.deepEqual([...new Set(requests.filter(r => r.path !== 'sw.js').map(r => r.path))].sort(), ['assets/models/enemy.glb', 'assets/models/shared.glb', 'assets/models/walls.glb']);
-    assert.equal(await read(page, 'assets/models/walls.glb'), WALLS);
-    const walls = fixtures.v2.manifest.files.find(file => file.path === 'assets/models/walls.glb');
+    assert.deepEqual([...new Set(requests.filter(r => r.path !== 'sw.js').map(r => r.path))].sort(), ['assets/models/enemy.glb', 'assets/models/shared.glb', 'assets/models/walls.forms']);
+    assert.equal(await read(page, 'assets/models/walls.forms'), WALLS);
+    const walls = fixtures.v2.manifest.files.find(file => file.path === 'assets/models/walls.forms');
     assert.ok(walls.packed && walls.bytes < WALLS.length / 10);
     pass('packed models travel small and are unpacked before the game reads them');
     assert.equal(await read(page, 'assets/models/enemy.glb'), 'enemy-v2');
