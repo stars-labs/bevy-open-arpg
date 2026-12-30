@@ -14,7 +14,7 @@ fn mean(values: impl IntoIterator<Item = f32>) -> Option<f32> {
         sum += value;
         count += 1;
     }
-    (count > 0).then(|| sum / count as f32)
+    (count > 0).then_some(sum / count as f32)
 }
 
 /// The value in the middle.
