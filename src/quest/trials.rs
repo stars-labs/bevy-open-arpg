@@ -4,6 +4,7 @@ use super::tale::Placing;
 use super::*;
 use crate::arena::Arena;
 use crate::chapter::ChapterId;
+use crate::dice::Dice;
 use crate::hero::{Arsenal, ClassId, Growth, Slot, needed};
 use crate::wish::Wish;
 use crate::world::{Ground, find_site, ground_of, on_foot};
@@ -288,6 +289,63 @@ fn a_boss_keeps_half_of_the_wounds_of_a_lost_fight() {
             (came - share).abs() < 0.02,
             "he comes with {came}, not {share}"
         );
+    }
+}
+
+/// Whether some click leads the hero away from here.
+fn a_click_leads_on(ground: &Ground, at: Vec2) -> bool {
+    (0..8).any(|i| {
+        let goal = at + Vec2::from_angle(i as f32 / 8.0 * std::f32::consts::TAU) * 6.0;
+        let mut here = at;
+        for corner in ground.path(at, goal, 0.42) {
+            for _ in 0..80 {
+                let gap = corner - here;
+                if gap.length() > 0.2 {
+                    here = ground.walk(here, gap.normalize() * 0.1, 0.42);
+                }
+            }
+        }
+        here.distance(at) > 1.5
+    })
+}
+
+/// Feet slide into gaps that hardly leave room for the body: a click has to lead out of there
+/// as keys do.
+#[test]
+fn nobody_is_caught_where_a_click_leads_nowhere() {
+    for chapter in ChapterId::ALL {
+        let map = place(chapter);
+        let from = map.anchor("spawn").at();
+        let packs: Vec<Vec2> = map.packs.iter().map(|pack| pack.at()).collect();
+        let low = packs.iter().fold(from, |low, at| low.min(*at)) - 16.0;
+        let high = packs.iter().fold(from, |high, at| high.max(*at)) + 16.0;
+        let ground = ground_of(chapter, low, high);
+        let mut nodes: Vec<IVec2> = paces(&ground, from).into_keys().collect();
+        nodes.sort_by_key(|node| (node.x, node.y));
+        let mut dice = Dice::new(5);
+        for _ in 0..8_000 {
+            let begin = nodes[dice.below(nodes.len())].as_vec2() * 0.5;
+            let ahead = Vec2::from_angle(dice.between(0.0, std::f32::consts::TAU));
+            let at = ground.walk(begin, ahead * 3.0, 0.42);
+            assert!(a_click_leads_on(&ground, at), "{chapter:?}: caught at {at}");
+        }
+    }
+    // Ruins of the wilderness with such gaps.
+    for (chapter, x, z) in [
+        (ChapterId::AshenReliquary, -36.8, -11.6),
+        (ChapterId::HollowBastion, -209.0, 121.0),
+        (ChapterId::HollowBastion, -159.0, 202.0),
+    ] {
+        let middle = Vec2::new(x, z);
+        let ground = ground_of(chapter, middle - 24.0, middle + 24.0);
+        for i in 0..225 {
+            let at = middle + Vec2::new((i % 15 - 7) as f32, (i / 15 - 7) as f32) * 0.15;
+            let stands = ground.fits(at, 0.42);
+            assert!(
+                !stands || a_click_leads_on(&ground, at),
+                "{chapter:?}: caught at {at}"
+            );
+        }
     }
 }
 

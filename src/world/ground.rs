@@ -317,11 +317,30 @@ impl Ground {
     /// Way around obstacles as corner points, the goal last. Goes to the
     /// closest reachable place when the goal itself cannot be reached.
     pub fn path(&self, from: Vec2, to: Vec2, radius: f32) -> Vec<Vec2> {
-        const GRAIN: f32 = 0.5;
+        let (way, shut_in) = self.search(from, to, radius);
+        if !shut_in {
+            return way;
+        }
+        // Between stones that leave hardly room for the body the grid finds no way on: out of
+        // there the way feet slide farthest.
+        let outs = (0..16).map(|i| {
+            let ahead = Vec2::from_angle(i as f32 / 16.0 * std::f32::consts::TAU);
+            self.walk(from, ahead * 3.0, radius)
+        });
+        let far = |spot: &Vec2| spot.distance(from);
+        let out = outs.max_by(|a, b| far(a).total_cmp(&far(b)));
+        let Some(out) = out else { return way };
+        let mut way = vec![out];
+        way.extend(self.search(out, to, radius).0);
+        way
+    }
+
+    /// The way over a grid, and whether it is so short because all sides are shut.
+    fn search(&self, from: Vec2, to: Vec2, radius: f32) -> (Vec<Vec2>, bool) {
         const LIMIT: usize = 9_000;
         let goal = self.free_near(to, radius);
         if self.clear_way(from, goal, radius) {
-            return vec![goal];
+            return (vec![goal], false);
         }
         let node = |at: Vec2| (at / GRAIN).round().as_ivec2();
         let spot = |node: IVec2| node.as_vec2() * GRAIN;
@@ -385,7 +404,8 @@ impl Ground {
         if arrived {
             corners.push(goal);
         }
-        self.straighten(from, corners, radius)
+        let way = self.straighten(from, corners, radius);
+        (way, !arrived && seen < GAP)
     }
 
     /// Drops every corner that can be skipped in a straight line.
@@ -415,6 +435,11 @@ fn nearest_in_cell(cell: IVec2, at: Vec2) -> Vec2 {
     at.clamp(low, low + CELL)
 }
 
+/// Metres between the spots a way is searched over.
+const GRAIN: f32 = 0.5;
+/// So many spots are no room but a gap between stones.
+const GAP: usize = 100;
+
 /// The first place of which that is true, in rings up to eight metres around one.
 fn closest(at: Vec2, good: impl Fn(&Vec2) -> bool) -> Option<Vec2> {
     let rings = (1..=32).flat_map(|ring| {
@@ -443,8 +468,6 @@ impl Trail {
     const FAR: u16 = u16::MAX;
     /// Half the width of whoever goes there; [`Room`] knows it too.
     const BODY: f32 = 0.42;
-    /// So many spots around the hero are no room but a gap between stones.
-    const GAP: usize = 100;
 
     pub fn refresh(&mut self, ground: &Ground, target: Vec2) {
         let middle = (target / Self::GRAIN).round().as_ivec2();
@@ -490,7 +513,7 @@ impl Trail {
             }
         }
         let reached = self.steps.iter().filter(|steps| **steps != Self::FAR);
-        self.shut_in = reached.take(Self::GAP).count() < Self::GAP;
+        self.shut_in = reached.take(GAP).count() < GAP;
     }
 
     /// Where the hero stood when it was last renewed.
