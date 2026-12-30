@@ -27,11 +27,11 @@ Evading has two charges and passes through blows. Four flasks: a well fills them
 
 ## Enemies
 
-A pack has roles, not only numbers: fighters that hold the front in a ring of places instead of a clump, prowlers that circle, shooters that keep a line, heavies with a long wind-up that breaks a careless hero. Champions and elites carry one or two curses that can be read from their light and answered by moving. Bosses have three phases, each with a new pattern, and lines of their own. Only so many attack at once; the rest wait where they can be seen. `src/foe/`, `foes.ron`.
+A pack has roles, not only numbers: fighters that hold the front in a ring of places instead of a clump, prowlers that circle, shooters that keep a line, heavies with a long wind-up that breaks a careless hero. Champions and elites carry one or two curses that can be read from their light and answered by moving. Bosses have three phases, each with a new pattern, and lines of their own. Only so many attack at once; the rest wait where they can be seen. Whoever has met the hero listens from then on and comes round the corner, so that the last guard of a seal does not have to be searched for. `src/foe/`, `foes.ron`.
 
 ## Things
 
-Seven places on the body. Plain, magic, rare and legendary things; a legendary carries a rule of its own. A weapon, helm, armour, bracers and boots that are worn are seen on the hero, and legendary armour has a shape of its own. Plain things stop falling when they no longer matter, long luck is evened out, and the first thing of a boss is at least rare. Vey buys, sells and tempers. `src/loot/`, `loot.ron`.
+Seven places on the body. Plain, magic, rare and legendary things; a legendary carries a rule of its own. A weapon, helm, armour, bracers and boots that are worn are seen on the hero, and legendary armour has a shape of its own. Plain things stop falling when they no longer matter, long luck is evened out, and the first thing of a boss is at least rare. A merchant in each chapter buys, sells and tempers. `src/loot/`, `loot.ron`.
 
 ## The chapters
 

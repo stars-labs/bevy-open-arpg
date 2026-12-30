@@ -23,6 +23,9 @@ const PATIENCE: f32 = 7.0;
 /// again before this.
 const LEASH: f32 = 34.0;
 const CALM: f32 = 24.0;
+/// Metres of way within which those who have met the hero hear them behind any wall: nobody is
+/// left standing round a corner after the others have fallen.
+const HEARS: f32 = 24.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum State {
@@ -46,8 +49,10 @@ pub struct Mind {
     /// Which way it circles, and seconds until it thinks better of it.
     side: f32,
     swap: f32,
-    /// Seconds since it last saw the hero.
+    /// Seconds since it last saw or heard the hero.
     lost: f32,
+    /// Has met the hero, and listens from now on.
+    wary: bool,
     /// How many changes of a long fight have happened.
     pub turned: usize,
 }
@@ -67,8 +72,16 @@ impl Mind {
             side: if dice.chance(0.5) { 1.0 } else { -1.0 },
             swap: dice.between(1.0, 3.0),
             lost: 0.0,
+            wary: false,
             turned: 0,
         }
+    }
+
+    /// Of somebody who is called into a fight.
+    pub fn called(kind: &FoeKind, home: Vec2, dice: &mut Dice) -> Self {
+        let mut own = Self::new(kind, home, dice);
+        own.startle(0.0);
+        own
     }
 
     pub fn fights(&self) -> bool {
@@ -85,13 +98,19 @@ impl Mind {
         if matches!(self.state, State::Resting | State::Returning) {
             self.state = State::Startled(delay);
             self.lost = 0.0;
+            self.wary = true;
         }
     }
 }
 
-/// Eyes and ears: who sees the hero or is hurt wakes the whole pack.
+fn hears(trail: &Trail, at: Vec2) -> bool {
+    trail.distance(at).is_some_and(|way| way < HEARS)
+}
+
+/// Eyes and ears: who notices the hero or is hurt wakes the whole pack.
 pub fn notice(
     ground: Res<Ground>,
+    trail: Res<Trail>,
     mut dice: ResMut<Dice>,
     mut hurts: MessageReader<Hurt>,
     hero: Query<(&Transform, &Vitals), With<Hero>>,
@@ -109,9 +128,9 @@ pub fn notice(
         if vitals.dead || mind.fights() || astray(mind, at) {
             continue;
         }
-        let sees =
-            !hero_vitals.dead && at.distance(there) < foe.kind.sight && ground.sees(at, there);
-        if sees || hurt.contains(&entity) {
+        let sees = at.distance(there) < foe.kind.sight && ground.sees(at, there);
+        let notices = !hero_vitals.dead && (sees || (mind.wary && hears(&trail, at)));
+        if notices || hurt.contains(&entity) {
             woken.push((foe.pack, at));
         }
     }
@@ -346,7 +365,11 @@ pub fn decide(
         }
 
         let sees = distance < kind.sight * 1.8 && ground.sees(at, there);
-        mind.lost = if sees { 0.0 } else { mind.lost + dt };
+        mind.lost = if sees || trail.is_some_and(|trail| hears(trail, at)) {
+            0.0
+        } else {
+            mind.lost + dt
+        };
         if hero_vitals.dead || mind.lost > PATIENCE || at.distance(mind.home) > LEASH {
             mind.state = State::Returning;
             mind.turn = false;

@@ -41,6 +41,9 @@ const FLIGHT: f32 = 0.55;
 /// Metres from which gold and life come by themselves, and from which things are taken.
 const MAGNET: f32 = 3.4;
 const TAKE: f32 = 1.25;
+/// Metres from which everything comes that lies where nobody can go: behind the parapet over
+/// which an enemy fell.
+const BEYOND: f32 = 9.0;
 /// Share of life that a drop of it gives back.
 const SIP: f32 = 0.12;
 
@@ -294,13 +297,15 @@ pub fn gather(
             continue;
         }
         let gap = place.translation.xz().distance(stand.xz());
+        // Enemies fall where no hero can follow: what they leave comes by itself.
+        let beyond = !can_be_taken(&trail, drop.to.xz());
         let comes = match &drop.find {
             Find::Gold(_) => true,
             Find::Life => vitals.life < vitals.most,
-            // Enemies fall where no hero can follow: what they leave comes by itself.
-            Find::Item(_) => gear.bag.len() < ROOM && !can_be_taken(&trail, drop.to.xz()),
+            Find::Item(_) => beyond && gear.bag.len() < ROOM,
         };
-        if (gap < MAGNET && comes) || drop.pull > 0.0 {
+        let magnet = if beyond { BEYOND } else { MAGNET };
+        if (gap < magnet && comes) || drop.pull > 0.0 {
             // Slowly at first, then in a rush.
             drop.pull += dt * 34.0;
             let way = stand + Vec3::Y * 0.9 - place.translation;
@@ -380,11 +385,11 @@ mod tests {
         for closed in [false, true] {
             let mut ground = Ground::flat(2);
             if closed {
-                ground.block(Vec2::new(0.9, -1.4), Vec2::new(4.1, 1.4), TALL);
+                ground.block(Vec2::new(4.4, -1.6), Vec2::new(7.6, 1.6), TALL);
             }
             let mut arena = Arena::new(ClassId::Warden, 1, ground, 1);
             arena.get_up();
-            let spot = Vec3::new(2.5, 0.0, 0.0);
+            let spot = Vec3::new(6.0, 0.0, 0.0);
             let item = Item::make(&mut Dice::new(1), ClassId::Warden, 1, Rarity::Rare);
             let thing = Drop {
                 find: Find::Item(item),

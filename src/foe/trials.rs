@@ -163,6 +163,24 @@ fn whoever_sees_nothing_goes_home() {
 }
 
 #[test]
+fn whoever_has_met_the_hero_is_not_left_behind_a_corner() {
+    let mut ground = Ground::flat(2);
+    ground.block(Vec2::new(-7.0, 6.0), Vec2::new(7.0, 7.0), TALL);
+    let mut arena = patient(ground);
+    let foe = arena.foe("skeleton", Vec2::new(0.0, 10.0), 1);
+    arena.run(3.0);
+    assert_eq!(arena.get::<Mind>(foe).state, State::Resting);
+    arena.change::<Mind>(foe, |mind| {
+        mind.startle(0.0);
+        mind.state = State::Resting;
+    });
+    arena.run(12.0);
+    let hero = arena.hero;
+    let gap = arena.at(foe).distance(arena.at(hero));
+    assert!(gap < 3.0, "still {gap} m away");
+}
+
+#[test]
 fn one_that_is_hurt_wakes_its_pack() {
     let mut arena = patient(Ground::flat(2));
     let near = arena.foe("skeleton", Vec2::new(0.0, 14.0), 1);

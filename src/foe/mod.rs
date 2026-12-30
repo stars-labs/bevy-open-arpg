@@ -186,7 +186,9 @@ impl Around<'_> {
                 facing,
                 ..place
             };
-            spawn(commands, dice, self.ground, id, own);
+            let one = spawn(commands, dice, self.ground, id, own);
+            let mind = Mind::called(foe_kind(id).1, at, dice);
+            commands.entity(one).insert(mind);
             emerged.write(Emerged(self.ground.place(at)));
         }
     }
