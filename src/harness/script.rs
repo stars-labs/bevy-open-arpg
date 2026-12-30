@@ -23,7 +23,8 @@
 //! | `god` | the hero cannot fall and never lacks anything |
 //! | `calm` | no enemy of the map comes, and the view stays with the hero |
 //! | `skill NAME` | choose a skill for its key |
-//! | `eye DISTANCE PITCH` | bring the camera closer; no words: back to normal |
+//! | `eye DISTANCE PITCH [HEIGHT]` | bring the camera closer; it looks at this height above the feet of the hero |
+//! | `turn DEGREES` | the hero turns that much away from the camera |
 //! | `over WORDS` | move the cursor to what bears these words, whose explanation does, or that does this (`Bag(3`) |
 //! | `press WORDS` | the same, and click it |
 //! | `page NAME` | open a page of the game: `hero`, `skills`, `journal`, `trade`, `pause`, `fallen`, `end`, `none` |
@@ -104,7 +105,8 @@ pub enum WorldChange {
     Lang(Lang),
     Life(f32),
     Skill(String),
-    Eye(f32, f32),
+    Eye(f32, f32, Option<f32>),
+    Turn(f32),
     Strip {
         figure: String,
         clip: String,
@@ -244,10 +246,18 @@ impl WorldChange {
                 let front = from_screen(Vec3::Z).xz() * site.radius() * 0.35;
                 Self::Teleport(site.at + front).apply(world);
             }
-            Self::Eye(distance, pitch) => {
+            Self::Eye(distance, pitch, height) => {
                 let mut rig = world.resource_mut::<ViewRig>();
-                rig.pose(distance, pitch);
+                rig.pose(distance, pitch, height);
                 rig.jump();
+            }
+            Self::Turn(degrees) => {
+                let to_eye = world.resource::<ViewRig>().back().xz();
+                let mut hero = world.query_filtered::<&mut Body, With<Hero>>();
+                for mut body in hero.iter_mut(world) {
+                    body.look_along(Vec2::from_angle(-degrees.to_radians()).rotate(to_eye));
+                    body.facing = body.look;
+                }
             }
             Self::Strip {
                 figure,
@@ -372,7 +382,9 @@ fn parse_command(command: &str) -> Option<Command> {
         "eye" => Command::World(WorldChange::Eye(
             number(0).unwrap_or(19.5),
             number(1).unwrap_or(42.0),
+            number(2),
         )),
+        "turn" => Command::World(WorldChange::Turn(number(0)?)),
         "strip" => Command::World(WorldChange::Strip {
             figure: rest.first()?.to_string(),
             clip: rest.get(1)?.to_string(),

@@ -33,12 +33,39 @@ pub struct Figure {
     pub back: [f32; TRUNK],
     /// How far the left and the right shoulder piece stand out behind the joint of the arm.
     pub pads: [f32; 2],
-    /// How thick both forearms are, and both shins.
-    pub wrists: [f32; 2],
-    pub shins: [f32; 2],
+    pub fit: Fit,
 }
 
 pub const TRUNK: usize = 5;
+
+/// What worn things are fitted to. The mesh does not always lie around its joints.
+#[derive(Clone, Copy, Debug)]
+pub struct Fit {
+    pub brow: Brow,
+    /// The left limb and the right one.
+    pub arms: [Limb; 2],
+    pub forearms: [Limb; 2],
+    pub shins: [Limb; 2],
+}
+
+/// The place on a head where a crown rests: its middle, how far the head is turned there, and
+/// half its width and depth.
+#[derive(Clone, Copy, Debug)]
+pub struct Brow {
+    pub at: Vec3,
+    pub turn: f32,
+    pub half: Vec2,
+}
+
+/// The line a limb runs along from its upper joint to its lower one, half its width and depth
+/// where a thing worn on it lies close, and how far it reaches at each place out of an oval of
+/// that size, with all that hangs around it.
+#[derive(Clone, Copy, Debug)]
+pub struct Limb {
+    pub ends: [Vec3; 2],
+    pub half: Vec2,
+    pub out: [f32; PLACES],
+}
 
 type Triple = [f32; 3];
 type Turn = [f32; 4];
@@ -95,41 +122,173 @@ fn pad_of(parts: impl Iterator<Item = (Vec3, u16)>, arm: Bone, joint: Vec3) -> f
         .fold(0.0, f32::max)
 }
 
-/// How far a limb with all it wears reaches out from the line between its joints, measured
-/// from one share of its length on. A fold here and there may reach farther.
-fn girth_of(
-    parts: impl Iterator<Item = (Vec3, u16)>,
-    bone: Bone,
-    ends: [Vec3; 2],
-    begin: f32,
-) -> f32 {
-    let [from, to] = ends;
-    let way = to - from;
-    let mut out: Vec<f32> = parts
-        .filter(|(_, own)| *own == bone as u16)
-        .filter_map(|(place, _)| {
-            let share = (place - from).dot(way) / way.length_squared();
-            let on = (begin..0.9).contains(&share);
-            on.then(|| place.distance(from + way * share))
-        })
-        .collect();
-    out.sort_by(f32::total_cmp);
-    out.get(out.len() * 4 / 5)
-        .map_or(0.05, |out| out.clamp(0.04, 0.08))
+/// The mesh as it was made: its points, the bone that pulls each of them strongest, and its
+/// triangles.
+pub struct Shape {
+    places: Vec<Vec3>,
+    owners: Vec<u16>,
+    corners: Vec<u16>,
+}
+
+/// Metres above the joint of the head at which a crown rests.
+const BROW: f32 = 0.145;
+/// Where a limb is measured: shares of the way from its upper joint to its lower one. A thing
+/// that is worn there ends at one of the places up to `CLOSE`; from there on it lies close.
+pub type Shares = [f32; PLACES];
+pub const PLACES: usize = 8;
+pub const CLOSE: usize = 4;
+pub const SHIN: Shares = [0.52, 0.56, 0.60, 0.64, 0.68, 0.74, 0.80, 0.86];
+pub const FOREARM: Shares = [0.30, 0.35, 0.40, 0.45, 0.50, 0.62, 0.74, 0.85];
+const ARM: Shares = [0.25, 0.30, 0.35, 0.40, 0.45, 0.50, 0.55, 0.60];
+/// What is farther than this from the middle of a limb hangs around it, such as a robe.
+const LIMB: f32 = 0.10;
+/// So far a limb may lean away from the line between its joints, in metres.
+const LEAN: f32 = 0.08;
+
+impl Shape {
+    fn parts(&self) -> impl Iterator<Item = (Vec3, u16)> {
+        self.places.iter().copied().zip(self.owners.iter().copied())
+    }
+
+    /// The triangles that hang on a bone.
+    fn of(&self, bone: Bone) -> Vec<[usize; 3]> {
+        let corners = self.corners.as_chunks::<3>().0.iter();
+        corners
+            .map(|corners| corners.map(usize::from))
+            .filter(|corners| corners.iter().any(|i| self.owners[*i] == bone as u16))
+            .collect()
+    }
+
+    /// Where triangles cross the plane through a point across `way`.
+    fn cut(&self, triangles: &[[usize; 3]], at: Vec3, way: Vec3) -> Vec<Vec3> {
+        let mut found = Vec::new();
+        for corners in triangles {
+            let ends = corners.map(|i| (self.places[i], (self.places[i] - at).dot(way)));
+            for (from, to) in [(0, 1), (1, 2), (2, 0)] {
+                let ((p, d), (q, e)) = (ends[from], ends[to]);
+                if d * e < 0.0 {
+                    found.push(p.lerp(q, d / (d - e)));
+                }
+            }
+        }
+        found
+    }
+
+    /// Where what hangs on a bone crosses such a plane.
+    #[cfg(test)]
+    pub fn section(&self, bone: Bone, at: Vec3, way: Vec3) -> Vec<Vec3> {
+        self.cut(&self.of(bone), at, way)
+    }
+
+    /// The smallest oval around the head at the height of a crown.
+    fn brow(&self, joint: Vec3) -> Brow {
+        let head = self.of(Bone::Head);
+        let points: Vec<Vec2> = [-0.012, 0.012]
+            .into_iter()
+            .flat_map(|lift| self.cut(&head, joint + Vec3::Y * (BROW + lift), Vec3::Y))
+            .map(|point| (point - joint).xz())
+            .collect();
+        let oval = |turn: f32| {
+            let (front, side) = (
+                Vec2::new(turn.sin(), turn.cos()),
+                Vec2::new(turn.cos(), -turn.sin()),
+            );
+            let own = points.iter().map(|p| Vec2::new(p.dot(side), p.dot(front)));
+            let (low, high) = bounds(
+                own.clone(),
+                (Vec2::INFINITY, Vec2::NEG_INFINITY),
+                Vec2::min,
+                Vec2::max,
+            );
+            let (middle, half) = ((low + high) / 2.0, (high - low) / 2.0);
+            let out = own
+                .map(|p| ((p - middle) / half).length())
+                .fold(1.0, f32::max);
+            let at = side * middle.x + front * middle.y;
+            (at, turn, half * out)
+        };
+        let (at, turn, half) = (-9..=9)
+            .map(|step| oval(step as f32 * 5f32.to_radians()))
+            .min_by(|a, b| a.2.element_product().total_cmp(&b.2.element_product()))
+            .filter(|(_, _, half)| half.is_finite())
+            .unwrap_or((Vec2::ZERO, 0.0, Vec2::new(0.085, 0.115)));
+        Brow {
+            at: joint + Vec3::new(at.x, BROW, at.y),
+            turn,
+            half,
+        }
+    }
+
+    /// Measures a limb. `front` is where its depth is measured.
+    fn limb(&self, bone: Bone, joints: [Vec3; 2], front: Vec3, shares: Shares) -> Limb {
+        let way = joints[1] - joints[0];
+        let along = way.normalize_or(Vec3::NEG_Y);
+        let front = front.reject_from(along).normalize_or(Vec3::Z);
+        let side = along.cross(front);
+        let own = self.of(bone);
+        let cuts = shares.map(|share| {
+            let on = joints[0] + way * share;
+            let across = |point: Vec3| Vec2::new((point - on).dot(side), (point - on).dot(front));
+            let cut = self.cut(&own, on, way).into_iter().map(across);
+            cut.collect::<Vec<_>>()
+        });
+        // The middle of the limb and half its size, without what hangs around it.
+        let measure = |points: &[Vec2]| {
+            let (mut middle, mut half) = (Vec2::ZERO, Vec2::splat(0.055));
+            for wide in [0.16, 0.13, LIMB, LIMB, LIMB] {
+                let near = points.iter().copied().filter(|p| p.distance(middle) < wide);
+                let (low, high) = bounds(
+                    near,
+                    (Vec2::INFINITY, Vec2::NEG_INFINITY),
+                    Vec2::min,
+                    Vec2::max,
+                );
+                if low.x <= high.x {
+                    (middle, half) = ((low + high) / 2.0, (high - low) / 2.0);
+                }
+            }
+            (middle, half)
+        };
+        let [(high, upper), (low, lower)] = [CLOSE, PLACES - 1].map(|i| measure(&cuts[i]));
+        let (near, far) = (shares[CLOSE], shares[PLACES - 1]);
+        let lean = ((low - high) / (far - near)).clamp_length_max(LEAN);
+        let begins = (low + high) / 2.0 - lean * (near + far) / 2.0;
+        let half = (upper + lower) / 2.0;
+        let ends = [(joints[0], begins), (joints[1], begins + lean)];
+        Limb {
+            ends: ends.map(|(joint, off)| joint + side * off.x + front * off.y),
+            half,
+            out: std::array::from_fn(|i| {
+                let middle = begins + lean * shares[i];
+                let out = cuts[i].iter().map(|p| ((p - middle) / half).length());
+                out.fold(0.0, f32::max)
+            }),
+        }
+    }
+}
+
+/// The lowest and the highest of some points.
+fn bounds<T: Copy>(
+    points: impl Iterator<Item = T>,
+    none: (T, T),
+    min: fn(T, T) -> T,
+    max: fn(T, T) -> T,
+) -> (T, T) {
+    points.fold(none, |(low, high), point| {
+        (min(low, point), max(high, point))
+    })
 }
 
 /// No shoulder piece reaches farther than this from the joint.
 const PAD: f32 = 0.26;
 
-/// The body of a file: its mesh, the bones as it was made, and its shape from behind.
+/// What a file holds: the figure, still without its handles, and what they will lead to.
 struct Read {
+    figure: Figure,
     mesh: Mesh,
     bind: Vec<Mat4>,
-    header: FigureHeader,
-    back: [f32; TRUNK],
-    pads: [f32; 2],
-    wrists: [f32; 2],
-    shins: [f32; 2],
+    #[cfg(test)]
+    shape: Shape,
 }
 
 fn read_figure(bytes: &[u8]) -> Result<Read, String> {
@@ -160,30 +319,43 @@ fn read_figure(bytes: &[u8]) -> Result<Read, String> {
             f32::from(row[24 + i]) / 255.0
         }));
     }
-    let parts: Vec<(Vec3, u16)> = places
-        .iter()
-        .zip(&joints)
-        .zip(&weights)
-        .map(
-            |((place, joints), weights): ((&Triple, &[u16; 4]), &[f32; 4])| {
-                let strongest = (0..4).max_by(|a, b| weights[*a].total_cmp(&weights[*b]));
-                (Vec3::from(*place), joints[strongest.unwrap_or(0)])
-            },
-        )
-        .collect();
-    let joint = |bone: Bone| Vec3::from(header.rest[bone as usize].0);
-    let back = back_of(parts.iter().copied(), joint(Bone::Chest), joint(Bone::Hips));
-    let pads = [Bone::ArmL, Bone::ArmR].map(|arm| pad_of(parts.iter().copied(), arm, joint(arm)));
-    let girth = |near: Bone, far: Bone, begin: f32| {
-        girth_of(parts.iter().copied(), near, [near, far].map(joint), begin)
-    };
-    let wrists = [(Bone::ForearmL, Bone::HandL), (Bone::ForearmR, Bone::HandR)]
-        .map(|(near, far)| girth(near, far, 0.35));
-    // Robes hang around the knee, and what is worn on the shin sits under them.
-    let shins = [(Bone::CalfL, Bone::FootL), (Bone::CalfR, Bone::FootR)]
-        .map(|(near, far)| girth(near, far, 0.7));
     let (corners, _) = corners.as_chunks();
-    let corners = corners.iter().map(|c| u16::from_le_bytes(*c)).collect();
+    let shape = Shape {
+        places: places.iter().map(|place| Vec3::from(*place)).collect(),
+        owners: joints
+            .iter()
+            .zip(&weights)
+            .map(|(joints, weights): (&[u16; 4], &[f32; 4])| {
+                let strongest = (0..4).max_by(|a, b| weights[*a].total_cmp(&weights[*b]));
+                joints[strongest.unwrap_or(0)]
+            })
+            .collect(),
+        corners: corners.iter().map(|c| u16::from_le_bytes(*c)).collect(),
+    };
+    let joint = |bone: Bone| Vec3::from(header.rest[bone as usize].0);
+    let back = back_of(shape.parts(), joint(Bone::Chest), joint(Bone::Hips));
+    let pads = [Bone::ArmL, Bone::ArmR].map(|arm| pad_of(shape.parts(), arm, joint(arm)));
+    let limbs = |sides: [(Bone, Bone); 2], front: Vec3, shares| {
+        sides.map(|(near, far)| shape.limb(near, [near, far].map(joint), front, shares))
+    };
+    let fit = Fit {
+        brow: shape.brow(joint(Bone::Head)),
+        arms: limbs(
+            [(Bone::ArmL, Bone::ForearmL), (Bone::ArmR, Bone::ForearmR)],
+            Vec3::Y,
+            ARM,
+        ),
+        forearms: limbs(
+            [(Bone::ForearmL, Bone::HandL), (Bone::ForearmR, Bone::HandR)],
+            Vec3::Y,
+            FOREARM,
+        ),
+        shins: limbs(
+            [(Bone::CalfL, Bone::FootL), (Bone::CalfR, Bone::FootR)],
+            Vec3::Z,
+            SHIN,
+        ),
+    };
     let mesh = Mesh::new(
         PrimitiveTopology::TriangleList,
         RenderAssetUsages::RENDER_WORLD,
@@ -196,7 +368,7 @@ fn read_figure(bytes: &[u8]) -> Result<Read, String> {
         VertexAttributeValues::Uint16x4(joints),
     )
     .with_inserted_attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT, weights)
-    .with_inserted_indices(Indices::U16(corners));
+    .with_inserted_indices(Indices::U16(shape.corners.clone()));
     let bind = header
         .rest
         .iter()
@@ -204,15 +376,41 @@ fn read_figure(bytes: &[u8]) -> Result<Read, String> {
             Mat4::from_rotation_translation(Quat::from_array(turn), at.into()).inverse()
         })
         .collect();
-    Ok(Read {
-        mesh,
-        bind,
-        header,
+    let rest: [Spot; BONES] = std::array::from_fn(|i| Spot {
+        at: header.rest[i].0.into(),
+        turn: Quat::from_array(header.rest[i].1),
+    });
+    let figure = Figure {
+        mesh: default(),
+        bind: default(),
+        pictures: default(),
+        joints: std::array::from_fn(|i| {
+            let parent = rest[PARENT[i]];
+            parent.turn.inverse() * (rest[i].at - parent.at)
+        }),
+        rest,
+        cape: header.cape.iter().map(|&at| at.into()).collect(),
         back,
         pads,
-        wrists,
-        shins,
+        fit,
+    };
+    Ok(Read {
+        figure,
+        mesh,
+        bind,
+        #[cfg(test)]
+        shape,
     })
+}
+
+#[cfg(test)]
+impl Figure {
+    /// A figure as it lies in the assets, without its pictures, and its mesh.
+    pub fn read(name: &str) -> (Self, Shape) {
+        let bytes = crate::data::asset_bytes(&format!("figures/{name}.fig"));
+        let read = read_figure(&bytes).expect("the figure can be read");
+        (read.figure, read.shape)
+    }
 }
 
 #[derive(Default, TypePath)]
@@ -231,33 +429,13 @@ impl AssetLoader for FigureLoader {
     ) -> Result<Figure, BevyError> {
         let mut bytes = Vec::new();
         reader.read_to_end(&mut bytes).await?;
-        let Read {
-            mesh,
-            bind,
-            header,
-            back,
-            pads,
-            wrists,
-            shins,
-        } = read_figure(&bytes)?;
-        let rest: [Spot; BONES] = std::array::from_fn(|i| Spot {
-            at: header.rest[i].0.into(),
-            turn: Quat::from_array(header.rest[i].1),
-        });
+        let read = read_figure(&bytes)?;
+        let bind = SkinnedMeshInverseBindposes::from(read.bind);
         Ok(Figure {
-            mesh: context.add_labeled_asset("mesh", mesh),
-            bind: context.add_labeled_asset("bind", SkinnedMeshInverseBindposes::from(bind)),
+            mesh: context.add_labeled_asset("mesh", read.mesh),
+            bind: context.add_labeled_asset("bind", bind),
             pictures: pictures(context).await?,
-            joints: std::array::from_fn(|i| {
-                let parent = rest[PARENT[i]];
-                parent.turn.inverse() * (rest[i].at - parent.at)
-            }),
-            rest,
-            cape: header.cape.iter().map(|&at| at.into()).collect(),
-            back,
-            pads,
-            wrists,
-            shins,
+            ..read.figure
         })
     }
 

@@ -471,10 +471,46 @@ def chip(m):
     m.stone((0, size * 0.25, 0), (size * 1.3, size * 0.75, size), ASHLAR, facets=9)
 
 
-@piece("ice", variants=2, held=True)
+def shard(m, foot, way, long, wide):
+    """A splinter of ice: five or six uneven faces under a slanting point. Every face is there
+    twice, for those who look through at it and for those who look at it. A point carries how
+    far it lies from the two sides of its face, how high over the ground, how far from the edge
+    between shaft and point (all in quarter metres but the height, which is a share of 1.2 m),
+    and whether its face is seen from within (`assets/shaders/ice.wgsl`)."""
+    r = m.rng
+    n = int(r.integers(5, 7))
+    a = (np.arange(n) + r.uniform(-0.28, 0.28, n)) / n * 2 * math.pi + r.uniform(0, 6.3)
+    q = wide * r.uniform(0.70, 1.15, n)
+    ring = lambda k, y: np.column_stack([k * q * np.cos(a), y, k * q * np.sin(a)])
+    place = lambda p: np.atleast_2d(p) @ np.asarray(way).T + foot
+    low, top = place(ring(0.82, np.full(n, -0.16 * long))), place(ring(0.88, long * r.uniform(0.50, 0.80, n)))
+    tip = place((r.uniform(-0.4, 0.4) * wide, long, r.uniform(-0.4, 0.4) * wide))[0]
+    heart = low.mean(0) * 0.6 + top.mean(0) * 0.4
+    off = lambda p, a, b: np.linalg.norm(np.cross(p - a, unit(b - a)), axis=1)
+    faces = []
+    for i in range(n):
+        j = (i + 1) % n
+        for p, left, right in ((np.array([low[i], low[j], top[j], top[i]]), (low[i], top[i]), (low[j], top[j])), (np.array([top[i], top[j], tip]), (top[i], tip), (top[j], tip))):
+            normal = np.cross(p[1] - p[0], p[-1] - p[0])
+            order = np.array([(0, k, k + 1) for k in range(1, len(p) - 1)])
+            if normal @ (p.mean(0) - heart) < 0:
+                normal, order = -normal, order[:, ::-1]
+            knows = np.column_stack([np.clip(p[:, 1] / 1.2, 0, 1), np.minimum(off(p, top[i], top[j]) * 4, 1.6), np.zeros(len(p))])
+            faces.append((p, normal, order, knows, np.column_stack([off(p, *left), off(p, *right)]) * 4))
+    for within in (1, 0):
+        for p, normal, order, knows, sides in faces:
+            m.add(p, np.tile(-normal if within else normal, (len(p), 1)), order[:, ::-1] if within else order, GLOW, knows + (0, 0, within), uv=sides)
+
+
+@piece("ice", variants=3, held=True)
 def ice(m):
-    """A crown of ice that grows out of the ground."""
-    crystal(m, (0, 0.18, 0), 0.95, np.array([0.035, 0.125, 0.27]), 4, 0.42)
+    """Ice that broke out of the ground: a long splinter, and shorter ones that lean away from it."""
+    r = m.rng
+    shard(m, np.zeros(3), turn(UP, r.uniform(0, 6.3)) @ turn((1, 0, 0), r.uniform(0.02, 0.12)), 1.0, 0.125)
+    for i in range(5):
+        around = turn(UP, (i + r.uniform(-0.35, 0.35)) / 5 * 2 * math.pi)
+        long = r.uniform(0.26, 0.68)
+        shard(m, around @ (0, 0, r.uniform(0.05, 0.13)), around @ turn((1, 0, 0), r.uniform(0.30, 0.85)), long, long * r.uniform(0.13, 0.20))
 
 
 @piece("meteor", held=True)

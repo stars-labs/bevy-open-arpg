@@ -205,12 +205,14 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     // Soot of the great fire.
     colour *= mix(1.0, 0.36, in.more.z * smoothstep(0.15, 0.75, in.more.z + (fine - 0.5) * 0.5));
 
-    // Damp everywhere, water in the hollows.
+    // Damp everywhere, water in the hollows. Between cobbles it stands in the joints, and
+    // their crowns look out of it.
     let water = in.more.y * mood.focus.z;
-    let level = min(water * 1.2, 0.85) - 0.10 + (broad - 0.5) * 0.9 + (fine - 0.5) * 0.25;
+    let hollow = min(water * 1.2, 0.85) - 0.10 + (broad - 0.5) * 0.9 + (fine - 0.5) * 0.25;
+    let level = min(hollow, mix(9.0, 0.44 + (fine - 0.5) * 0.35, in.hard.w));
     let puddle = smoothstep(0.0, 0.14, level - height * 0.72) * smoothstep(0.93, 0.985, form.y) * smoothstep(0.05, 0.25, water);
     let damp = clamp(water * 1.2 + puddle, 0.0, 1.0);
-    colour *= mix(1.0, 0.48, damp);
+    colour *= mix(1.0, 0.48, damp) * mix(1.0, 0.55, puddle);
     // The surface lies still before it mirrors: no glitter along the shore.
     rough = mix(mix(rough, rough * 0.72, damp), 0.08, smoothstep(0.42, 0.55, puddle));
     // Nor does the edge where the ground breaks off.
@@ -237,9 +239,12 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     s.normal = normal;
     s.form = form;
     s.open = in.more.w * mix(0.62 + 0.38 * height, 1.0, puddle);
-    // Still water shows the clouds: a black mirror would look like a hole.
+    // Still water is black where it mirrors the night, and silver where the clouds before the
+    // moon lie in it.
     let up = reflect(normalize(p - view.world_position), normal);
-    let clouds = mix(0.45, 1.35, cloud(p.xz * 0.05 + up.xz * 2.2));
-    s.glow = glow + night(mood, up, 0.12) * clouds * 0.32 * smoothstep(0.2, 0.7, puddle) * (1.0 - lake) * in.more.w;
+    let clouds = smoothstep(0.36, 0.74, cloud(p.xz * 0.11 + up.xz * 2.6 + globals.time * vec2(0.010, 0.006)));
+    let silver = 0.25 + 2.2 * pow(max(dot(up, mood.moon.xyz), 0.0), 6.0);
+    let mirrored = night(mood, up, 0.12) * 0.10 + mood.moonlight.rgb * 0.040 * silver * clouds;
+    s.glow = glow + mirrored * smoothstep(0.25, 0.8, puddle) * (1.0 - lake) * in.more.w;
     return lit(mood, s, in.position, in.world, MESH_FLAGS_SHADOW_RECEIVER_BIT);
 }

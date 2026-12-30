@@ -6,12 +6,12 @@
     mesh_bindings::mesh,
     mesh_functions::{get_tag, get_world_from_local},
 }
-#import "shaders/world.wgsl"::{Mood, left, opened, opened_on_page}
+#import "shaders/world.wgsl"::{CARRIED, Mood, WHOLE, clear_of, cut, left}
 
 #ifdef PREPASS_PIPELINE
 #import bevy_pbr::prepass_io::{FragmentOutput, VertexOutput}
 #else
-#import "shaders/world.wgsl"::{Break, Surface, broken, calm, cloud, lit, scan, slate, staged}
+#import "shaders/world.wgsl"::{Surface, calm, cloud, lit, scan, slate, staged}
 #import bevy_pbr::{forward_io::{FragmentOutput, VertexOutput}, mesh_view_bindings::{globals, view}}
 #endif
 
@@ -34,26 +34,25 @@ fn is_back(outside: bool, kind: i32) -> bool {
     return !outside && (kind == CLOTH || kind == STRAW);
 }
 
-// What somebody carries has their marks in its tag and falls to ashes with them; walls and
-// roofs have none and open when they hide the hero. Trees, posts and lamps are slim enough,
-// and what reaches a man's chest is low enough: the kit adds a quarter to its kind. It takes
-// a quarter away where something wide opens whatever it is made of. On the page of the hero
-// nothing is slim or low enough.
-fn is_gone(tag: u32, look: f32, p: vec3<f32>, pixel: vec2<f32>) -> bool {
-    let kind = i32(look + 0.5);
+// What somebody carries has their marks in its tag and falls to ashes with them. Pieces of the
+// world end at the height in theirs; the small things that are drawn together have none.
+fn is_gone(instance: u32, kind: i32, p: vec3<f32>, pixel: vec2<f32>) -> bool {
     if kind == SHADE {
         return true;
     }
-    if tag != 0u {
+    let tag = get_tag(instance);
+    if tag >= CARRIED {
         return left(p, unpack4x8unorm(tag).y) < 0.0;
     }
-    let mark = fract(look + 0.5);
-    let slim = mark > 0.4 && kind != MARBLE && kind != CLOTH && (kind == BARK || kind > SLATES);
-    let low = mark > 0.6 && p.y < mood.focus.w + 1.6;
-    if slim || low {
-        return opened_on_page(mood, p, pixel);
+    if tag == 0u {
+        return clear_of(mood, p, pixel);
     }
-    return opened(mood, p, pixel);
+    return p.y > get_world_from_local(instance)[3].y + cut(tag);
+}
+
+// The surface that closes a piece where it is cut (`LID` in `tools/blender/kit/shapes.py`).
+fn is_lid(look: f32) -> bool {
+    return fract(look + 0.5) > 0.6;
 }
 
 #ifdef PREPASS_PIPELINE
@@ -64,7 +63,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) outside: bool) -> FragmentO
 #ifdef NORMAL_PREPASS
     // Only the camera asks for normals: shadows of an opened wall stay whole.
     let kind = i32(in.uv_b.x + 0.5);
-    if is_back(outside, kind) || is_gone(get_tag(in.instance_index), in.uv_b.x, in.world_position.xyz, in.position.xy) {
+    if is_back(outside, kind) || is_gone(in.instance_index, kind, in.world_position.xyz, in.position.xy) {
         discard;
     }
     out.normal = vec4(normalize(in.world_normal) * 0.5 + 0.5, 1.0);
@@ -125,22 +124,23 @@ var<private> HUE: array<vec4<f32>, 17> = array(
     vec4(1.0, 1.0, 1.0, 0.1),
 );
 
-// The inside of a stone shows only where a wall is broken open: there is the break.
-fn section(kind: i32, cut: Break) -> Surface {
-    let wood = kind == PLANKS;
-    let along = vec2(dot(cut.at.xz, vec2(cut.normal.z, -cut.normal.x)), cut.at.y);
-    let uv = select(along, cut.at.xz, cut.normal.y > 0.5) * 0.7;
-    let fine = distance(view.world_position.xyz, cut.at) * 0.0007;
-    let grain = scan(colours, shapes, filtering, uv, select(8, 11, wood), vec2(fine, 0.0), vec2(0.0, fine));
+// The scan of metal at its mean.
+const OLD_IRON: vec3<f32> = vec3(0.063, 0.057, 0.054);
+
+// What the eye sees where a piece is cut through: broken stone with some dust on it, or wood.
+fn section(kind: i32, at: vec3<f32>) -> Surface {
+    let wood = kind == PLANKS || kind == BARK;
+    let fine = distance(view.world_position.xyz, at) * 0.0007;
+    let grain = scan(colours, shapes, filtering, at.xz * 0.7, select(8, 11, wood), vec2(fine, 0.0), vec2(0.0, fine));
+    let stone = mix(slate(grain.colour, 0.62) * 0.9, mood.ledge.rgb * (0.6 + 0.6 * grain.height), 0.30);
     var s: Surface;
-    s.albedo = select(slate(grain.colour, 0.62) * 0.85, grain.colour * vec3(0.5, 0.40, 0.30), wood);
+    s.albedo = select(stone, grain.colour * 0.9, wood);
     s.metal = 0.0;
     s.rough = 0.95;
-    s.form = cut.normal;
-    s.normal = normalize(cut.normal + vec3(grain.bump.x, 0.0, -grain.bump.y) * 0.8);
-    s.open = 0.55 + 0.45 * grain.height;
-    // The shadow of what is only hidden falls on it; the moon would not.
-    s.glow = s.albedo * mood.moonlight.rgb * 0.34 * max(cut.normal.y, 0.4) * grain.height;
+    s.form = vec3(0.0, 1.0, 0.0);
+    s.normal = normalize(vec3(grain.bump.x, 1.0, -grain.bump.y));
+    s.open = 0.7 + 0.3 * grain.height;
+    s.glow = vec3(0.0);
     return s;
 }
 
@@ -154,12 +154,14 @@ struct Steps {
     bend: f32,
 }
 
-fn stone(in: VertexOutput, kind: i32, steps: Steps) -> Surface {
+fn stone(in: VertexOutput, kind: i32, steps: Steps, carried: bool, outside: bool) -> Surface {
     let p = in.world_position.xyz;
-    let form = normalize(in.world_normal);
+    let form = normalize(in.world_normal) * select(-1.0, 1.0, outside);
     let seed = in.uv_b.y;
-    let look = KIND[kind];
     let hue = HUE[kind];
+    var look = KIND[kind];
+    let armour = carried && look.w > 0.5;
+    look.y *= select(1.0, 2.4, armour || carried && kind == COALS);
 
     // The piece's own axes in metres, whatever its turn and size.
     let m = get_world_from_local(in.instance_index);
@@ -253,13 +255,25 @@ fn stone(in: VertexOutput, kind: i32, steps: Steps) -> Surface {
         let heat = in.color.r * 1.6 * smoothstep(0.25, 0.8, beat) * smoothstep(0.75, 0.15, height);
         glow = vec3(7.5, 1.35, 0.12) * heat * heat;
     } else if kind == GLOW {
-        // Clouds drift through it; the rim is deeper in colour than the core.
+        // Clouds drift through it. Where one looks straight into a face it is hottest; faces
+        // that turn away show its colour, so that a crystal keeps its edges.
         let drift = cloud(local.xy * 9.0 + vec2(globals.time * 0.35, seed * 9.0));
         let hot = in.color.rgb * 1.6;
-        glow = hot * mix(1.6, 6.5, drift * abs(form.y * 0.4 + 0.6)) + hot * hot * 1.2 * drift;
+        let into = pow(saturate(dot(form, normalize(view.world_position.xyz - p))), 1.6);
+        glow = (hot * mix(1.8, 6.8, drift) + hot * hot * 1.4 * drift) * mix(0.14, 1.15, into);
         colour = hot * 0.1;
     } else if kind == WAX {
         glow = vec3(0.32, 0.12, 0.03) * smoothstep(0.02, 0.30, local.y);
+    } else if armour {
+        // The scan is an old painted wall. What somebody wears or strikes with is looked after:
+        // forged metal of one colour, dull and dark in its corners, rubbed bright along its edges.
+        colour = mix(OLD_IRON * in.color.rgb * 1.6 * hue.rgb, colour, 0.16);
+        let blows = cloud(local.xz * 21.0 + local.y * vec2(17.0, 13.0) + seed);
+        let corner = smoothstep(0.92, 0.45, open);
+        let rubbed = smoothstep(60.0, 220.0, steps.bend) * (1.0 - corner);
+        colour *= mix(0.78, 1.12, blows) * mix(1.0, 0.42, corner) * mix(1.0, 1.45, rubbed);
+        rough = clamp(look.z + (0.5 - blows) * 0.22 + corner * 0.30 - rubbed * 0.12, 0.16, 0.95);
+        metal *= 1.0 - corner * 0.5;
     } else if metal > 0.5 {
         // Rust and soot eat the metal where the scan is low.
         let worn = smoothstep(0.55, 0.30, height + (cloud(local.xz * 5.0 + local.y * 4.0) - 0.5) * 0.7);
@@ -299,27 +313,36 @@ fn fragment(in: VertexOutput, @builtin(front_facing) outside: bool) -> FragmentO
     );
     let kind = i32(in.uv_b.x + 0.5);
     let tag = get_tag(in.instance_index);
-    if is_back(outside, kind) || is_gone(tag, in.uv_b.x, p, in.position.xy) {
+    if is_back(outside, kind) || is_gone(in.instance_index, kind, p, in.position.xy) {
         discard;
     }
+    // Where a piece is cut a surface of its mesh closes it. A ray that meets the inside of a
+    // stone beside that came in through the cut as well. The shadow of what was taken away
+    // does not lie on it.
+    let lid = is_lid(in.uv_b.x);
+    let bare = lid || (!outside && tag != 0u && tag < WHOLE);
     var at = p;
+    if bare && !lid {
+        let way = view.world_position.xyz - p;
+        let high = get_world_from_local(in.instance_index)[3].y + cut(tag);
+        at = p + way * clamp((high - p.y) / max(way.y, 0.1), 0.0, 0.9);
+    }
     var s: Surface;
-    if outside {
-        s = stone(in, kind, steps);
+    if bare {
+        s = section(kind, at);
     } else {
-        let cut = broken(mood, p);
-        at = cut.at;
-        s = section(kind, cut);
+        s = stone(in, kind, steps, tag >= CARRIED, outside);
     }
     s.rough = calm(s.normal, s.rough);
-    if tag != 0u {
+    if tag >= CARRIED {
         s.glow += staged(mood, s, normalize(view.world_position.xyz - p), 1.0);
         let ash = unpack4x8unorm(tag).y;
         s.albedo *= mix(1.0, 0.12, smoothstep(0.0, 0.35, ash));
         s.glow += vec3(6.0, 1.3, 0.12) * smoothstep(0.10, 0.0, left(p, ash)) * step(0.004, ash);
     }
     var out: FragmentOutput;
-    out.color = lit(mood, s, in.position, vec4(at, 1.0), mesh[in.instance_index].flags);
+    let flags = select(mesh[in.instance_index].flags, 0u, bare);
+    out.color = lit(mood, s, in.position, vec4(at, 1.0), flags);
     return out;
 }
 #endif

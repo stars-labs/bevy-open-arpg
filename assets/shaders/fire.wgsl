@@ -2,11 +2,11 @@
 // from it. All movement comes from the clock and the place, nothing from the game.
 
 #import bevy_pbr::{
-    mesh_functions::get_world_from_local,
+    mesh_functions::{get_tag, get_world_from_local},
     mesh_view_bindings::{globals, view},
     view_transformations::position_world_to_clip,
 }
-#import "shaders/world.wgsl"::noise
+#import "shaders/world.wgsl"::{cut, noise}
 
 struct Look {
     // Hot core and cool edge; w = height and width of the flame in metres.
@@ -63,7 +63,10 @@ fn vertex(in: Vertex) -> Out {
         p = at + right * (in.uv.x - 0.5) * 2.0 * grain + view.world_from_view[1].xyz * (in.uv.y - 0.5) * 2.0 * grain;
         out.life = life;
     }
-    out.position = position_world_to_clip(p);
+    // It is out of sight with what it burns on.
+    let tag = get_tag(in.instance_index);
+    let shown = tag == 0u || cut(tag) > 0.0;
+    out.position = select(vec4(0.0, 0.0, -1.0, 1.0), position_world_to_clip(p), shown);
     return out;
 }
 

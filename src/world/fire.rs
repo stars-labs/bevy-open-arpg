@@ -1,7 +1,9 @@
 //! Braziers, bowls, lamps and candles: the flame, its sparks and its light.
 
-use super::kit::Kit;
+use super::cover::Aflame;
+use super::kit::{Kit, Piece};
 use bevy::asset::RenderAssetUsages;
+use bevy::camera::primitives::Aabb;
 use bevy::mesh::{Indices, MeshVertexBufferLayoutRef, PrimitiveTopology};
 use bevy::pbr::{MaterialPipeline, MaterialPipelineKey};
 use bevy::platform::collections::HashMap;
@@ -81,7 +83,6 @@ fn burn(piece: &str) -> Burn {
         "firebowl" => (Some(Vec2::new(2.3, 1.75)), 1_050_000.0, 12.5, 0.55),
         "campfire" => (Some(Vec2::new(1.35, 1.05)), 1_500_000.0, 15.0, 0.35),
         "altar" => (Some(Vec2::new(1.6, 1.15)), 850_000.0, 12.0, 0.40),
-        "candles" => (Some(Vec2::new(0.13, 0.05)), 42_000.0, 5.0, 0.06),
         "candle_floor" | "candle_drift" => (None, 75_000.0, 5.5, 0.20),
         "candle_bank" => (None, 190_000.0, 8.0, 0.30),
         "candle_tree" => (None, 140_000.0, 7.5, 0.20),
@@ -98,6 +99,14 @@ fn burn(piece: &str) -> Burn {
         colour: if font { COLD } else { WARM },
         shadows: font,
     }
+}
+
+/// The room the flame on a piece fills, in the axes of that piece.
+pub fn room(part: &Piece) -> Option<Aabb> {
+    let (at, flame) = (part.fire?, burn(&part.name).flame?);
+    let (high, half) = (flame.x * 0.75, flame.y * 0.28);
+    let low = at - Vec3::new(half, 0.0, half);
+    Some(Aabb::from_min_max(low, at + Vec3::new(half, high, half)))
 }
 
 /// A flame or the light it throws.
@@ -146,6 +155,7 @@ impl Fires {
                 Mesh3d(self.mesh.clone()),
                 MeshMaterial3d(material.clone()),
                 Transform::from_translation(at),
+                Aflame::new(at.y),
                 Burning,
             ));
         }

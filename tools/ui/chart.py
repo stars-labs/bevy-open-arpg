@@ -27,7 +27,7 @@ RIGHT, DOWN = np.array((0.7682, 0.6402)), np.array((-0.6402, 0.7682))
 DOTS = 6  # pixels of a metre in the finished picture
 FINE = 2  # how many times larger it is drawn
 # Grown things and rubble get signs of the pen instead of their ground plan.
-GROWN = ("tree", "bush", "grass", "sedge", "rock", "crag", "stones", "scatter", "roots", "bones", "stump", "log", "slabs", "rubble", "candles", "bedroll", "sacks", "stores", "goods", "pot", "campfire")
+GROWN = ("tree", "bush", "grass", "sedge", "rock", "crag", "stones", "scatter", "roots", "bones", "stump", "log", "slabs", "rubble", "candle_floor", "bedroll", "sacks", "stores", "goods", "pot", "campfire")
 
 
 def family(name):

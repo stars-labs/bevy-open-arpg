@@ -3,7 +3,9 @@
 use super::act::{Act, Deed, Posture};
 use super::body::Body;
 use super::cloak::Cloak;
-use super::figure::{Clip, Figure, Moves};
+use super::figure::{
+    Brow, CLOSE, Clip, FOREARM, Figure, Limb, Moves, PLACES, SHIN as SHINS, Shares,
+};
 use super::pose::{BONES, Bone, Pose, Spot};
 use super::skin::{CARRIED, FigureMaterial, Look, Marks, Wardrobe};
 use crate::combat::{Word, held};
@@ -133,7 +135,7 @@ pub struct Rig {
     /// Bones in the axes of the stand, for everything that hangs on them.
     pub spots: [Spot; BONES],
     held: [Option<Held>; 2],
-    worn: [Option<(&'static str, Vec<Entity>)>; WEAR],
+    worn: [Option<Worn>; WEAR],
     last: Pose,
     shown: Shown,
     gap: Pose,
@@ -157,6 +159,50 @@ struct Held {
     /// Where it sits in the hand, and how long it is from the grip.
     place: Transform,
     length: f32,
+}
+
+/// A thing on the body: its pieces, and what of the body draws together under it.
+struct Worn {
+    name: &'static str,
+    pieces: Vec<(Entity, Seat)>,
+    under: Vec<(Bone, Seat)>,
+}
+
+/// Where something sits: its place in the axes of a bone, and how it is turned in the axes of
+/// two, between which it keeps by a share.
+#[derive(Clone, Copy, Debug)]
+struct Seat {
+    on: Bone,
+    at: Vec3,
+    turns: [(Bone, Quat); 2],
+    share: f32,
+    scale: Vec3,
+}
+
+impl Seat {
+    /// It moves with one bone and turns with another; `made` is its place on the figure as
+    /// that was made.
+    fn new(on: Bone, with: Bone, made: Transform, rest: &[Spot; BONES]) -> Self {
+        let joint = rest[on as usize];
+        let turn = rest[with as usize].turn.inverse() * made.rotation;
+        Self {
+            on,
+            at: joint.turn.inverse() * (made.translation - joint.at),
+            turns: [(with, turn); 2],
+            share: 0.0,
+            scale: made.scale,
+        }
+    }
+
+    fn now(&self, spots: &[Spot; BONES]) -> Spot {
+        let [from, to] = self
+            .turns
+            .map(|(bone, turn)| spots[bone as usize].turn * turn);
+        Spot {
+            at: spots[self.on as usize].point(self.at),
+            turn: from.slerp(to, self.share),
+        }
+    }
 }
 
 /// Which move is on the screen.
@@ -250,8 +296,6 @@ pub fn dress(
 
 /// Middle of the closed fist in the axes of the hand.
 const GRIP: Vec3 = Vec3::new(-0.030, 0.082, 0.0);
-/// Middle of the head above the joint that carries it, as the figure was made.
-const BROW: Vec3 = Vec3::new(0.0, 0.125, 0.025);
 /// Direction of a blade in the axes of the hand that holds it. As the figure was made, arms
 /// stretched out sideways, the thumb points forward, and so does the blade, leaning a
 /// little away from the wrist.
@@ -260,9 +304,6 @@ fn blade_in_rest(rest: &[Spot; BONES], hand: Bone, forearm: Bone) -> Vec3 {
     let out = (hand.at - forearm.at).normalize_or(Vec3::X);
     hand.turn.inverse() * (Vec3::Z * 0.94 + out * 0.34).normalize()
 }
-
-/// How far a shoulder plate follows the arm; the rest of the way it stays with the chest.
-const FOLLOW: f32 = 0.42;
 
 /// Puts things into hands, and takes them away again. A piece is modelled with its
 /// grip at the origin, its length along y and its edge along x.
@@ -319,67 +360,207 @@ pub fn hand_over(
 
         for wear in [Wear::Head, Wear::Shoulders, Wear::Arms, Wear::Legs] {
             let wish = looks.worn[wear as usize];
-            let old = rig.worn[wear as usize].take_if(|(name, _)| Some(*name) != wish);
-            for item in old.into_iter().flat_map(|(_, items)| items) {
+            let old = rig.worn[wear as usize].take_if(|worn| Some(worn.name) != wish);
+            for (item, _) in old.into_iter().flat_map(|worn| worn.pieces) {
                 commands.entity(item).despawn();
             }
             let Some(name) = wish.filter(|_| rig.worn[wear as usize].is_none()) else {
                 continue;
             };
-            let items = fastenings(wear, &rig, figure)
-                .into_iter()
-                .map(|(place, on)| {
-                    let form = Mesh3d(forms.form(&rules, name));
-                    let look = MeshMaterial3d(materials.kit.clone());
-                    let tag = MeshTag(CARRIED);
-                    commands.spawn((form, look, tag, place, ChildOf(on))).id()
-                });
-            rig.worn[wear as usize] = Some((name, items.collect()));
+            let Fastening { pieces, under } = fasten(wear, name, figure);
+            let pieces = pieces.into_iter().map(|(piece, seat)| {
+                let item = commands.spawn((
+                    Mesh3d(forms.form(&rules, &piece)),
+                    MeshMaterial3d(materials.kit.clone()),
+                    MeshTag(CARRIED),
+                    Transform::default(),
+                    ChildOf(rig.stand),
+                ));
+                (item.id(), seat)
+            });
+            let pieces = pieces.collect();
+            rig.worn[wear as usize] = Some(Worn {
+                name,
+                pieces,
+                under,
+            });
         }
     }
 }
 
-/// How far out the plates of forearms and shins stand as they were made, and how long the
-/// limb is they were made for.
-const CUFF: (f32, f32) = (0.053, 0.26);
-const SHIN: (f32, f32) = (0.062, 0.38);
+/// How worn things were made (`tools/blender/kit/worn.py`): half the width and depth of the
+/// room for a head in a crown; how thick the arm is under the plates of a shoulder; what is
+/// worn on a forearm and on a shin; how high the ankle lies over the sole, and where in front
+/// of it the foot bends.
+const CROWN: Vec2 = Vec2::new(0.120, 0.136);
+const SPAULDER: f32 = 0.088;
+const CUFF: Sleeve = Sleeve {
+    half: Vec2::new(0.0500, 0.0437),
+    flare: 1.34,
+    long: 0.26,
+    shares: FOREARM,
+};
+const SHIN: Sleeve = Sleeve {
+    half: Vec2::new(0.0576, 0.0671),
+    flare: 1.14,
+    long: 0.38,
+    shares: SHINS,
+};
+const ANKLE: f32 = 0.110;
+const BALL: Vec3 = Vec3::new(0.0, 0.030, 0.130);
+/// So much wider than the body is what is worn on it.
+const AIR: f32 = 0.004;
+/// Where a closed helm sits above the joint of the head, and how large it is.
+const HELM: (Vec3, f32) = (Vec3::new(0.0, 0.118, 0.006), 0.92);
+/// What is not seen under what is worn draws together to this share of its size, and cloth
+/// that would not find room in it at most to this one.
+const UNDER: f32 = 0.02;
+const DRAWN_IN: f32 = 0.85;
+/// How far the cap of a shoulder follows the arm, and the plates below it; the rest of the
+/// way they stay with the chest.
+const FOLLOW: [(&str, f32); 2] = [("", 0.42), ("_arm", 1.0)];
 
-/// Where the pieces for a place of the body sit, and what they hang on.
-fn fastenings(wear: Wear, rig: &Rig, figure: &Figure) -> Vec<(Transform, Entity)> {
-    // From the far end of a limb, along `up` toward the near one or away from it.
-    let limb = |near: Bone, far: Bone, made: (f32, f32), up: f32, front: Vec3, girth: f32| {
-        let [from, to] = [near, far].map(|bone| figure.rest[bone as usize]);
-        let way = (to.at - from.at) * up;
+/// The room for a limb in what is worn on it: half its width and depth where it lies close,
+/// how much wider it is at its upper end, the length of the limb, and where that is measured.
+struct Sleeve {
+    half: Vec2,
+    flare: f32,
+    long: f32,
+    shares: Shares,
+}
+
+impl Sleeve {
+    /// How far a limb has to be drawn in so that nothing of it comes through, if this ends
+    /// above at one of the places where limbs are measured.
+    fn room(&self, limb: &Limb, end: usize) -> f32 {
+        let (top, close) = (self.shares[end], self.shares[PLACES - 2]);
+        (end..PLACES)
+            .map(|i| {
+                let above = ((close - self.shares[i]) / (close - top)).clamp(0.0, 1.0);
+                (1.0 + (self.flare - 1.0) * above) / limb.out[i]
+            })
+            .fold(1.0, f32::min)
+    }
+
+    /// Where it ends above on both sides of a body: as high as the limbs fit in, and so
+    /// always below a robe that hangs there.
+    fn end(&self, limbs: &[Limb; 2]) -> usize {
+        let fits = |end: &usize| limbs.iter().all(|limb| self.room(limb, *end) >= DRAWN_IN);
+        (0..CLOSE).find(fits).unwrap_or(CLOSE)
+    }
+}
+
+/// The pieces a worn thing is made of, and the parts of the body that draw together under it.
+#[derive(Default)]
+struct Fastening {
+    pieces: Vec<(String, Seat)>,
+    under: Vec<(Bone, Seat)>,
+}
+
+/// Fits a worn thing to a figure.
+fn fasten(wear: Wear, name: &str, figure: &Figure) -> Fastening {
+    let rest = &figure.rest;
+    let own = |piece: Transform, bone: Bone| (name.to_string(), Seat::new(bone, bone, piece, rest));
+    // Its origin is the lower end of the limb; `up` leads from there along it, away from the
+    // body or towards it.
+    let limb = |bone: Bone, limb: &Limb, made: &Sleeve, end: usize, up: f32, front: Vec3| {
+        let [from, to] = limb.ends;
+        let way = (to - from) * up;
         let along = way.normalize_or(Vec3::Y);
         let front = front.reject_from(along).normalize_or(Vec3::Z);
-        let turn = Quat::from_mat3(&Mat3::from_cols(along.cross(front), along, front));
-        let back = from.turn.inverse();
-        let wide = girth / made.0;
-        let place = Transform::from_translation(back * (to.at - from.at))
-            .with_rotation(back * turn)
-            .with_scale(Vec3::new(wide, way.length() / made.1, wide));
-        (place, rig.bones[near as usize])
+        let side = along.cross(front);
+        let wide = (limb.half + AIR) / made.half;
+        let long = way.length() / made.long * (1.0 - made.shares[end]) / (1.0 - made.shares[0]);
+        let around = Transform::from_translation(to)
+            .with_rotation(Quat::from_mat3(&Mat3::from_cols(side, along, front)))
+            .with_scale(Vec3::new(wide.x, long, wide.y));
+        let own = rest[bone as usize];
+        let less = Vec3::ONE.with_xz(Vec2::splat(made.room(limb, end).max(DRAWN_IN)));
+        let middle = own.turn.inverse() * (from.midpoint(to) - own.at);
+        let flesh = Transform::from_translation(own.point(middle * (Vec3::ONE - less)))
+            .with_rotation(own.turn)
+            .with_scale(less);
+        (around, (bone, Seat::new(bone, bone, flesh, rest)))
     };
+    let gone = |at: Vec3, bone: Bone| {
+        let shrunk = Transform::from_translation(at).with_scale(Vec3::splat(UNDER));
+        Seat::new(bone, bone, shrunk, rest)
+    };
+    let mut worn = Fastening::default();
     match wear {
-        Wear::Head => {
-            let back = figure.rest[Bone::Head as usize].turn.inverse();
-            let place = Transform::from_translation(back * BROW).with_rotation(back);
-            vec![(place, rig.bones[Bone::Head as usize])]
+        // A closed helm takes the place of the head and of all that covers it.
+        Wear::Head if name.starts_with("helm_") => {
+            let joint = rest[Bone::Head as usize].at;
+            let made = Transform::from_translation(joint + HELM.0).with_scale(Vec3::splat(HELM.1));
+            worn.pieces.push(own(made, Bone::Head));
+            worn.under.push((Bone::Head, gone(joint, Bone::Head)));
         }
-        // They are moved with the arm in every frame.
-        Wear::Shoulders => vec![(Transform::default(), rig.stand); 2],
+        Wear::Head => {
+            let Brow { at, turn, half } = figure.fit.brow;
+            let wide = (half + AIR) / CROWN;
+            let made = Transform::from_translation(at)
+                .with_rotation(Quat::from_rotation_y(turn))
+                .with_scale(Vec3::new(wide.x, wide.x, wide.y));
+            worn.pieces.push(own(made, Bone::Head));
+        }
+        // They were made for arms that hang down, the figure for arms stretched out.
+        Wear::Shoulders => {
+            use std::f32::consts::{FRAC_PI_2, PI};
+            let sides = [(Bone::ArmL, 1.0, 0.0), (Bone::ArmR, -1.0, PI)];
+            let [left, right] = figure.fit.arms.map(|arm| arm.half.element_sum() / 2.0);
+            let size = ((left + right) / 2.0 + AIR) / SPAULDER;
+            for ((arm, out, round), flesh) in sides.into_iter().zip(figure.fit.arms) {
+                let joint = rest[arm as usize];
+                let shift = (flesh.ends[0].z - joint.at.z).clamp(-0.05, 0.05);
+                let round = Quat::from_rotation_y(round);
+                let hangs = Quat::from_rotation_z(out * FRAC_PI_2) * round;
+                let turns = [(Bone::Chest, round), (arm, hangs)]
+                    .map(|(bone, turn)| (bone, rest[bone as usize].turn.inverse() * turn));
+                for (part, share) in FOLLOW {
+                    let seat = Seat {
+                        on: arm,
+                        at: joint.turn.inverse() * (Vec3::Z * shift),
+                        turns,
+                        share,
+                        scale: Vec3::splat(size.clamp(0.88, 1.08)),
+                    };
+                    worn.pieces.push((format!("{name}{part}"), seat));
+                }
+            }
+        }
         // The figure was made with arms stretched out and the backs of the hands up.
-        Wear::Arms => [(Bone::ForearmL, Bone::HandL), (Bone::ForearmR, Bone::HandR)]
-            .into_iter()
-            .zip(figure.wrists)
-            .map(|((near, far), girth)| limb(near, far, CUFF, 1.0, Vec3::Y, girth))
-            .collect(),
-        Wear::Legs => [(Bone::CalfL, Bone::FootL), (Bone::CalfR, Bone::FootR)]
-            .into_iter()
-            .zip(figure.shins)
-            .map(|((near, far), girth)| limb(near, far, SHIN, -1.0, Vec3::Z, girth))
-            .collect(),
+        Wear::Arms => {
+            let arms = figure.fit.forearms;
+            let end = CUFF.end(&arms);
+            for (bone, arm) in [Bone::ForearmL, Bone::ForearmR].into_iter().zip(&arms) {
+                let (around, under) = limb(bone, arm, &CUFF, end, 1.0, Vec3::Y);
+                worn.pieces.push(own(around, bone));
+                worn.under.push(under);
+            }
+        }
+        Wear::Legs => {
+            let legs = [
+                (Bone::CalfL, Bone::FootL, Bone::ToesL),
+                (Bone::CalfR, Bone::FootR, Bone::ToesR),
+            ];
+            let shins = figure.fit.shins;
+            let end = SHIN.end(&shins);
+            for ((calf, foot, toes), shin) in legs.into_iter().zip(&shins) {
+                let (around, under) = limb(calf, shin, &SHIN, end, -1.0, Vec3::Z);
+                worn.pieces.push(own(around, calf));
+                let sole = shin.ends[1].with_y(0.0);
+                let ankle = sole + Vec3::Y * ANKLE;
+                let [heel, ball] = [ankle, sole + BALL].map(Transform::from_translation);
+                worn.pieces
+                    .push((format!("{name}_foot"), Seat::new(foot, foot, heel, rest)));
+                worn.pieces
+                    .push((format!("{name}_toe"), Seat::new(foot, toes, ball, rest)));
+                let old = gone(ankle, foot);
+                worn.under.extend([under, (foot, old), (toes, old)]);
+            }
+        }
     }
+    worn
 }
 
 fn wrapped(angle: f32) -> f32 {
@@ -586,18 +767,26 @@ pub fn animate(
         if act.fall.is_none() {
             rig.take_hold(&figure.rest);
         }
-        let mut put = |item: Entity, spot: Spot| {
+        let mut put = |item: Entity, spot: Spot, scale: Vec3| {
             if let Ok(mut place) = places.get_mut(item) {
-                place.translation = spot.at;
-                place.rotation = spot.turn;
+                *place = Transform {
+                    translation: spot.at,
+                    rotation: spot.turn,
+                    scale,
+                };
             }
         };
         for (bone, spot) in rig.bones.iter().zip(&rig.spots) {
-            put(*bone, *spot);
+            put(*bone, *spot, Vec3::ONE);
         }
-        let shoulders = rig.worn[Wear::Shoulders as usize].iter();
-        for (side, item) in shoulders.flat_map(|(_, items)| items).enumerate() {
-            put(*item, rig.shoulder(side, &figure.rest));
+        for worn in rig.worn.iter().flatten() {
+            for (item, seat) in &worn.pieces {
+                put(*item, seat.now(&rig.spots), seat.scale);
+            }
+            for (bone, seat) in &worn.under {
+                let bone = rig.bones[*bone as usize];
+                put(bone, seat.now(&rig.spots), seat.scale);
+            }
         }
     }
 }
@@ -606,8 +795,8 @@ impl Rig {
     /// Everything in the hands and on the body.
     fn carried(&self) -> impl Iterator<Item = Entity> {
         let held = self.held.iter().flatten().map(|held| held.item);
-        let worn = self.worn.iter().flatten().flat_map(|(_, items)| items);
-        held.chain(worn.copied())
+        let worn = self.worn.iter().flatten().flat_map(|worn| &worn.pieces);
+        held.chain(worn.map(|(item, _)| *item))
     }
 
     /// The left arm carries a shield, and the move is none that strikes with it.
@@ -646,22 +835,6 @@ impl Rig {
         reach(&mut arm, at - turn * GRIP, turn, share);
         for (bone, spot) in bones.into_iter().zip(arm) {
             self.spots[bone] = spot;
-        }
-    }
-
-    /// Where the plate of a shoulder sits (0 left, 1 right). It is made for an arm that
-    /// hangs down, the figure for arms stretched out.
-    fn shoulder(&self, side: usize, rest: &[Spot; BONES]) -> Spot {
-        use std::f32::consts::{FRAC_PI_2, PI};
-        let turned = |bone: Bone| {
-            let bone = bone as usize;
-            self.spots[bone].turn * rest[bone].turn.inverse()
-        };
-        let (arm, out, round) = [(Bone::ArmL, 1.0, 0.0), (Bone::ArmR, -1.0, PI)][side];
-        let hangs = turned(arm) * Quat::from_rotation_z(out * FRAC_PI_2);
-        Spot {
-            at: self.spots[arm as usize].at,
-            turn: turned(Bone::Chest).slerp(hangs, FOLLOW) * Quat::from_rotation_y(round),
         }
     }
 
@@ -787,7 +960,10 @@ pub fn mark(
 
 #[cfg(test)]
 mod tests {
+    use super::super::figure::Fit;
     use super::*;
+    use crate::hero::ClassId;
+    use crate::loot::Place;
 
     fn clip(hits: &str) -> Clip {
         ron::from_str(&format!(
@@ -857,6 +1033,151 @@ mod tests {
         let mut arm = start;
         reach(&mut arm, Vec3::Y, Quat::IDENTITY, 0.0);
         assert!(arm[2].at.distance(start[2].at) < 1e-4);
+    }
+
+    /// Of the things in the lists, those that show on a body.
+    fn worn_things() -> impl Iterator<Item = (Wear, &'static str)> {
+        crate::loot::Item::every_kind()
+            .into_iter()
+            .filter_map(|item| {
+                let wear = match item.place() {
+                    Place::Helm => Wear::Head,
+                    Place::Chest => Wear::Shoulders,
+                    Place::Gloves => Wear::Arms,
+                    Place::Boots => Wear::Legs,
+                    _ => return None,
+                };
+                Some((wear, item.shows()))
+            })
+    }
+
+    #[test]
+    fn a_crown_goes_closely_around_the_head_of_every_hero() {
+        for class in ClassId::ALL {
+            let (figure, shape) = Figure::read(class.class().figure);
+            let Brow { at, turn, half } = figure.fit.brow;
+            let back = Quat::from_rotation_y(-turn);
+            let out: Vec<f32> = shape
+                .section(Bone::Head, at, Vec3::Y)
+                .into_iter()
+                .map(|point| ((back * (point - at)).xz() / (half + AIR)).length())
+                .collect();
+            let most = out.iter().copied().fold(0.0, f32::max);
+            let mean = out.iter().sum::<f32>() / out.len() as f32;
+            assert!(most < 1.02, "{class:?}: the head pokes through, {most}");
+            assert!(mean > 0.75, "{class:?}: the crown hovers, {mean}");
+            assert!(half.x < 0.11 && half.y < 0.16, "{class:?}: {half}");
+        }
+    }
+
+    #[test]
+    fn what_is_worn_on_a_limb_lies_close_around_it() {
+        for class in ClassId::ALL {
+            let (figure, shape) = Figure::read(class.class().figure);
+            let Fit {
+                forearms, shins, ..
+            } = &figure.fit;
+            for (wear, made, limbs, bones) in [
+                (Wear::Arms, CUFF, forearms, [Bone::ForearmL, Bone::ForearmR]),
+                (Wear::Legs, SHIN, shins, [Bone::CalfL, Bone::CalfR]),
+            ] {
+                let worn = fasten(wear, "greave_iron", &figure);
+                let end = made.end(limbs);
+                for (bone, limb) in bones.into_iter().zip(limbs) {
+                    let (_, piece) = worn
+                        .pieces
+                        .iter()
+                        .find(|(_, seat)| seat.on == bone)
+                        .unwrap();
+                    let (_, under) = worn.under.iter().find(|(on, _)| *on == bone).unwrap();
+                    let (own, seat) = (figure.rest[bone as usize], piece.now(&figure.rest));
+                    // Where a point of the limb lies in the piece, if 1 is where it is touched.
+                    let within = |p: Vec3| {
+                        let own = own.turn.inverse() * (p - own.at);
+                        let p = under.now(&figure.rest).point(under.scale * own);
+                        ((seat.turn.inverse() * (p - seat.at)) / piece.scale).xz() / made.half
+                    };
+                    let [from, to] = limb.ends;
+                    let (top, close) = (made.shares[end], made.shares[PLACES - 2]);
+                    for share in &made.shares[end..] {
+                        let out: Vec<f32> = shape
+                            .section(bone, from.lerp(to, *share), to - from)
+                            .into_iter()
+                            .map(|p| within(p).length())
+                            .collect();
+                        let above = ((close - share) / (close - top)).clamp(0.0, 1.0);
+                        let room = 1.0 + (made.flare - 1.0) * above;
+                        let most = out.iter().copied().fold(0.0, f32::max) / room;
+                        let mean = out.iter().sum::<f32>() / out.len() as f32 / room;
+                        assert!(
+                            most < 1.05,
+                            "{class:?} {bone:?} at {share}: {most}, it comes through"
+                        );
+                        assert!(
+                            mean > 0.55,
+                            "{class:?} {bone:?} at {share}: {mean}, it hovers"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn plates_of_a_shoulder_cover_the_arm_without_standing_far_off() {
+        for class in ClassId::ALL {
+            let (figure, shape) = Figure::read(class.class().figure);
+            let worn = fasten(Wear::Shoulders, "pauldron_bronze", &figure);
+            for (_, seat) in worn.pieces {
+                let joint = figure.rest[seat.on as usize];
+                let elbow = figure.rest[seat.on as usize + 1].at;
+                let on = joint.at.lerp(elbow, 0.45);
+                let middle = seat.now(&figure.rest).at.z;
+                assert!((middle - joint.at.z).abs() < 0.051, "{class:?}: {middle}");
+                // An arm that hangs down turns what was its upper side outwards.
+                let out = shape
+                    .section(seat.on, on, elbow - joint.at)
+                    .into_iter()
+                    .filter(|point| (point.z - middle).abs() < 0.05)
+                    .map(|point| point.y - joint.at.y)
+                    .fold(0.0, f32::max);
+                let plate = 0.096 * seat.scale.x;
+                assert!(
+                    (-0.045..0.005).contains(&(out - plate)),
+                    "{class:?}: {out} {plate}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn boots_stand_on_the_ground_and_a_closed_helm_replaces_the_head() {
+        let kit = KitRules::default();
+        for class in ClassId::ALL {
+            let (figure, _) = Figure::read(class.class().figure);
+            for (wear, name) in worn_things() {
+                let Fastening { pieces, under } = fasten(wear, name, &figure);
+                // Every piece is there.
+                assert!(pieces.iter().all(|(piece, _)| kit.height(piece) > -1.0));
+                let at = |seat: &Seat| seat.now(&figure.rest).at;
+                match wear {
+                    Wear::Legs => {
+                        let ends = [("_foot", ANKLE), ("_toe", BALL.y)];
+                        for (end, high) in ends {
+                            let seats = pieces.iter().filter(|(piece, _)| piece.ends_with(end));
+                            let sole = |(_, seat): &(String, Seat)| at(seat).y - high;
+                            assert!(seats.map(sole).all(|sole| sole.abs() < 1e-3), "{name}");
+                        }
+                        let gone = under.iter().filter(|(_, seat)| seat.scale.y <= UNDER);
+                        assert_eq!(gone.count(), 4, "the old feet are gone");
+                    }
+                    Wear::Head => assert_eq!(under.len(), name.starts_with("helm_") as usize),
+                    Wear::Arms | Wear::Shoulders => {
+                        assert!(under.iter().all(|(_, seat)| seat.scale.y == 1.0))
+                    }
+                }
+            }
+        }
     }
 
     #[test]

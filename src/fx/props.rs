@@ -63,7 +63,7 @@ pub struct Workshop<'w> {
 }
 
 impl Workshop<'_> {
-    /// The looks of a piece; it is no part of the world that opens before the hero.
+    /// The looks of a piece; unlike those of the world it never gives way before the hero.
     pub fn piece(&self, name: &str) -> (Mesh3d, MeshMaterial3d<KitMaterial>, MeshTag) {
         (
             Mesh3d(self.forms.form(&self.rules, name)),

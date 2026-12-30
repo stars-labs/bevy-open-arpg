@@ -141,7 +141,7 @@ def branch(m, at, way, radius, length, depth, bend, tint):
         branch(m, start, along * math.cos(lean) + away * math.sin(lean), q * r.uniform(0.5, 0.7), length * r.uniform(0.42, 0.68), depth + 1, bend * 1.15, tint)
 
 
-@piece("tree", variants=5)
+@piece("tree", variants=5, wide=0.45)
 def tree(m):
     """Burnt trees, 5 to 7 m, black and leafless; the last one is broken off."""
     k = int(m.name[-1])

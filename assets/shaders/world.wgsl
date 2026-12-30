@@ -1,5 +1,5 @@
 // What every surface of the world shares: the mood of a place, the light of moon,
-// sky and fires, mist, the scanned surfaces, and the opening in front of the hero.
+// sky and fires, mist, the scanned surfaces, and what gives way before the hero.
 
 #import bevy_pbr::mesh_view_bindings::{view, globals}
 #ifndef PREPASS_PIPELINE
@@ -34,15 +34,13 @@ struct Mood {
     haze: vec4<f32>,
     // Mist: height of its floor, how fast it thins out upwards, drift in x and z.
     air: vec4<f32>,
-    // Metres from the camera to the hero, how far walls before them are opened (wider than
-    // `PAGE` while the hero is looked at on their own page), wetness, height the hero stands on.
+    // Metres from the camera to the hero, how far it has come close to them for their own page,
+    // wetness, height the hero stands on.
     focus: vec4<f32>,
     // Colour of dust or moss on ledges; w = how much of it.
     ledge: vec4<f32>,
     // How much of the depths below the way the sea of fog hides; then the heart of the hero.
     depths: vec4<f32>,
-    // The feet of the boss that fights the hero; w = how far walls before it are opened.
-    boss: vec4<f32>,
 }
 
 struct Scan {
@@ -157,106 +155,24 @@ fn air(mood: Mood, colour: vec3<f32>, p: vec3<f32>) -> vec3<f32> {
     return c;
 }
 
-// What stands between the camera and the hero or their boss opens like an iris while it hides
-// them: an oval this wide and this high to each side. The foot of a wall stays, so that it is
-// seen where it stands.
-const IRIS: vec2<f32> = vec2(3.4, 2.5);
-const FOOT: f32 = 0.45;
-// Metres before somebody from which on something is in the way.
-const NEAR: f32 = 0.3;
-// Opened wider than this it is the hero's own page: there everything before them opens, whatever
-// it is, from their middle on and down to their soles.
-const PAGE: f32 = 1.6;
+// Whatever is small and lies before the hero is not there on the hero's own page, down to
+// this height over their soles. While the camera comes close every pixel loses it at its own
+// moment.
 const SOLE: f32 = 0.06;
-// Metres from the feet of a boss to the middle of its body.
-const WAIST: f32 = 1.6;
 
-// The way the camera looks, over the ground.
-fn ahead() -> vec2<f32> {
-    return normalize(-view.world_from_view[2].xz);
+fn clear_of(mood: Mood, p: vec3<f32>, pixel: vec2<f32>) -> bool {
+    let ahead = normalize(-view.world_from_view[2].xz);
+    let before = dot(mood.depths.yw - p.xz, ahead) > 0.0 && p.y > mood.focus.w + SOLE;
+    return before && mood.focus.y > fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715))));
 }
 
-// Every pixel has its own share of an opening at which it lets through; the same for all that
-// lies behind it, so that a hole never shows the inside of a wall.
-fn sieve(pixel: vec2<f32>) -> f32 {
-    return fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715))));
-}
+// A piece of the world that hides the hero is drawn only up to a height over its origin; it
+// stands in the tag of its mesh (`src/world/cover.rs`), below those of what is carried.
+const CARRIED: u32 = 1u << 24u;
+const WHOLE: u32 = CARRIED - 1u;
 
-// Somebody who is seen through an opening: the middle of their body, the height below which and
-// the metres before them up to which everything stays, and how far it is open.
-struct Seen {
-    heart: vec3<f32>,
-    foot: f32,
-    near: f32,
-    wide: f32,
-}
-
-fn hero_seen(mood: Mood) -> Seen {
-    let page = mood.focus.y > PAGE;
-    let foot = mood.focus.w + select(FOOT, SOLE, page);
-    return Seen(mood.depths.yzw, foot, select(NEAR, 0.0, page), mood.focus.y);
-}
-
-fn boss_seen(mood: Mood) -> Seen {
-    let foot = mood.boss.y + FOOT;
-    return Seen(mood.boss.xyz + vec3(0.0, WAIST, 0.0), foot, NEAR, mood.boss.w);
-}
-
-// How much of an opening the eye meets on its way to a point.
-fn aperture(seen: Seen, p: vec3<f32>) -> f32 {
-    let eye = view.world_position.xyz;
-    let forward = -view.world_from_view[2].xyz;
-    let ray = p - eye;
-    let q = eye + ray * (dot(seen.heart - eye, forward) / max(dot(ray, forward), 0.1)) - seen.heart;
-    let off = vec2(dot(q, view.world_from_view[0].xyz), dot(q, view.world_from_view[1].xyz) - 0.2);
-    return smoothstep(1.0, 0.78, length(off / (IRIS * max(seen.wide, 0.01))));
-}
-
-fn hides(seen: Seen, p: vec3<f32>) -> bool {
-    return seen.wide > 0.02 && p.y > seen.foot && dot(seen.heart.xz - p.xz, ahead()) > seen.near;
-}
-
-// What is too slim or too low to hide anybody in the play stands in the way on the page.
-fn opened_on_page(mood: Mood, p: vec3<f32>, pixel: vec2<f32>) -> bool {
-    let hero = hero_seen(mood);
-    return hero.wide > PAGE && hides(hero, p) && aperture(hero, p) > sieve(pixel);
-}
-
-fn opened(mood: Mood, p: vec3<f32>, pixel: vec2<f32>) -> bool {
-    // What stands right before the eye is not drawn at all.
-    var open = smoothstep(6.5, 5.5, distance(p, view.world_position.xyz));
-    let hero = hero_seen(mood);
-    if hides(hero, p) {
-        open = max(open, aperture(hero, p));
-    }
-    let boss = boss_seen(mood);
-    if hides(boss, p) {
-        open = max(open, aperture(boss, p));
-    }
-    return open > sieve(pixel);
-}
-
-struct Break {
-    at: vec3<f32>,
-    normal: vec3<f32>,
-}
-
-// A ray that meets the inside of a wall has come through an opening: over the foot of the wall,
-// or beside whom it shows, where the opening ends.
-fn broken(mood: Mood, p: vec3<f32>) -> Break {
-    var seen = hero_seen(mood);
-    let boss = boss_seen(mood);
-    if boss.wide > 0.02 && aperture(boss, p) > aperture(seen, p) {
-        seen = boss;
-    }
-    let way = normalize(view.world_position.xyz - p + vec3(1e-4));
-    let over = (seen.foot - p.y) / max(way.y, 0.05);
-    let beside = (seen.near - dot(seen.heart.xz - p.xz, ahead())) / max(-dot(way.xz, ahead()), 0.05);
-    let far = p + way * max(max(over, beside), 0.0);
-    if over > beside {
-        return Break(far, vec3(0.0, 1.0, 0.0));
-    }
-    return Break(far, vec3(-ahead().x, 0.0, -ahead().y));
+fn cut(tag: u32) -> f32 {
+    return f32(tag) * 0.001 - 8.0;
 }
 
 // Below zero where a body and what it carries have fallen to ashes already.

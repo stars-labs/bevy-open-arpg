@@ -1,7 +1,6 @@
 //! The light and air of a place. Every zone of a map may have its own; the picture
 //! glides from one to the next as the hero walks.
 
-use super::iris::Iris;
 use super::material::{GroundMaterial, KitMaterial, WorldMaterials};
 use super::view::ViewRig;
 use crate::chapter::{ActiveChapter, ChapterId};
@@ -27,7 +26,6 @@ pub struct Mood {
     focus: Vec4,
     ledge: Vec4,
     depths: Vec4,
-    boss: Vec4,
 }
 
 /// Where the moon stands: behind the scene, so that figures get a bright rim and wet
@@ -35,8 +33,6 @@ pub struct Mood {
 pub const MOON: Vec3 = Vec3::new(-0.02, 0.72, -0.69);
 /// Share of the way to the next mood that is walked in a second.
 const GLIDE: f32 = 1.1;
-/// How wide everything opens before the hero on their page: wider than the picture.
-const WHOLE: f32 = 9.0;
 
 type Rgb = [f32; 3];
 
@@ -107,7 +103,6 @@ impl Light {
                 focus: Vec4::new(0.0, 0.0, place.wet, 0.0),
                 ledge: with(place.ledge, place.ledges),
                 depths: Vec4::new(place.sea, 0.0, 0.0, 0.0),
-                ..default()
             },
             lantern: with(place.lantern, place.lumens),
         }
@@ -128,7 +123,6 @@ impl Light {
                 focus: a.focus.lerp(b.focus, share),
                 ledge: a.ledge.lerp(b.ledge, share),
                 depths: a.depths.lerp(b.depths, share),
-                ..default()
             },
             lantern: self.lantern.lerp(to.lantern, share),
         }
@@ -189,7 +183,6 @@ pub fn set_mood(
     time: Res<Time>,
     chapter: Res<ActiveChapter>,
     rig: Res<ViewRig>,
-    iris: Res<Iris>,
     hero: Query<&Transform, With<Hero>>,
     mut lantern: Single<(&mut PointLight, &mut Transform), (With<Lantern>, Without<Hero>)>,
     handles: Res<WorldMaterials>,
@@ -208,8 +201,7 @@ pub fn set_mood(
 
     let mut mood = light.mood;
     mood.focus.x = rig.distance();
-    mood.focus.y = iris.hero.open.max(rig.nearness() * WHOLE);
-    mood.boss = iris.boss.feet.extend(iris.boss.open);
+    mood.focus.y = rig.nearness();
     mood.focus.w = stand.y;
     mood.depths = rig.hero().extend(mood.depths.x).wxyz();
     mood.air.x += stand.y;

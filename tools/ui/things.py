@@ -24,7 +24,7 @@ import arms  # noqa: E402, F401  (adds its pieces to the kit)
 import nature  # noqa: E402
 import pieces  # noqa: E402
 import worn  # noqa: E402
-from smith import BLOOD, ECHO, EMBER, HOLY, LEATHER, RUST, SOUL, STORM, STRAP, WRAP, band, bead, bezel, crack, gem, plate, rim, shell  # noqa: E402
+from smith import ANKLE, BALL, BLOOD, ECHO, HOLY, LEATHER, RUST, SOUL, STORM, STRAP, WRAP, band, bead, bezel, crack, gem, plate, rim, shell  # noqa: E402
 
 SIDE = 88  # of the place, in pixels of the design
 RIM = 5
@@ -218,11 +218,12 @@ def cuirass(m, mat, tint, trim, belt=LEATHER, laps=True):
             bead(m, (s * w, y, z), 0.0075, trim)
 
 
-def shoulders(m, build, out=0.176, up=0.350, lean=0.30, size=1.0):
-    """The kit's shoulder piece on both sides."""
+def shoulders(m, name, out=0.176, up=0.350, lean=0.30, size=0.80):
+    """The kit's shoulder piece on both sides, with its plates on the arm."""
     for s in (-1, 1):
         start = m.mark()
-        build(m)
+        kit(name, m)
+        kit(f"{name}_arm", m)
         tilt = turn(Z, -s * lean)
         m.move(start, tilt @ turn(Y, 0.0 if s > 0 else math.pi) * size, (s * out, up, 0.012))
 
@@ -230,14 +231,14 @@ def shoulders(m, build, out=0.176, up=0.350, lean=0.30, size=1.0):
 @thing("chest_1", yaw=-20, pitch=9)
 def rustplate(m):
     cuirass(m, IRON, RUST * 1.3, BRONZE)
-    shoulders(m, lambda m: kit("pauldron_rust", m), size=0.74)
+    shoulders(m, "pauldron_rust")
 
 
 @thing("chest_2", yaw=-18, pitch=10)
 def mantle(m):
     """What shows on the body are its shoulders."""
     cuirass(m, CLOTH, LEATHER, BRONZE, STRAP, laps=False)
-    shoulders(m, lambda m: kit("pauldron_bronze", m), out=0.166, up=0.352, size=1.18)
+    shoulders(m, "pauldron_bronze")
     chain(m, [(-0.13, 0.36, 0.085), (0.0, 0.265, 0.165), (0.13, 0.36, 0.085)], 0.013, 0.003, BRONZE)
     small(m, (0, 0.255, 0.146), medallion, 0, 0, 40, 4)
     for s in (-1, 1):
@@ -259,14 +260,14 @@ def sun(m, at, r, rays=16, eye=GLOW, tint=HOLY, z=0.0):
 @thing("chest_3", yaw=-18, pitch=9)
 def saintplate(m):
     cuirass(m, STEEL, 1.0, GOLD, WRAP)
-    shoulders(m, lambda m: kit("pauldron_saint", m), out=0.160, up=0.345, size=1.12)
+    shoulders(m, "pauldron_saint")
     sun(m, (0, 0.265, 0.156), 0.070)
 
 
 @thing("aegis_saint", yaw=16, pitch=9)
 def aegis(m):
     cuirass(m, STEEL, np.array([1.05, 1.02, 0.95]), GOLD, WRAP)
-    shoulders(m, lambda m: kit("pauldron_aegis", m), size=0.87)
+    shoulders(m, "pauldron_aegis")
     sun(m, (0, 0.250, 0.158), 0.118, 24)
     # A gorget that stands up around the neck.
     plate(m, [(0.415, 0.100, 0.088), (0.485, 0.118, 0.102)], -150, 150, 0.010, STEEL, 1.0, 40, (GOLD, 0.006))
@@ -280,7 +281,7 @@ def aegis(m):
 @thing("thornmail", yaw=-18, pitch=9)
 def thornmail(m):
     cuirass(m, IRON, np.array([1.05, 0.98, 0.98]), BRONZE, STRAP)
-    shoulders(m, lambda m: kit("pauldron_thorn", m), size=0.87)
+    shoulders(m, "pauldron_thorn")
     r = np.random.default_rng(8)
     dark = np.array([1.35, 1.12, 1.0])
     for turn_ in range(3):
@@ -390,49 +391,13 @@ def bellringer(m):
 # ---- boots
 
 
-def boot(m, leather, metal=None, trim=BRONZE, tint=2.2, sole=None, high=0.30):
-    """A left and a right foot are alike; the toe looks to the eye."""
-    rows = []
-    # The foot is skinned from heel to toe.
-    for z, w, top in ((-0.078, 0.020, 0.060), (-0.070, 0.038, 0.100), (-0.040, 0.047, 0.125), (0.010, 0.046, 0.120), (0.055, 0.050, 0.088), (0.105, 0.054, 0.066), (0.145, 0.047, 0.052), (0.170, 0.030, 0.040), (0.178, 0.008, 0.026)):
-        a = np.arange(28) / 28 * 2 * math.pi
-        x, y = np.cos(a), np.sin(a)
-        x = np.sign(x) * np.abs(x) ** 0.8 * w
-        y = np.where(y > 0, np.abs(y) ** 0.85 * (top - 0.024), -np.abs(y) ** 0.4 * 0.012) + 0.024
-        rows.append(np.column_stack([x, y, np.full(28, z)]))
-    m.rings(rows, CLOTH, leather, cap=True, hard=0.6)
-    # The sole and its heel.
-    o = np.array([(0.044 * math.cos(a) * (1.12 if math.sin(a) > 0 else 0.98), 0.128 * math.sin(a) + 0.048) for a in np.linspace(0, 2 * math.pi, 30, endpoint=False)])
-    loops = [np.column_stack([o[:, 0] * k, np.full(30, y), o[:, 1]]) for k, y in ((1.10, 0.0), (1.16, 0.006), (1.16, 0.016), (1.05, 0.021))]
-    m.rings(loops, CLOTH if sole is None else GLOW, leather * 0.42 if sole is None else sole, cap=True, hard=0.7)
-    shell(m, [(0.085, 0.044, 0.050), (0.13, 0.044, 0.050), (0.19, 0.050, 0.056), (high, 0.060, 0.066)], CLOTH, leather, square=2.1, count=36)
-    shell(m, [(high - 0.002, 0.056, 0.062), (0.20, 0.046, 0.052)], CLOTH, leather * 0.15, square=2.1, count=30)
-    rim(m, high, 0.0595, 0.0655, 0.0085, CLOTH if metal is None else trim, leather * 1.5 if metal is None else 1.0)
-    if metal is None:
-        for y in (0.112, 0.196, 0.250):
-            k = np.interp(y, [0.085, 0.13, 0.19, 0.30], [0.044, 0.044, 0.050, 0.060]) + 0.003
-            shell(m, [(y - 0.010, k, k + 0.006), (y + 0.010, k + 0.001, k + 0.007)], CLOTH, STRAP, square=2.1, count=36)
-            start = m.mark()
-            q = np.array([(-0.011, -0.012), (0.011, -0.012), (0.011, 0.012), (-0.011, 0.012)])
-            follow(m, q, [(0, 0), (0, 0.004), (-0.003, 0.006), (-0.006, 0.003)], BRONZE, 1.2)
-            m.move(start, turn(Y, 0.55), ((k + 0.006) * math.sin(0.55), y, (k + 0.012) * math.cos(0.55)))
-        return
-    # Plates over the foot.
-    worn.greave(m, metal, tint, trim)
-    for i, (z, w, top) in enumerate(((0.030, 0.053, 0.112), (0.066, 0.056, 0.088), (0.102, 0.058, 0.074), (0.136, 0.053, 0.062))):
-        a = np.radians(np.linspace(12, 168, 16))
-        path = lambda dz, k: np.column_stack([np.cos(a) * w * k, 0.020 + np.sin(a) * (top - 0.012) * k, np.full(16, z + dz)])
-        front, back = path(0.030, 0.96), path(-0.012, 1.03)
-        loops = np.concatenate([back[None], front[None]])
-        for q in range(15):
-            quad = np.array([loops[0][q], loops[0][q + 1], loops[1][q + 1], loops[1][q]])
-            n = unit(np.cross(quad[1] - quad[0], quad[3] - quad[0]))
-            out = quad.mean(0) - np.array([0, 0.02, z])
-            face = np.array([(0, 1, 2), (0, 2, 3)])
-            if np.dot(n, out) < 0:
-                n, face = -n, face[:, ::-1]
-            m.add(quad, np.tile(n, (4, 1)), face, metal, tint)
-        m.rod(back, 0.0034, trim, 5, 1.0)
+def boot(m, name):
+    """The kit's own, put together as the game does it: shaft, foot and toe."""
+    ankle = -np.array(worn.SHIN_END)
+    for part, at in (("", ankle), ("_foot", (0, ANKLE, 0)), ("_toe", (0, BALL[1], BALL[0]))):
+        start = m.mark()
+        kit(name + part, m)
+        m.move(start, offset=at)
 
 
 def both_feet(m, build):
@@ -444,22 +409,17 @@ def both_feet(m, build):
 
 @thing("boots_1", pitch=14)
 def pilgrim(m):
-    both_feet(m, lambda m: boot(m, LEATHER))
+    both_feet(m, lambda m: boot(m, "greave_leather"))
 
 
 @thing("boots_2", pitch=14)
 def greaves(m):
-    both_feet(m, lambda m: boot(m, STRAP, IRON, BRONZE, 2.2))
+    both_feet(m, lambda m: boot(m, "greave_iron"))
 
 
 @thing("cinderwalkers", pitch=14)
 def cinderwalkers(m):
-    def one(m):
-        boot(m, STRAP * 0.9, IRON, BRONZE, np.array([1.7, 1.45, 1.35]), EMBER)
-        for pts in ([(0.020, 0.27, 0.078), (0.028, 0.235, 0.070), (0.016, 0.205, 0.071), (0.026, 0.170, 0.063), (0.018, 0.135, 0.062)], [(-0.030, 0.25, 0.069), (-0.022, 0.215, 0.069), (-0.034, 0.185, 0.058), (-0.024, 0.150, 0.059)]):
-            crack(m, pts, 0.0044, EMBER)
-
-    both_feet(m, one)
+    both_feet(m, lambda m: boot(m, "greave_cinder"))
 
 
 # ---- amulets: a chain from the upper corners and what hangs on it

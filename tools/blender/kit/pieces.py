@@ -923,7 +923,7 @@ def firebowl(m):
     for i in range(8):
         a, b = (i + 0.01) / 8 * 2 * math.pi, (i + 0.99) / 8 * 2 * math.pi
         m.hexa([((0.95 if q[0] > 0 else 0.3) * math.cos(b if q[2] > 0 else a), 0.22 if q[1] > 0 else 0.0, (0.95 if q[0] > 0 else 0.3) * math.sin(b if q[2] > 0 else a)) for q in CORNERS], rough=0.004)
-    m.lathe([(0.70, 0.22), (0.70, 0.32), (0.58, 0.38), (0.62, 0.46), (0.40, 0.54), (0.34, 0.66), (0.36, 0.78), (0.52, 0.86), (0.80, 0.98), (1.00, 1.18), (1.06, 1.34), (1.10, 1.36), (1.10, 1.46), (0.98, 1.46), (0.93, 1.38)], ASHLAR, 32, cap=False)
+    m.lathe([(0.70, 0.22), (0.70, 0.32), (0.58, 0.38), (0.62, 0.46), (0.40, 0.54), (0.34, 0.66), (0.36, 0.78), (0.52, 0.86), (0.80, 0.98), (1.00, 1.18), (1.06, 1.34), (1.10, 1.36), (1.10, 1.46), (0.98, 1.46), (0.93, 1.38), (0.84, 1.24)], ASHLAR, 32, cap=False)
     m.lathe([(0.95, 1.36), (0.6, 1.41), (0.01, 1.45)], COALS, 24, tint=0.55, cap=False, wobble=0.05)
     for i in range(8):
         a = i / 8 * 2 * math.pi
@@ -951,17 +951,6 @@ def lantern(m, at):
     m.lathe([(0.145, 0.39), (0.145, 0.42), (0.06, 0.53), (0.02, 0.58)], BRONZE, 6, centre=at)
     m.rod([(x, y + 0.56, z), (x, y + 0.68, z)], 0.008, IRON, 4)
     m.lathe([(0.035, 0.05), (0.035, 0.20), (0.01, 0.21)], WAX, 8, centre=at)
-
-
-@piece("candles", variants=2, soft=True, fire=(0, 0.34, 0))
-def candles(m):
-    r = m.rng
-    m.lathe([(0.42, 0.0), (0.38, 0.018), (0.02, 0.03)], WAX, 18, wobble=0.12, tint=0.9)
-    for i in range(9):
-        a, q = i * 2.4, 0.33 * math.sqrt((i + 0.4) / 9)
-        h = r.uniform(0.10, 0.36) * (1.15 - q)
-        k = r.uniform(0.026, 0.045)
-        m.lathe([(k * 1.8, 0.0), (k * 1.15, 0.03), (k, h), (k * 0.6, h + 0.004), (k * 0.4, h - 0.01)], WAX, 9, centre=(q * math.cos(a), 0.012, q * math.sin(a)), wobble=0.05)
 
 
 @piece("banner", variants=2, soft=True)

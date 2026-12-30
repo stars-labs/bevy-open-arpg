@@ -4,10 +4,10 @@
 //! the cells of `ground`, and this module keeps the squares around the hero.
 
 mod chunk;
+mod cover;
 mod fire;
 mod forms;
 mod ground;
-mod iris;
 mod kit;
 mod land;
 mod map;
@@ -61,7 +61,7 @@ pub struct WorldPlugin;
 
 impl Plugin for WorldPlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(KitRules(kit().clone()))
+        app.init_resource::<KitRules>()
             .init_resource::<Ground>()
             .init_resource::<Trail>()
             .init_resource::<ViewRig>()
@@ -117,7 +117,6 @@ impl Plugin for WorldRenderPlugin {
             ),
         )
         .init_resource::<Mood>()
-        .init_resource::<iris::Iris>()
         .init_resource::<mood::Moods>()
         .add_systems(
             OnEnter(GameState::Playing),
@@ -127,8 +126,10 @@ impl Plugin for WorldRenderPlugin {
         )
         .add_systems(
             PostUpdate,
-            (iris::turn.after(follow_hero), mood::set_mood)
-                .chain()
+            (
+                cover::give_way.after(follow_hero),
+                mood::set_mood.after(follow_hero),
+            )
                 .in_set(MoodSet),
         );
     }
@@ -136,6 +137,12 @@ impl Plugin for WorldRenderPlugin {
 
 #[derive(Resource)]
 pub struct KitRules(Arc<Kit>);
+
+impl Default for KitRules {
+    fn default() -> Self {
+        Self(kit().clone())
+    }
+}
 
 impl KitRules {
     /// How far a piece reaches up from its origin.
@@ -488,6 +495,9 @@ fn stream(
     });
 }
 
+/// What was put so high above the ground stands on something else.
+const HANGS: f32 = 0.35;
+
 fn put_up(
     commands: &mut Commands,
     ground: &mut Ground,
@@ -529,15 +539,17 @@ fn put_up(
         for standing in built.standing {
             let phase = standing.place.translation.x * 3.7 + standing.place.translation.z * 5.1;
             let rule = drawing.kit.0.piece(standing.piece);
-            let high = rule.height * standing.place.scale.y > iris::HIGH;
             let mut whole = children.spawn((
                 Mesh3d(drawn.meshes[standing.piece as usize].clone()),
                 MeshMaterial3d(materials.kit.clone()),
                 standing.place,
+                cover::Cover::new(
+                    rule.gives,
+                    rule.wide,
+                    standing.lift > HANGS,
+                    fire::room(rule),
+                ),
             ));
-            if high && rule.plan.is_some() {
-                whole.insert(iris::Hides);
-            }
             whole.with_children(|piece| {
                 fires.light(piece, &drawing.kit.0, standing.piece, phase);
                 if let Some(flames) = rule.flames {
@@ -545,6 +557,7 @@ fn put_up(
                         Mesh3d(drawn.meshes[flames as usize].clone()),
                         MeshMaterial3d(materials.kit.clone()),
                         bevy::light::NotShadowCaster,
+                        cover::Aflame::new(0.0),
                         Burning,
                     ));
                 }

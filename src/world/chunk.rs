@@ -31,6 +31,8 @@ const TUFTS: usize = 2;
 pub struct Standing {
     pub piece: u16,
     pub place: Transform,
+    /// Metres it was put above the ground.
+    pub lift: f32,
 }
 
 pub struct Built {
@@ -223,6 +225,7 @@ pub fn build(land: &Land, small: &[Option<Form>], chunk: IVec2) -> Built {
             None => standing.push(Standing {
                 piece: prop.piece,
                 place,
+                lift: prop.lift,
             }),
         }
     }

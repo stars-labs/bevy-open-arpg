@@ -66,8 +66,9 @@ pub struct ViewRig {
     /// Where it stands between `CLOSE` and `FAR`, 0 to 1, and where the player wants it.
     zoom: f32,
     wanted: f32,
-    /// A stand of its own, for pictures.
-    posed: Option<(f32, f32)>,
+    /// A stand of its own, for pictures: metres, degrees, and how far above the heart of the
+    /// hero it looks.
+    posed: Option<(f32, f32, f32)>,
     settled: bool,
     glance: Option<Glance>,
     stay: Option<Stay>,
@@ -176,11 +177,12 @@ impl ViewRig {
 
     /// Metres to what it looks at and degrees it looks down.
     fn reach(&self) -> (f32, f32) {
-        self.posed.unwrap_or_else(|| {
-            let (distance, pitch) = self.usual();
-            let awe = (self.awe / (AWE.0 - 1.0)).min(1.0);
-            (distance * (1.0 + self.awe), pitch + STOOP * awe)
-        })
+        if let Some((distance, pitch, _)) = self.posed {
+            return (distance, pitch);
+        }
+        let (distance, pitch) = self.usual();
+        let awe = (self.awe / (AWE.0 - 1.0)).min(1.0);
+        (distance * (1.0 + self.awe), pitch + STOOP * awe)
     }
 
     /// A little below the hero, so that what comes from there is seen.
@@ -191,8 +193,8 @@ impl ViewRig {
 
     /// What the eye looks at when nothing else calls it.
     fn heed(&self) -> Vec3 {
-        if self.posed.is_some() {
-            return self.hero;
+        if let Some((.., above)) = self.posed {
+            return self.hero + Vec3::Y * above;
         }
         self.below() + self.lean
     }
@@ -315,10 +317,10 @@ impl ViewRig {
         first.is_some_and(|glance| glance.time < SWING + glance.hold)
     }
 
-    /// Stands somewhere else than the player may go.
+    /// Stands somewhere else than the player may go, and looks at this height above the feet.
     #[cfg(feature = "harness")]
-    pub fn pose(&mut self, distance: f32, pitch: f32) {
-        self.posed = Some((distance, pitch));
+    pub fn pose(&mut self, distance: f32, pitch: f32, height: Option<f32>) {
+        self.posed = Some((distance, pitch, height.map_or(0.0, |height| height - HEART)));
     }
 
     /// Level direction from the hero to the eye.
