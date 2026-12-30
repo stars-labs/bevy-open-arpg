@@ -25,6 +25,15 @@ fn noise(p: vec2<f32>) -> f32 {
     return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
 }
 
+// A long sheet is not pulled long: it has one more fold, and beyond a fold the paper comes back.
+fn unfolded(at: vec2<f32>, size: vec2<f32>) -> vec2<f32> {
+    let leaf = vec2<f32>(textureDimensions(sheet));
+    let long = size.y / size.x * leaf.x / leaf.y;
+    let way = at.y * 2.52;
+    let back = select(select(way - 1.52, 1.76 - way, way < 1.64), way, way < 0.88);
+    return vec2(at.x, select(at.y, back, long > 1.5));
+}
+
 @fragment
 fn fragment(in: UiVertexOutput) -> @location(0) vec4<f32> {
     let solid = in.border_widths.x;
@@ -36,7 +45,7 @@ fn fragment(in: UiVertexOutput) -> @location(0) vec4<f32> {
     let at = centre + p * vec2(1.0, in.size.y / in.size.x) * half;
     let uv = (at - land.xy) / land.zw;
     // All pictures are read before the first `return`: browsers refuse a shader that does it later.
-    let paper = textureSample(sheet, sheet_sampler, in.uv);
+    let paper = textureSample(sheet, sheet_sampler, unfolded(in.uv, in.size));
     let pen = textureSample(drawing, drawing_sampler, uv).rgb;
     // The edge of what is known runs like ink in paper.
     let run = vec2(noise(at * 0.35), noise(at * 0.35 + 31.0)) - 0.5 + (vec2(noise(at * 1.3 + 5.0), noise(at * 1.3 + 47.0)) - 0.5) * 0.5;
