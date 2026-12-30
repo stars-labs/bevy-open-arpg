@@ -31,7 +31,7 @@ pub fn stage(form: &Form) -> (Vec2, f32) {
     if !form.touch {
         (Vec2::new(size.x / 2.0 - 316.0, size.y * 0.53), 600.0)
     } else if form.tall() {
-        (Vec2::new(size.x / 2.0, 196.0), 236.0)
+        (Vec2::new(size.x / 2.0, 184.0), 212.0)
     } else {
         (Vec2::new(178.0, size.y * 0.56), 276.0)
     }
@@ -148,38 +148,84 @@ fn look_close(
     let Ok(hero) = hero.single() else {
         return;
     };
-    let (middle, high) = stage(&form);
-    let metres = TALL / high;
-    let distance = metres * form.size.y / (2.0 * (lens(form.size.x / form.size.y) / 2.0).tan());
-    let pitch = pitch_over(&ground, hero.translation, rig.back() * distance);
-    let off = (form.size / 2.0 - middle) * metres;
-    let focus = hero.translation
-        + Vec3::Y * (TALL * 0.49 - off.y / pitch.to_radians().cos())
-        + from_screen(Vec3::X) * off.x;
-    rig.stay(Some((focus, distance, pitch)));
+    let feet = hero.translation;
+    let pitch = pitch_over(&form, &ground, feet);
+    rig.stay(Some((focus(&form, feet, pitch), distance(&form), pitch)));
 }
 
-/// Degrees the eye looks down: over ground that rises towards it.
-fn pitch_over(ground: &Ground, feet: Vec3, to_eye: Vec3) -> f32 {
+/// How many metres at the hero one pixel of the design is.
+fn metres(form: &Form) -> f32 {
+    TALL / stage(form).1
+}
+
+/// From how far the hero is seen as large as the page wants.
+fn distance(form: &Form) -> f32 {
+    let half = lens(form.size.x / form.size.y) / 2.0;
+    metres(form) * form.size.y / (2.0 * half.tan())
+}
+
+/// What lies in the middle of the picture then.
+fn focus(form: &Form, feet: Vec3, pitch: f32) -> Vec3 {
+    let off = (form.size / 2.0 - stage(form).0) * metres(form);
+    feet + Vec3::Y * (TALL * 0.49 - off.y / pitch.to_radians().cos()) + from_screen(Vec3::X) * off.x
+}
+
+fn eye(form: &Form, feet: Vec3, pitch: f32) -> Vec3 {
+    let (sin, cos) = pitch.to_radians().sin_cos();
+    focus(form, feet, pitch) + (from_screen(Vec3::Z) * cos + Vec3::Y * sin) * distance(form)
+}
+
+/// Degrees the eye looks down: as few as let it see the feet over ground that rises towards
+/// it, and stand high enough to have ground before itself down to the edge of the picture.
+fn pitch_over(form: &Form, ground: &Ground, feet: Vec3) -> f32 {
     const POINTS: usize = 12;
-    let steepest = (1..=POINTS)
-        .map(|i| to_eye * (i as f32 / POINTS as f32))
-        .map(|off| (ground.height((feet + off).xz()) - feet.y - 0.15) / off.length())
-        .fold(0.0, f32::max);
-    (steepest.atan().to_degrees() + 5.0).clamp(11.0, 45.0)
+    /// Metres from the ground to the eye.
+    const HIGH: f32 = 1.15;
+    let clear = |pitch: &f32| {
+        let eye = eye(form, feet, *pitch);
+        let mut way = (1..=POINTS).map(|i| feet.lerp(eye, i as f32 / POINTS as f32));
+        eye.y - ground.height(eye.xz()) > HIGH
+            && way.all(|point| ground.height(point.xz()) < point.y + 0.15)
+    };
+    let mut all = (11..45).map(|pitch| pitch as f32);
+    all.find(clear).unwrap_or(45.0)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::screen::NEAR;
+
+    #[test]
+    fn the_ground_is_seen_down_to_the_edge_of_the_page() {
+        for (size, touch) in [
+            (Vec2::new(1280.0, 800.0), false),
+            (Vec2::new(844.0, 390.0), true),
+            (Vec2::new(390.0, 844.0), true),
+        ] {
+            let form = Form::of(size, 1.0, touch);
+            for rise in [-0.4, 0.0, 0.4] {
+                let ground = Ground::slope(rise);
+                let feet = ground.place(Vec2::splat(16.0));
+                let pitch = pitch_over(&form, &ground, feet);
+                let half = lens(size.x / size.y) / 2.0;
+                let low = pitch.to_radians() + half;
+                let way = from_screen(Vec3::NEG_Z) * low.cos() - Vec3::Y * low.sin();
+                let first = eye(&form, feet, pitch) + way * NEAR / half.cos();
+                let over = first.y - ground.height(first.xz());
+                assert!(over > 0.0, "{size} {rise}: {over} at {pitch} degrees");
+            }
+        }
+    }
 
     #[test]
     fn the_eye_looks_over_ground_that_rises_towards_it() {
+        let form = Form::of(Vec2::new(1280.0, 800.0), 1.0, false);
         let pitch = |rise: f32| {
             let ground = Ground::slope(rise);
-            pitch_over(&ground, ground.place(Vec2::splat(4.0)), Vec3::Z * 6.0)
+            pitch_over(&form, &ground, ground.place(Vec2::splat(16.0)))
         };
-        assert_eq!([pitch(-0.5), pitch(0.0)], [11.0; 2]);
-        assert!(pitch(0.5) > 0.5f32.atan().to_degrees());
+        assert_eq!([pitch(-0.4), pitch(0.0)], [11.0; 2]);
+        assert!(pitch(0.4) > 14.0, "{}", pitch(0.4));
     }
 }
