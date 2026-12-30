@@ -350,8 +350,10 @@ pub fn socket(
                 look.write(Ink::strong(letters).of(BONE).lit().one_line(), ""),
                 Seconds,
             ));
+            // It lies over the middle and takes no room beside the seconds.
             s.spawn((
-                look.sign("lock", half * 0.7, FAINT),
+                around(Vec2::splat(half), half * 0.35),
+                look.sign_image("lock", FAINT),
                 Visibility::Hidden,
                 Closed,
             ));
@@ -503,12 +505,14 @@ pub fn basic_of(class: &Class) -> String {
     format!("{}_basic", format!("{:?}", class.id).to_lowercase())
 }
 
-/// Whole seconds, and tenths at the very end.
+/// Whole seconds, and tenths at the very end. While something is left it never says that
+/// nothing is.
 pub fn seconds(left: f32) -> String {
-    if left <= 0.0 {
+    let tenths = (left * 10.0).ceil();
+    if tenths <= 0.0 {
         String::new()
-    } else if left < 1.0 {
-        format!("{left:.1}")
+    } else if tenths < 10.0 {
+        format!("0.{tenths:.0}")
     } else {
         format!("{:.0}", left.ceil())
     }
@@ -701,12 +705,16 @@ fn marks(
 fn refuse(
     mut commands: Commands,
     mut refused: MessageReader<Refused>,
+    hero: Query<&Arsenal, With<Hero>>,
     sockets: Query<(Entity, &Socket)>,
     vials: Query<Entity, With<Vial>>,
     mut whispers: MessageWriter<Whisper>,
 ) {
+    let Ok(arsenal) = hero.single() else {
+        return;
+    };
     for why in refused.read() {
-        whispers.write(Whisper::why(*why));
+        whispers.write(Whisper::why(*why, arsenal.class));
         let Some(slot) = why.slot() else {
             for vial in &vials {
                 commands.entity(vial).try_insert(Shakes(0.0));
@@ -718,5 +726,16 @@ fn refuse(
                 commands.entity(entity).try_insert(Shakes(0.0));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn seconds_end_with_one_tenth() {
+        let said = [12.3, 1.0, 0.93, 0.9, 0.31, 0.04, 0.0, -1.0].map(seconds);
+        assert_eq!(said, ["13", "1", "1", "0.9", "0.4", "0.1", "", ""]);
     }
 }

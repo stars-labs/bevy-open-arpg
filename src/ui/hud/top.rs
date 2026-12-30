@@ -553,23 +553,24 @@ fn herald(
     let Some(news) = next.and_then(|next| heralds.0.remove(next)) else {
         return;
     };
-    let k: f32 = if form.touch {
-        0.56
-    } else if news.urgent() {
-        0.62
-    } else {
-        1.0
+    let k: f32 = match news {
+        _ if form.touch => 0.50,
+        News::Wave(_) | News::Closed(_) => 0.62,
+        News::Chapter => 1.0,
+        _ => 0.74,
     };
     let stays = match news {
         News::Chapter => 5.0,
         News::Place(_) | News::Wave(_) => 2.4,
         _ => 3.4,
     };
-    // The name of a chapter stands over the hero who kneels in the middle.
+    // Everything stands over the head of the hero, what is told in a fight under the clock of
+    // the rift.
     let top = match news {
-        _ if form.touch => 72.0 + form.sky(),
-        News::Chapter => 64.0,
-        _ => 148.0,
+        News::Wave(_) | News::Closed(_) if form.touch => 68.0 + form.sky(),
+        _ if form.touch => 2.0 + form.sky(),
+        News::Wave(_) | News::Closed(_) => 128.0,
+        _ => 64.0,
     };
     let wide = (980.0 * k).min(form.size.x - 12.0);
     let kit = Kit {
