@@ -16,7 +16,7 @@ The rules, places, figures, fights, interface and sounds were made again from th
 - Interface: one style in bronze and glass, with pictures instead of words and an explanation for everything one can point at; layouts for phones in both directions; Simplified Chinese and English.
 
 ### Web
-- The title starts after a small download; the pack of the chapters is fetched when a descent begins, shown in megabytes, kept for the next visit and playable offline.
+- The title starts after about 19 MB; the pack of the chapters, about 64 MB, is fetched when a descent begins, shown in megabytes, kept for the next visit and playable offline.
 - Models, figures and fonts travel compressed.
 - The language can be changed before the engine loads; the page has a home-screen icon and opens full screen.
 - Failed downloads are reported instead of an incomplete scene.

@@ -58,7 +58,8 @@ numbers.
 `src/harness/player.rs` plays: it sees what the picture shows, gives the same intents and wishes as a
 person, and is never told what the dice hold. `src/harness/balance/watch.rs` looks on and writes down
 what happened. The rules are the game's own, sixty steps a second, without a picture. The same seed
-ends the same way; one seed proves nothing, eight show a tendency.
+ends chapter I the same way; chapter II begins after as many frames as its files take to load, and is a new
+sample every time. One seed proves nothing, eight show a tendency.
 
 What the columns say: `done` runs that came to the end, `min` minutes on the clock, `falls` and `level`
 at the end of the chapter. `pack`, `+ch`, `+el`: seconds for a plain pack, for one with a champion and
@@ -91,21 +92,21 @@ shares are means over all fights of a row.
 
 | Who | through | min | falls | level | pack, +champion, +elite s | Vhal, Malrec s | life lost a pack % | strikes, first, later | blow: plain, Vhal, Malrec % | flasks a pack | better thing, min |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Warden, new | 8/8 | 6.6 | 0.9 | 11.8 | 6 / 9 / 14 | 22 / 87 | 88 | 2.7 / 1.9 | 7 / 13 / 13 | 0.73 | 0.6 |
-| Warden, practised | 8/8 | 6.8 | 0.2 | 11.9 | 3 / 8 / 16 | 52 / 78 | 39 | 2.5 / 1.8 | 7 / 16 / 10 | 0.33 | 0.5 |
-| Warden, good | 8/8 | 6.2 | 0.0 | 11.5 | 3 / 8 / 16 | 55 / 90 | 35 | 2.4 / 1.6 | 7 / 14 / 9 | 0.31 | 0.5 |
-| Stalker, new | 8/8 | 6.9 | 0.5 | 11.5 | 3 / 10 / 20 | 49 / 99 | 59 | 3.4 / 2.8 | 10 / 18 / 18 | 0.45 | 0.7 |
-| Stalker, practised | 8/8 | 6.9 | 0.0 | 12.0 | 3 / 8 / 14 | 48 / 77 | 19 | 3.3 / 2.5 | 9 / 19 / 14 | 0.05 | 0.5 |
-| Stalker, good | 8/8 | 6.4 | 0.0 | 11.8 | 3 / 11 / 19 | 49 / 84 | 12 | 3.4 / 2.6 | 9 / 20 / 12 | 0.02 | 0.5 |
-| Embercaller, new | 8/8 | 7.1 | 2.1 | 12.0 | 3 / 8 / 15 | 32 / 67 | 80 | 3.4 / 3.1 | 14 / 20 / 23 | 0.75 | 0.6 |
-| Embercaller, practised | 8/8 | 7.1 | 0.1 | 11.9 | 3 / 9 / 11 | 52 / 74 | 22 | 3.6 / 2.6 | 11 / 29 / 15 | 0.23 | 0.5 |
-| Embercaller, good | 8/8 | 7.3 | 0.0 | 12.0 | 3 / 10 / 12 | 59 / 97 | 9 | 3.4 / 2.7 | 12 / 29 / 13 | 0.08 | 0.5 |
-| Soulbinder, new | 8/8 | 7.1 | 1.0 | 12.0 | 3 / 11 / 17 | 30 / 129 | 69 | 4.2 / 3.6 | 11 / 18 / 21 | 0.62 | 0.6 |
-| Soulbinder, practised | 8/8 | 7.3 | 0.0 | 11.9 | 3 / 10 / 12 | 49 / 93 | 16 | 4.1 / 3.2 | 11 / 24 / 14 | 0.13 | 0.5 |
-| Soulbinder, good | 8/8 | 8.3 | 0.0 | 12.0 | 3 / 10 / 14 | 47 / 115 | 5 | 3.8 / 3.1 | 9 / 22 / 14 | 0.03 | 0.6 |
-| **All, new** | 32/32 | 6.9 | 1.1 | 11.8 | 3 / 10 / 17 | 33 / 87 | 74 | 3.5 / 2.9 | 10 / 17 / 18 | 0.63 | 0.6 |
-| **All, practised** | 32/32 | 7.0 | 0.1 | 11.9 | 3 / 8 / 13 | 50 / 77 | 23 | 3.4 / 2.6 | 9 / 21 / 13 | 0.18 | 0.5 |
-| **All, good** | 32/32 | 7.0 | 0.0 | 11.8 | 3 / 10 / 14 | 49 / 91 | 14 | 3.3 / 2.6 | 9 / 19 / 12 | 0.10 | 0.5 |
+| Warden, new | 8/8 | 8.7 | 1.5 | 11.0 | 6 / 13 / 13 | 32 / 105 | 102 | 2.9 / 3.3 | 9 / 10 / 14 | 0.79 | 1.0 |
+| Warden, practised | 8/8 | 8.6 | 0.5 | 11.1 | 5 / 11 / 15 | 31 / 81 | 43 | 2.7 / 3.0 | 9 / 7 / 10 | 0.32 | 0.6 |
+| Warden, good | 8/8 | 8.0 | 0.0 | 11.0 | 6 / 13 / 14 | 22 / 94 | 34 | 2.7 / 2.8 | 8 / 6 / 10 | 0.33 | 0.6 |
+| Stalker, new | 8/8 | 11.6 | 5.1 | 11.5 | 7 / 14 / 24 | 45 / 94 | 92 | 4.1 / 5.4 | 11 / 13 / 18 | 0.83 | 1.2 |
+| Stalker, practised | 8/8 | 8.9 | 0.0 | 11.2 | 5 / 12 / 18 | 33 / 93 | 23 | 4.1 / 4.0 | 11 / 10 / 13 | 0.12 | 0.6 |
+| Stalker, good | 8/8 | 9.0 | 0.0 | 11.2 | 5 / 12 / 15 | 27 / 85 | 15 | 4.1 / 4.6 | 11 / 10 / 13 | 0.12 | 0.6 |
+| Embercaller, new | 8/8 | 11.1 | 4.8 | 11.5 | 5 / 13 / 23 | 35 / 59 | 83 | 4.3 / 5.2 | 13 / 15 / 21 | 0.74 | 1.2 |
+| Embercaller, practised | 8/8 | 8.2 | 0.0 | 11.1 | 4 / 13 / 14 | 31 / 77 | 22 | 4.1 / 4.6 | 13 / 12 / 14 | 0.20 | 0.6 |
+| Embercaller, good | 8/8 | 8.9 | 0.2 | 11.2 | 5 / 12 / 15 | 29 / 87 | 10 | 4.1 / 4.3 | 14 / 10 / 14 | 0.12 | 0.6 |
+| Soulbinder, new | 8/8 | 10.2 | 1.8 | 11.1 | 6 / 15 / 17 | 36 / 120 | 58 | 4.9 / 5.6 | 12 / 12 / 22 | 0.48 | 1.1 |
+| Soulbinder, practised | 8/8 | 9.4 | 0.0 | 11.1 | 6 / 13 / 19 | 29 / 85 | 12 | 4.7 / 5.6 | 13 / 9 / 15 | 0.07 | 0.8 |
+| Soulbinder, good | 8/8 | 10.1 | 0.0 | 11.2 | 6 / 13 / 17 | 33 / 118 | 7 | 4.8 / 5.0 | 12 / 9 / 14 | 0.08 | 0.8 |
+| **All, new** | 32/32 | 10.4 | 3.3 | 11.3 | 6 / 14 / 19 | 35 / 89 | 83 | 4.1 / 5.0 | 11 / 13 / 18 | 0.71 | 1.1 |
+| **All, practised** | 32/32 | 8.8 | 0.1 | 11.2 | 5 / 12 / 16 | 30 / 85 | 24 | 3.9 / 4.3 | 11 / 9 / 13 | 0.17 | 0.7 |
+| **All, good** | 32/32 | 9.0 | 0.1 | 11.2 | 5 / 13 / 15 | 27 / 93 | 15 | 3.9 / 4.3 | 11 / 8 / 12 | 0.15 | 0.7 |
 | Before: all, new | 31/32 | 4.2 | 0.2 | 11.6 | 2 / 5 / 12 | 19 / 24 | 31 | 2.1 / 1.6 | 9 / 21 / 12 | 0.19 | 0.4 |
 | Before: all, practised | 30/32 | 4.8 | 0.0 | 12.0 | 3 / 4 / 10 | 17 / 18 | 7 | 2.1 / 1.5 | 7 / 19 / 8 | 0.01 | 0.3 |
 | Before: all, good | 32/32 | 4.7 | 0.0 | 11.9 | 2 / 4 / 11 | 16 / 22 | 4 | 2.0 / 1.5 | 7 / 16 / 8 | 0.00 | 0.3 |
@@ -114,40 +115,40 @@ Life lost at each place in % of the full life, and falls a run in brackets:
 
 | Place | new, before | new | practised, before | practised | good |
 | --- | --- | --- | --- | --- | --- |
-| road_a | 1 | 4 | 1 | 2 | 3 |
-| road_b | 5 | 4 | 2 | 2 | 1 |
-| crossing | 38 | 100 (0.1) | 15 | 35 | 22 |
-| sanctum | 109 (0.2) | 136 (0.6) | 36 | 101 (0.1) | 48 |
-| chapel_b | 18 | 94 (0.1) | 3 | 26 | 27 |
-| chapel_a | 9 | 24 | 2 | 9 | 9 |
-| cache | 70 | 42 | 4 | 11 | 1 |
-| field_a | 8 | 8 | 4 | 9 | 17 |
-| field_b | 36 | 22 | 10 | 19 | 3 |
-| rift | - | - | 1 | 4 | 2 |
-| wild | 4 | 11 | 1 | 2 | 1 |
-| nave_a | 2 | 4 | 3 | 5 | 1 |
-| nave_b | 27 | 53 | 7 | 7 | 9 |
-| malrec | 65 | 230 (0.3) | 10 | 64 | 31 |
+| road_a | 1 | 4 | 1 | 1 | 1 |
+| road_b | 5 | 16 | 2 | 8 | 5 |
+| crossing | 38 | 125 (0.2) | 15 | 38 | 29 |
+| sanctum | 109 (0.2) | 74 (0.1) | 36 | 10 | 4 |
+| chapel_b | 18 | 128 (0.3) | 3 | 80 | 60 (0.1) |
+| chapel_a | 9 | 15 | 2 | 10 | 3 |
+| cache | 70 | 157 (1.4) | 4 | 44 | 30 |
+| field_a | 8 | 40 (0.1) | 4 | 53 (0.1) | 48 |
+| field_b | 36 | 93 (0.2) | 10 | 33 | 13 |
+| rift | - | 8 | 1 | 1 | 2 |
+| wild | 4 | 26 | 1 | 9 | 5 |
+| nave_a | 2 | 30 | 3 | 3 | 5 |
+| nave_b | 27 | 89 (0.1) | 7 | 7 | 5 |
+| malrec | 65 | 218 (0.8) | 10 | 77 | 25 |
 
 ### Chapter II, The Hollow Bastion
 
 | Who | through | min | falls | level | pack, +champion, +elite s | Vesper, Nyxara s | life lost a pack % | strikes, first, later | blow: plain, Vesper, Nyxara % | flasks a pack | better thing, min |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Warden, new | 8/8 | 9.4 | 0.4 | 19.0 | 5 / 12 / 10 | 106 / 103 | 63 | 2.5 / 3.2 | 6 / 12 / 13 | 0.29 | 1.5 |
-| Warden, practised | 8/8 | 8.3 | 0.0 | 19.0 | 4 / 10 / 13 | 72 / 101 | 11 | 3.5 / 2.9 | 5 / 10 / 10 | 0.03 | 1.4 |
-| Warden, good | 8/8 | 8.9 | 0.0 | 19.0 | 5 / 9 / 11 | 93 / 119 | 11 | 2.5 / 2.8 | 5 / 11 / 10 | 0.09 | 1.3 |
-| Stalker, new | 8/8 | 9.6 | 0.4 | 18.6 | 4 / 13 / 11 | 112 / 153 | 65 | 4.6 / 4.5 | 8 / 16 / 17 | 0.32 | 1.2 |
-| Stalker, practised | 8/8 | 8.9 | 0.0 | 19.0 | 4 / 11 / 12 | 80 / 131 | 20 | 4.6 / 4.3 | 7 / 16 / 14 | 0.03 | 1.3 |
-| Stalker, good | 8/8 | 9.5 | 0.0 | 19.0 | 4 / 11 / 8 | 93 / 128 | 13 | 5.1 / 4.0 | 7 / 15 / 13 | 0.05 | 1.6 |
-| Embercaller, new | 8/8 | 8.8 | 1.5 | 19.0 | 5 / 10 / 12 | 72 / 94 | 65 | 4.2 / 4.8 | 10 / 21 / 20 | 0.48 | 1.4 |
-| Embercaller, practised | 8/8 | 7.8 | 0.0 | 19.1 | 4 / 8 / 7 | 64 / 85 | 6 | 4.2 / 4.1 | 8 / 16 / 14 | 0.02 | 1.4 |
-| Embercaller, good | 8/8 | 8.0 | 0.0 | 19.0 | 4 / 10 / 8 | 54 / 81 | 3 | 4.3 / 4.3 | 8 / 16 / 14 | 0.04 | 1.6 |
-| Soulbinder, new | 8/8 | 10.9 | 1.0 | 19.0 | 5 / 14 / 18 | 111 / 137 | 53 | 7.1 / 5.0 | 8 / 18 / 17 | 0.47 | 1.1 |
-| Soulbinder, practised | 8/8 | 10.2 | 0.1 | 19.0 | 5 / 13 / 15 | 84 / 107 | 8 | 5.5 / 4.5 | 7 / 15 / 12 | 0.06 | 1.4 |
-| Soulbinder, good | 8/8 | 10.1 | 0.0 | 19.0 | 6 / 14 / 19 | 98 / 135 | 2 | 5.6 / 4.8 | 7 / 14 / 12 | 0.01 | 2.0 |
-| **All, new** | 32/32 | 9.7 | 0.8 | 18.9 | 5 / 12 / 13 | 102 / 112 | 61 | 4.7 / 4.4 | 8 / 16 / 16 | 0.39 | 1.3 |
-| **All, practised** | 32/32 | 8.8 | 0.0 | 19.0 | 4 / 11 / 13 | 72 / 107 | 11 | 4.6 / 4.0 | 6 / 14 / 12 | 0.04 | 1.4 |
-| **All, good** | 32/32 | 9.1 | 0.0 | 19.0 | 4 / 11 / 11 | 91 / 119 | 7 | 4.2 / 4.0 | 6 / 14 / 12 | 0.05 | 1.6 |
+| Warden, new | 8/8 | 11.5 | 0.9 | 18.0 | 7 / 14 / 20 | 71 / 107 | 81 | 4.2 / 4.8 | 8 / 12 / 14 | 0.55 | 1.4 |
+| Warden, practised | 8/8 | 11.6 | 0.0 | 18.2 | 5 / 12 / 12 | 60 / 90 | 26 | 3.8 / 4.6 | 7 / 9 / 10 | 0.07 | 1.6 |
+| Warden, good | 8/8 | 11.7 | 0.0 | 18.0 | 6 / 15 / 17 | 77 / 119 | 14 | 3.6 / 4.9 | 7 / 10 / 10 | 0.06 | 1.6 |
+| Stalker, new | 8/8 | 11.8 | 0.6 | 18.2 | 7 / 18 / 19 | 94 / 115 | 58 | 7.2 / 7.4 | 10 / 16 / 17 | 0.35 | 1.9 |
+| Stalker, practised | 8/8 | 10.9 | 0.0 | 18.4 | 5 / 15 / 13 | 73 / 100 | 14 | 7.4 / 5.9 | 9 / 12 / 12 | 0.01 | 1.6 |
+| Stalker, good | 8/8 | 10.3 | 0.0 | 18.2 | 5 / 12 / 15 | 75 / 101 | 11 | 6.1 / 6.4 | 9 / 13 / 12 | 0.00 | 2.1 |
+| Embercaller, new | 8/8 | 10.1 | 0.8 | 18.1 | 5 / 16 / 14 | 55 / 89 | 50 | 7.5 / 7.4 | 12 / 18 / 19 | 0.33 | 1.4 |
+| Embercaller, practised | 8/8 | 10.0 | 0.0 | 18.0 | 5 / 13 / 12 | 65 / 92 | 5 | 7.2 / 7.4 | 12 / 15 / 14 | 0.00 | 1.5 |
+| Embercaller, good | 8/8 | 9.1 | 0.0 | 18.2 | 5 / 9 / 10 | 55 / 88 | 2 | 6.0 / 7.0 | 11 / 13 / 14 | 0.00 | 1.8 |
+| Soulbinder, new | 8/8 | 12.7 | 0.5 | 18.2 | 8 / 22 / 27 | 84 / 140 | 46 | 7.2 / 7.8 | 11 / 16 / 17 | 0.30 | 1.5 |
+| Soulbinder, practised | 8/8 | 13.3 | 0.0 | 18.1 | 7 / 18 / 28 | 80 / 124 | 4 | 7.2 / 8.4 | 10 / 12 / 11 | 0.01 | 1.8 |
+| Soulbinder, good | 8/8 | 13.4 | 0.0 | 18.1 | 8 / 20 / 28 | 84 / 149 | 1 | 7.8 / 7.9 | 10 / 13 / 12 | 0.00 | 2.1 |
+| **All, new** | 32/32 | 11.5 | 0.7 | 18.2 | 6 / 17 / 19 | 72 / 108 | 59 | 6.4 / 6.9 | 10 / 16 / 16 | 0.38 | 1.6 |
+| **All, practised** | 32/32 | 11.4 | 0.0 | 18.2 | 5 / 15 / 16 | 72 / 100 | 12 | 6.5 / 6.6 | 8 / 12 / 12 | 0.02 | 1.6 |
+| **All, good** | 32/32 | 11.2 | 0.0 | 18.2 | 6 / 13 / 17 | 74 / 108 | 7 | 5.8 / 6.6 | 8 / 12 / 12 | 0.01 | 1.9 |
 | Before: all, new | 26/31 | 8.3 | 3.4 | 18.9 | 4 / 6 / 11 | 26 / 49 | 47 | 3.4 / 3.2 | 5 / 9 / 9 | 0.25 | 1.0 |
 | Before: all, practised | 26/30 | 8.2 | 0.2 | 19.0 | 3 / 6 / 10 | 24 / 44 | 14 | 3.6 / 3.0 | 4 / 8 / 7 | 0.12 | 1.5 |
 | Before: all, good | 31/32 | 5.9 | 0.2 | 19.0 | 4 / 6 / 9 | 23 / 45 | 13 | 3.1 / 3.1 | 4 / 8 / 7 | 0.14 | 1.2 |
@@ -156,45 +157,48 @@ Life lost at each place in % of the full life, and falls a run in brackets:
 
 | Place | new, before | new | practised, before | practised | good |
 | --- | --- | --- | --- | --- | --- |
-| wild | 3 | 7 | 1 | 3 | 1 |
+| wild | 3 | 17 | 1 | 7 | 11 |
 | road_a | 0 | 0 | 0 | 0 | 0 |
-| road_b | 2 | 6 | 0 | 1 | 0 |
-| court | 0 | 1 | 0 | 0 | 1 |
-| choir_a | 5 | 15 | 3 | 1 | 5 |
-| choir_b | 17 | 33 | 5 | 3 | 3 |
-| bells | 2 | 5 | 0 | 4 | 5 |
-| vesper | 126 (0.6) | 235 (0.2) | 98 (0.1) | 55 | 43 |
-| bridge_b | 4 | 33 | 1 | 5 | 1 |
-| bridge_a | 1 | 11 | 0 | 2 | 0 |
-| rampart | - | - | 0 | 0 | 0 |
-| garden | - | - | 0 | 0 | 0 |
-| rift | 3 | 7 | 1 | 1 | 0 |
-| hall | 3 | 8 | 0 | 2 | 1 |
-| nyxara | 170 (2.7) | 329 (0.6) | 93 (0.1) | 91 | 49 |
+| road_b | 2 | 7 | 0 | 1 | 1 |
+| court | 0 | 14 | 0 | 9 | 1 |
+| choir_a | 5 | 90 (0.1) | 3 | 34 | 14 |
+| choir_b | 17 | 83 | 5 | 13 | 7 |
+| ossuary | - | 27 (0.1) | - | 12 | 7 |
+| bells | 2 | 23 | 0 | 8 | 4 |
+| vesper | 126 (0.6) | 173 (0.1) | 98 (0.1) | 33 | 25 |
+| bridge_b | 4 | 74 | 1 | 17 | 8 |
+| bridge_a | 1 | 6 | 0 | 5 | 0 |
+| rampart | - | 1 | 0 | 5 | 2 |
+| garden | - | 29 | 0 | 10 | 0 |
+| rift | 3 | 10 | 1 | 1 | 1 |
+| hall | 3 | 43 | 0 | 4 | 4 |
+| nyxara | 170 (2.7) | 311 (0.5) | 93 (0.1) | 63 | 39 |
 
 ### Outside the curve
 
-- **The clock.** The practised player needs 7 minutes for chapter I and 9 for chapter II, not 12-16 and
-  20-40 in all. It never hesitates, never looks for the way and reads nothing, so a person takes longer.
-  More life for the enemies would not mend the rest: a plain one already takes as many strikes as it
-  should. A longer chapter needs more to do.
-- **Plain packs** fall in 2-5 s from the first wound to the last, not in 6-14: skills for groups reach all
-  of them at once.
-- **Bosses.** Malrec falls to the practised player after 77 s in the mean, at the lower end; Nyxara takes 107 s.
-- **Blows of the bosses.** Vhal's cost the practised player 21 % of the life, as they should. Malrec's,
-  Vesper's and Nyxara's cost only 12-14 % in the mean over everything of theirs that hits, small shots
-  included, not 18-35 %.
-- **Falls of the new player** in chapter II: 0.8, at the lower end of what is wanted; nearly all of them
-  before Nyxara and Vesper.
-- **Blows of plain enemies** cost the Embercaller and the Soulbinder 11 % in chapter I, not 4-9 %.
+- **The clock.** The practised player needs 9 minutes for chapter I, not 12-16, and 11 for chapter II:
+  20 in all, the lower end of what is wanted. It never hesitates, never looks for the way and reads nothing,
+  so a person takes longer. More life for the enemies would not mend the rest: a plain one already takes as
+  many strikes as it should. A longer chapter needs more to do.
+- **Plain packs** fall in 4-7 s from the first wound to the last, not in 6-14: skills for groups reach all
+  of them at once. Champions take 11-13 s and elites 15-18 s, a little above 6-10 and 10-16.
+- **Vhal** falls to the practised player after 30 s, not 45-70. Malrec (85 s) and Nyxara (100 s) last as long
+  as they should.
+- **Blows of the bosses** cost the practised player 9-13 % in the mean over everything of theirs that hits,
+  small shots included, not 18-35 %.
+- **Falls of the new player** in chapter I: 1.5 to 1.8 for the Warden and the Soulbinder, but about 5 for the
+  Stalker and the Embercaller, more than the 1-4 that are wanted and further apart than one fall. In chapter II
+  0.7, most of them before Nyxara.
+- **Blows of plain enemies** cost all but the Warden 11-13 % in chapter I and 9-12 % in chapter II, not 4-9 %.
 - **Flasks.** The practised player uses 19 % of them between two rests in chapter I and 3 % in chapter II,
-  not 40-70 %; the new one 73 % and 87 %.
-- **Something better to wear** turns up every half minute in chapter I and every one to two minutes in
-  chapter II, not every two to three.
+  not 40-70 %; the new one 60 % and 82 %.
+- **Something better to wear** turns up every forty seconds in chapter I and every one and a half to two
+  minutes in chapter II, not every two to three.
 - **The merchant** brings three to five decisions a visit, not two or three.
-- **Plain enemies of chapter II** take the practised player 4.0-4.6 strikes, not 2-4.
-- **Standing still** among three skeletons, an acolyte and a marksman ends after 7-10 s, close to the 5-9 it
-  should be; the Soulbinder lasts 13-17 s, because the spirit draws them off.
+- **Plain enemies of chapter II** take the practised player six to seven strikes, not 2-4; only the Warden
+  needs about four.
+- **Standing still** among three skeletons, an acolyte and a marksman ends after 5.5-8 s, as it should; the
+  Soulbinder lasts 8-10 s, because the spirit draws them off.
 - **Skills, runes, talents and virtues.** At level 12, measured before the last change of the enemies' life,
   none of the 196 parts makes fights more than 35 % faster. Two save more than 35 % of the wounds: the
   Warden's virtue `SoulHunt` (49 %) and the Embercaller's `ashlance` (50 %, its damage is lower since then).
