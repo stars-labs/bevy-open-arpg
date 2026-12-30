@@ -52,8 +52,7 @@ impl Stat {
             Self::Crit => L("暴击率", "critical chance"),
             Self::CritSize => L("暴击伤害", "critical damage"),
             Self::Haste => L("攻击速度", "attack speed"),
-            Self::Life => L("生命上限", "life"),
-            Self::Bulk => L("生命上限", "life"),
+            Self::Life | Self::Bulk => L("生命上限", "maximum life"),
             Self::Armour => L("护甲", "armour"),
             Self::Guard => L("伤害减免", "damage reduction"),
             Self::LifeOnHit => L("生命（每次命中）", "life per hit"),
@@ -61,7 +60,7 @@ impl Stat {
             Self::Cooling => L("冷却缩减", "cooldown reduction"),
             Self::Flow => L("资源获取", "resource gain"),
             Self::Speed => L("移动速度", "movement speed"),
-            Self::Evade => L("闪避恢复", "evasion recovery"),
+            Self::Evade => L("闪避恢复", "dodge recovery"),
             Self::Flask => L("药瓶疗效", "flask healing"),
         }
     }
@@ -152,7 +151,7 @@ impl Virtue {
             ),
             Self::EmberPath => L(
                 "闪避时在身后留下燃烧的地面。",
-                "Your evasion leaves burning ground behind.",
+                "Your dodge leaves burning ground behind.",
             ),
             Self::Overflow => L(
                 "施放终极技能后，其余技能立刻就绪。",
