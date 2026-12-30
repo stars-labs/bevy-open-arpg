@@ -188,6 +188,8 @@ struct Surface {
     // Share of the sky that is seen from here.
     open: f32,
     glow: vec3<f32>,
+    // Share of the moon's mirror image that is missing.
+    dim: f32,
 }
 
 #ifndef PREPASS_PIPELINE
@@ -293,7 +295,7 @@ fn lit(mood: Mood, s: Surface, frag: vec4<f32>, world: vec4<f32>, flags: u32) ->
 #endif
 #endif
         }
-        let shine = PI * facing * through * thrown_back(s, f0, v, moon, rough) * mood.moonlight.rgb;
+        let shine = PI * facing * through * thrown_back(s, f0, v, moon, rough) * mood.moonlight.rgb * (1.0 - s.dim);
         c += mood.moonlight.rgb * facing * through * dull + shine / (1.0 + shine.b * 2.2);
     }
 
@@ -355,8 +357,10 @@ fn lit(mood: Mood, s: Surface, frag: vec4<f32>, world: vec4<f32>, flags: u32) ->
             let sharp = blur * blur / saturate(blur * blur + size / (3.0 * sqrt(d2)));
             gloss = thrown_back(s, f0, v, bright, blur) * sharp * sharp * 0.4;
         }
-        // Close to a large fire it is not brighter than one step away.
-        let come = light / (d2 + 0.25 + size * 2.5) * front * through;
+        // Close to a large fire it is not brighter than one step away. A lamp without size hangs
+        // over the hero: what comes nearer to it is no brighter than their head.
+        let gap = select(max(d2, 4.5), d2 + size * 2.5, size > 0.0);
+        let come = light / (gap + 0.25) * front * through;
         // A puddle shows a flame, but never as bright as the flame.
         let shine = come * gloss;
         c += come * dull / PI + shine / (1.0 + max(shine.r, max(shine.g, shine.b)) * 1.6);
