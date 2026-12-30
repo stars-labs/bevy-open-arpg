@@ -244,6 +244,17 @@ fn staged(mood: Mood, s: Surface, v: vec3<f32>, rim: f32, bare: f32) -> vec3<f32
     return front * stage + (mood.sky.rgb + mood.moonlight.rgb * 0.05) * edge * rim;
 }
 
+// How much of the glow of a lamp hangs in the air: right before the hero it would veil them.
+fn glowing(mood: Mood, lamp: vec3<f32>) -> f32 {
+    let eye = view.world_position.xyz;
+    let way = mood.depths.yzw - eye;
+    let far = length(way);
+    let to = lamp - eye;
+    let along = dot(to, way) / far;
+    let aside = length(to - way / far * along);
+    return 1.0 - 0.85 * smoothstep(far - 0.2, far - 1.2, along) * smoothstep(2.4, 1.0, aside);
+}
+
 fn lit(mood: Mood, s: Surface, frag: vec4<f32>, world: vec4<f32>, flags: u32) -> vec4<f32> {
     let p = world.xyz;
     let eye = view.world_position.xyz;
@@ -311,7 +322,8 @@ fn lit(mood: Mood, s: Surface, frag: vec4<f32>, world: vec4<f32>, flags: u32) ->
             let along = dot(to, v);
             let miss = sqrt(max(d2 - along * along, 0.0) + 0.12);
             let near = 1.0 / (1.0 + miss * miss * 0.35);
-            hanging += light * (atan((far - along) / miss) + atan(along / miss)) / miss * near;
+            hanging += light * (atan((far - along) / miss) + atan(along / miss)) / miss * near
+                * glowing(mood, (*lamp).position_radius.xyz);
         }
 
         let l = to / sqrt(d2);

@@ -77,9 +77,9 @@ fn vertex(in: Vertex) -> Out {
         p = at + right * (in.uv.x - 0.5) * 2.0 * grain + view.world_from_view[1].xyz * (in.uv.y - 0.5) * 2.0 * grain;
         out.life = life;
     }
-    // It is out of sight with what it burns on.
+    // It is out of sight as soon as its bed is, or as it hides somebody (`src/world/cover.rs`).
     let tag = get_tag(in.instance_index);
-    let shown = tag == 0u || cut(tag) > 0.0;
+    let shown = tag == 0u || cut(tag) > 0.005;
     out.position = select(vec4(0.0, 0.0, -1.0, 1.0), position_world_to_clip(p), shown);
     return out;
 }

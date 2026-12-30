@@ -557,7 +557,7 @@ fn put_up(
                         Mesh3d(drawn.meshes[flames as usize].clone()),
                         MeshMaterial3d(materials.kit.clone()),
                         bevy::light::NotShadowCaster,
-                        cover::Aflame::new(0.0),
+                        cover::Aflame::Candles.burn(),
                         Burning,
                     ));
                 }

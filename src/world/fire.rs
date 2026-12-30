@@ -155,7 +155,7 @@ impl Fires {
                 Mesh3d(self.mesh.clone()),
                 MeshMaterial3d(material.clone()),
                 Transform::from_translation(at),
-                Aflame::new(at.y),
+                Aflame::Fire.burn(),
                 Burning,
             ));
         }

@@ -28,13 +28,27 @@ pub struct Cover {
     rests: f32,
 }
 
-/// A flame on a piece, so high over its origin: it goes out of sight with what it burns on.
-#[derive(Component)]
-pub struct Aflame(f32);
+/// What burns on a piece and goes out of sight with it.
+#[derive(Component, Clone, Copy)]
+pub enum Aflame {
+    /// The flames of candles, each as high as the candle under it.
+    Candles,
+    /// A fire on top of the piece.
+    Fire,
+}
 
 impl Aflame {
-    pub fn new(high: f32) -> (Self, MeshTag) {
-        (Self(high), tag(None))
+    pub fn burn(self) -> (Self, MeshTag) {
+        (self, tag(None))
+    }
+
+    /// Its tag while a piece as high as `top` is drawn up to `cut`. A fire is gone as soon as
+    /// nothing is left over its bed (`shown` in `assets/shaders/fire.wgsl`).
+    fn mark(self, cut: Option<f32>, top: f32) -> MeshTag {
+        match self {
+            Self::Candles => tag(cut),
+            Self::Fire => tag(cut.map(|cut| cut - top)),
+        }
     }
 }
 
@@ -201,8 +215,7 @@ pub fn give_way(
         mark.set_if_neq(tag(cover.cut));
         for child in children.into_iter().flatten() {
             if let Ok((flame, mut mark)) = flames.get_mut(*child) {
-                let base = flame.0 * size;
-                mark.set_if_neq(tag(cover.cut.map(|cut| cut - base)));
+                mark.set_if_neq(flame.mark(cover.cut, top));
             }
         }
     }
@@ -389,10 +402,13 @@ mod tests {
             flame > HIGH && bowl.height < HIGH,
             "only the flame hides somebody"
         );
+        let shown = |cut| Aflame::Fire.mark(cut, bowl.height).0 > tag(Some(0.0)).0;
+        assert!(shown(None) && shown(Some(flame)));
         for _ in 0..60 {
             cover.follow(Some(bowl.height), (0.0, flame), 0.016);
         }
         assert_eq!(cover.cut, Some(bowl.height), "the bowl stays");
+        assert!(!shown(cover.cut), "the fire is out of sight");
     }
 
     #[test]
