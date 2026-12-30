@@ -33,6 +33,7 @@ function render() {
   document.querySelector('h1').textContent=t.name;
   document.querySelector('#intro').textContent=t.intro;
   document.querySelector('#status').textContent=phase==='download' ? t.download((received/1048576).toFixed(1),total ? (total/1048576).toFixed(1):'') : t[phase];
+  document.querySelector('#at-work').hidden=!['download','engine','world'].includes(phase);
   document.querySelector('#lost-title').textContent=t.lost;
   document.querySelector('#lost-copy').textContent=t.lostCopy;
   document.querySelector('#lost-again').textContent=t.lostAgain;

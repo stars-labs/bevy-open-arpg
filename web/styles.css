@@ -23,6 +23,10 @@ h1::after {content:"";display:block;width:min(300px,70%);height:1px;margin-top:1
 p {margin:0;line-height:1.6}
 #intro {color:#cfc4b1;font-size:17px;text-shadow:0 1px 8px #000}
 #status {min-height:24px;color:var(--dim);font-size:14px}
+/* The page's only thread is busy while the engine starts. This is moved by the graphics card and does not wait for it. */
+#at-work {position:relative;width:230px;height:2px;overflow:hidden;background:#2a2f38}
+#at-work::after {content:"";position:absolute;inset:0;width:45%;background:linear-gradient(90deg,transparent,#e6bd74,transparent);animation:pass 1.5s linear infinite}
+@keyframes pass {from {transform:translateX(-100%)} to {transform:translateX(230%)}}
 #cache-card,#install-card {width:100%}
 @media (orientation:portrait) {
   #loading {justify-content:flex-end;align-items:center;gap:12px;text-align:center;background:linear-gradient(0deg,var(--night) 0,rgb(7 9 13/.90) 40%,rgb(7 9 13/0) 72%),url(./title.webp) 67% 0/auto 72% no-repeat var(--night)}
@@ -36,4 +40,4 @@ p {margin:0;line-height:1.6}
   #intro {font-size:14px}
   #start {min-height:44px;font-size:16px}
 }
-@media (prefers-reduced-motion:reduce) {* {scroll-behavior:auto!important;transition:none!important}}
+@media (prefers-reduced-motion:reduce) {* {scroll-behavior:auto!important;transition:none!important} #at-work::after {animation:none;width:100%}}

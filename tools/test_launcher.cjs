@@ -51,6 +51,9 @@ const {gzipSync}=require('node:zlib');
   await page.keyboard.press('Enter');await page.waitForFunction(()=>window.fixtureStarted);
   assert(await page.locator('#loading').isVisible());
   await page.locator('[data-language="en"]').click();assert.equal(await page.locator('#status').textContent(),'Preparing the menu…');
+  // What shows that it works keeps moving while the engine has the page's only thread.
+  assert(await page.locator('#at-work').isVisible());
+  assert.deepEqual(await page.evaluate(()=>{const [pass]=document.querySelector('#at-work').getAnimations({subtree:true});return [pass.playState,...new Set(pass.effect.getKeyframes().flatMap(key=>Object.keys(key)))].filter(key=>!['offset','computedOffset','easing','composite'].includes(key));}),['running','transform']);
   assert(!requests.some(p=>p.includes('enemy.glb')),'the pack comes after the title, not before it');
   await page.screenshot({path:path.join(output,'landscape-waiting.png')});
   await page.evaluate(()=>window.finishFixture());await page.locator('#loading').waitFor({state:'hidden'});
@@ -82,7 +85,7 @@ const {gzipSync}=require('node:zlib');
   await page.locator('#lost').waitFor({state:'visible'});await stands('lost-again');await page.screenshot({path:path.join(output,'portrait-lost.png')});
   await Promise.all([page.waitForEvent('load'),page.locator('#lost-again').click()]);assert(!await page.locator('#lost').isVisible());assert.equal(await page.locator('#start-label').textContent(),'Continue');
   assert.deepEqual(errors,[]);
-  await fs.writeFile(path.join(output,'result.json'),JSON.stringify({passed:['prelaunch language persistence','the size of the download is told before','the hero of the last journey stands on the button','language during initialization','real readiness gate','the pack comes in the background from the title on','whoever sets out sees how far it is and can stop it','arrows and Enter cancel and accept the chapter','another chapter asks nothing','decode failure recovery UI','a picture that was taken away can be opened again'],requests},null,2));
-  console.log('PASS 11 launcher scenarios (fixture engine, actual HTTP/Service Worker)');
+  await fs.writeFile(path.join(output,'result.json'),JSON.stringify({passed:['prelaunch language persistence','the size of the download is told before','the hero of the last journey stands on the button','language during initialization','a sign of work that no busy page can stop','real readiness gate','the pack comes in the background from the title on','whoever sets out sees how far it is and can stop it','arrows and Enter cancel and accept the chapter','another chapter asks nothing','decode failure recovery UI','a picture that was taken away can be opened again'],requests},null,2));
+  console.log('PASS 12 launcher scenarios (fixture engine, actual HTTP/Service Worker)');
  }finally{await browser.close();await new Promise(r=>server.close(r));await fs.rm(dir,{recursive:true,force:true});}
 })().catch(e=>{console.error(e);process.exitCode=1;});
