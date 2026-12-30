@@ -35,7 +35,7 @@ What the rules are and which numbers they aim at is in [the design](docs/GAME_DE
 ## Play
 
 In the browser: <https://stars-labs.github.io/bevy-open-arpg/> (Chrome or Edge). The pack of
-the chapters is fetched once and then kept for offline play.
+the chapters is fetched once, behind the title, and then kept for offline play.
 
 On the desktop, with a current stable Rust:
 

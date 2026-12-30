@@ -32,9 +32,10 @@ pub use view::{ViewRig, follow_hero, from_screen, lens};
 
 use crate::GameState;
 use crate::actor::Body;
-use crate::chapter::{ActiveChapter, ChapterId};
+use crate::chapter::ChapterId;
+use crate::door::Bound;
 use crate::hero::Hero;
-use crate::quest::Journey;
+use crate::record::Record;
 use bevy::platform::collections::{HashMap, HashSet};
 use bevy::prelude::*;
 use bevy::tasks::{AsyncComputeTaskPool, Task, block_on, poll_once};
@@ -66,13 +67,17 @@ impl Plugin for WorldPlugin {
             .init_resource::<Trail>()
             .init_resource::<ViewRig>()
             .add_message::<Reached>()
+            .add_systems(OnEnter(GameState::Loading), survey)
             .add_systems(OnEnter(GameState::Playing), enter.in_set(WorldBuilt))
             .add_systems(OnExit(GameState::Playing), leave)
+            .add_systems(OnEnter(GameState::Menu), leave)
             .add_systems(
                 Update,
-                (stream, reach_sites, refresh_trail)
-                    .chain()
-                    .run_if(in_state(GameState::Playing)),
+                (
+                    stream.run_if(resource_exists::<Realm>),
+                    (reach_sites, refresh_trail).run_if(in_state(GameState::Playing)),
+                )
+                    .chain(),
             );
     }
 }
@@ -270,20 +275,29 @@ fn hand_on(
     }
 }
 
-/// Share of the world's surfaces and forms that has arrived; 1 when it can be entered.
-pub fn loaded(stacking: Option<&material::Stacking>, drawn: Option<&KitMeshes>) -> f32 {
+/// Share of the world's surfaces and forms and of the land around the hero that is there; 1
+/// when it can be entered.
+pub fn loaded(
+    stacking: Option<&material::Stacking>,
+    drawn: Option<&KitMeshes>,
+    realm: Option<&Realm>,
+) -> f32 {
     let surfaces = stacking.map_or(1.0, |stacking| stacking.share());
     let forms = drawn.map_or(1.0, |drawn| drawn.done as f32 / drawn.meshes.len() as f32);
-    surfaces * 0.6 + forms * 0.4
+    let squares = realm.map_or(0.0, |realm| {
+        realm.roots.len() as f32 / around(IVec2::ZERO).count() as f32
+    });
+    surfaces * 0.4 + forms * 0.3 + squares * 0.3
 }
 
 pub use material::Stacking;
 
 /// The land of the running chapter and the squares of it that are there.
 #[derive(Resource)]
-struct Realm {
+pub struct Realm {
     land: Arc<Land>,
-    small: Arc<Vec<Option<Form>>>,
+    /// Where the hero comes into it.
+    arrival: Vec2,
     roots: HashMap<IVec2, Entity>,
     coming: HashMap<IVec2, Task<Built>>,
     /// Squares whose place has been reached.
@@ -324,7 +338,7 @@ pub fn find_site(world: &World, plan: &str, from: Vec2) -> Option<Site> {
         .min_by(|a, b| a.at.distance(from).total_cmp(&b.at.distance(from)))
 }
 
-/// Whether every square of the land that was asked for is built.
+/// Whether every square of the land that was begun is built.
 #[cfg(any(test, feature = "harness"))]
 pub fn is_built(world: &World) -> bool {
     let realm = world.get_resource::<Realm>();
@@ -369,48 +383,65 @@ struct Drawing<'w> {
     fires: Option<Res<'w, fire::Fires>>,
 }
 
+impl Drawing<'_> {
+    /// The forms of what is drawn together, once all have arrived.
+    fn small(&self) -> Option<Arc<Vec<Option<Form>>>> {
+        match &self.drawn {
+            None => Some(Arc::new(vec![None; self.kit.0.len()])),
+            Some(drawn) => (drawn.done == drawn.meshes.len()).then(|| drawn.small.clone()),
+        }
+    }
+}
+
+impl Realm {
+    /// The bare land of the hero's chapter.
+    fn of(record: &Record, kit: &KitRules) -> Self {
+        let (map, seed) = (place(record.chapter), seed_of(record.chapter));
+        Self {
+            land: Arc::new(Land::new(kit.0.clone(), map, seed)),
+            arrival: record.journey.rest(map).0,
+            roots: HashMap::default(),
+            coming: HashMap::default(),
+            known: HashSet::default(),
+        }
+    }
+}
+
+/// Lays out the land of the chapter that comes next. Its squares are put up one by one behind
+/// the painting, while the last files arrive.
+fn survey(mut commands: Commands, bound: Res<Bound>, record: Res<Record>, kit: Res<KitRules>) {
+    if *bound == Bound::Chapter {
+        commands.insert_resource(Realm::of(&record, &kit));
+    }
+}
+
+/// Around whoever rises or travels the land stands at once; from outside they find it there.
 fn enter(
     mut commands: Commands,
-    chapter: Res<ActiveChapter>,
-    journey: Res<Journey>,
+    realm: Option<Res<Realm>>,
+    record: Res<Record>,
     mut ground: ResMut<Ground>,
     mut rig: ResMut<ViewRig>,
     mut drawing: Drawing,
 ) {
-    let land = Arc::new(Land::new(
-        drawing.kit.0.clone(),
-        place(chapter.0),
-        seed_of(chapter.0),
-    ));
-    let small = drawing
-        .drawn
-        .as_ref()
-        .map(|drawn| drawn.small.clone())
-        .unwrap_or_else(|| Arc::new(vec![None; drawing.kit.0.len()]));
-    let middle = chunk_of(journey.rest(land.map).0);
-    let wanted: Vec<IVec2> = around(middle).collect();
+    rig.jump();
+    if realm.is_some() {
+        return;
+    }
+    let mut realm = Realm::of(&record, &drawing.kit);
+    let small = drawing.small().expect("the forms are there");
+    let wanted: Vec<IVec2> = around(chunk_of(realm.arrival)).collect();
     let built = AsyncComputeTaskPool::get().scope(|scope| {
         for chunk in &wanted {
-            let (land, small) = (&land, &small);
+            let (land, small) = (&realm.land, &small);
             scope.spawn(async move { chunk::build(land, small, *chunk) });
         }
     });
-    ground.clear();
-    let mut roots = HashMap::default();
     for (chunk, built) in wanted.into_iter().zip(built) {
-        roots.insert(
-            chunk,
-            put_up(&mut commands, &mut ground, &mut drawing, chunk, built),
-        );
+        let root = put_up(&mut commands, &mut ground, &mut drawing, chunk, built);
+        realm.roots.insert(chunk, root);
     }
-    rig.jump();
-    commands.insert_resource(Realm {
-        land,
-        small,
-        roots,
-        coming: HashMap::default(),
-        known: HashSet::default(),
-    });
+    commands.insert_resource(realm);
 }
 
 fn leave(mut commands: Commands, realm: Option<Res<Realm>>, mut ground: ResMut<Ground>) {
@@ -429,48 +460,39 @@ fn around(middle: IVec2) -> impl Iterator<Item = IVec2> {
 /// Builds what comes near and drops what is left behind.
 fn stream(
     mut commands: Commands,
-    realm: Option<ResMut<Realm>>,
+    mut realm: ResMut<Realm>,
     hero: Query<&Transform, With<Hero>>,
     mut ground: ResMut<Ground>,
     mut drawing: Drawing,
 ) {
-    let (Some(mut realm), Ok(hero)) = (realm, hero.single()) else {
+    let Some(small) = drawing.small() else {
         return;
     };
     let realm = &mut *realm;
-    let at = hero.translation.xz();
+    let at = hero
+        .single()
+        .map_or(realm.arrival, |hero| hero.translation.xz());
     let middle = chunk_of(at);
-    let mut begun = Vec::new();
-    for chunk in around(middle) {
-        if !realm.roots.contains_key(&chunk) && !realm.coming.contains_key(&chunk) {
-            begun.push(chunk);
-            let (land, small) = (realm.land.clone(), realm.small.clone());
-            let task = async move { chunk::build(&land, &small, chunk) };
-            realm
-                .coming
-                .insert(chunk, AsyncComputeTaskPool::get().spawn(task));
-        }
-    }
-    // One square a frame is enough; the nearest first if the hero is about to enter it.
-    // Those begun just now have to wait, or it would be chance which of them is there.
-    let mut ready = None;
-    for (chunk, task) in &mut realm.coming {
-        let built = if *chunk == middle {
-            Some(block_on(task))
-        } else if begun.contains(chunk) {
-            None
-        } else {
-            block_on(poll_once(task))
-        };
-        if let Some(built) = built {
-            ready = Some((*chunk, built));
-            break;
-        }
-    }
+    // One square a frame is put up, and one is begun: in a browser all of it happens between two
+    // pictures. The hero never waits for the one they stand on.
+    let ready = if realm.roots.contains_key(&middle) {
+        let mut coming = realm.coming.iter_mut();
+        coming.find_map(|(chunk, task)| Some((*chunk, block_on(poll_once(task))?)))
+    } else {
+        Some((middle, chunk::build(&realm.land, &small, middle)))
+    };
     if let Some((chunk, built)) = ready {
         realm.coming.remove(&chunk);
         let root = put_up(&mut commands, &mut ground, &mut drawing, chunk, built);
         realm.roots.insert(chunk, root);
+    }
+    let known = |chunk: &IVec2| realm.roots.contains_key(chunk) || realm.coming.contains_key(chunk);
+    if let Some(next) = around(middle).find(|chunk| !known(chunk)) {
+        let land = realm.land.clone();
+        let task = async move { chunk::build(&land, &small, next) };
+        realm
+            .coming
+            .insert(next, AsyncComputeTaskPool::get().spawn(task));
     }
     // Half a square of patience keeps a hero at the border from building in turns.
     let far = |chunk: &IVec2| {

@@ -110,7 +110,10 @@ impl Arena {
             let mut heroes = world.query_filtered::<Entity, With<Hero>>();
             match heroes.single(world) {
                 Ok(hero) => self.hero = hero,
-                Err(_) => self.app.update(),
+                Err(_) => {
+                    self.await_land();
+                    self.app.update();
+                }
             }
         }
         panic!("no hero has come into the world");
@@ -118,7 +121,7 @@ impl Arena {
 
     /// The land is built beside the game, as fast as the machine can. Here the game waits
     /// for it, so that it arrives after the same step every time.
-    fn await_land(&self) {
+    pub fn await_land(&self) {
         while !world::is_built(self.app.world()) {
             std::thread::sleep(Duration::from_micros(100));
         }

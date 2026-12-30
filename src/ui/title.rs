@@ -11,8 +11,9 @@ use super::paint::{Fade, Feed, Scene};
 use super::parts::{Kit, gilded};
 use super::press::{Act, Front, Glows, Pick, Stops, Warms};
 use crate::GameState;
+use crate::actor::Wardrobe;
 use crate::chapter::{ActiveChapter, ChapterId};
-use crate::door::{Arrived, Bound, Curtain, Needed, open_chapter};
+use crate::door::{Arrived, Bound, Curtain, Needed, cast, open_chapter};
 use crate::hero::ClassId;
 use crate::lang::{L, Lang};
 use crate::quest::tale;
@@ -30,7 +31,10 @@ pub fn plugin(app: &mut App) {
             OnEnter(GameState::Loading),
             (hang, wait_page).after(open_chapter),
         )
-        .add_systems(OnEnter(GameState::Menu), (open_books, hang))
+        .add_systems(
+            OnEnter(GameState::Menu),
+            ((open_books, send_ahead).chain(), hang),
+        )
         .add_systems(
             Update,
             (
@@ -69,6 +73,16 @@ fn open_books(mut books: ResMut<Books>) {
     books
         .0
         .sort_by_key(|record| std::cmp::Reverse(record.order));
+}
+
+/// Whoever sets out next is most likely the one who did last. Their people are sent for while
+/// the title stands.
+fn send_ahead(books: Res<Books>, server: Res<AssetServer>, wardrobe: Option<ResMut<Wardrobe>>) {
+    let last = books.0.first().map(|book| (book.chapter, book.class));
+    let (chapter, class) = last.unwrap_or_default();
+    if let Some(mut wardrobe) = wardrobe {
+        wardrobe.make_ready(&server, &cast(chapter, class));
+    }
 }
 
 impl Books {

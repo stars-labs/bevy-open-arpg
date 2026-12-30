@@ -11,14 +11,18 @@ The rules, places, figures, fights, interface and sounds were made again from th
 - Fights: a blow lands when the blade arrives, in the shape its trail draws; every danger on the ground is marked exactly and hurts only whose feet stand in it; nobody attacks from outside the picture; packs surround instead of standing in one spot, and whoever has met you once listens and comes round the corner, but the first packs of the tale wait for one another; champions and elites carry curses one can read; those who are called fall with the one who called them; bosses have three phases, and the camera keeps both of you on the clear part of the picture.
 - Heroes: seven skills for each of the four classes, two runes for every skill, three branches of talents with a crown each; dodging has two charges.
 - Things: seven places on the body, legendary things with rules of their own, tempering and trade with a merchant in each chapter. What falls where nobody can go comes to you.
+- Ways: a click leads round walls, stones, people and foes to a place, a person, a thing on the ground or a foe; the whole visible figure counts, and so does a click shorter than a frame. On a phone a tap on the world is such a click.
+- Signs: the ground breaks open and glows where the dead will come out after a seal is taken, before they do; the announced leaps and charges of a pack come one after the other.
 - Tale: the way leads through every part of both chapters and out into the wilderness; people and enemies speak while the game goes on, each with a painted face; pages are found on the way and kept in the journal.
 - Sound: 200 sounds and seven pieces of music, made from recordings and own synthesis; the choir is VocalSet by Wilkins, Seetharaman, Wahl and Pardo, CC BY 4.0, changed.
+- Told once: the name of a place comes at the first visit and after a long time away, never in a fight; a well says that it is lit for travel and keeps its glow; a rift says what to do in the time it stays open; Escape puts an open page away before it stops the game.
 - Interface: one style in bronze and glass, with pictures instead of words and an explanation for everything one can point at; layouts for phones in both directions; the title and the choice of a hero also obey the arrow keys and Enter; Simplified Chinese and English.
 
 ### Web
-- The title starts after about 19 MB; the pack of the chapters, about 64 MB, is fetched when a descent begins, shown in megabytes, kept for the next visit and playable offline.
+- The title starts after about 17 MB; the pack of the chapters, about 36 MB, follows by itself while the title and the choice of a hero stand there, shown in megabytes, kept for the next visit and playable offline. The world is made ready behind the title as well.
+- The button of the first page says who goes on, with their level.
 - Models, figures and fonts travel compressed.
-- The language can be changed before the engine loads; the page says how much is fetched now and how much when the adventure begins, has a home-screen icon and opens full screen.
+- The language can be changed before the engine loads; the page says how much is fetched before and how much behind the title, has a home-screen icon and opens full screen.
 - Failed downloads are reported instead of an incomplete scene.
 
 ### Releases
