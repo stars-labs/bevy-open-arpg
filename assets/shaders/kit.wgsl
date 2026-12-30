@@ -6,7 +6,7 @@
     mesh_bindings::mesh,
     mesh_functions::{get_tag, get_world_from_local},
 }
-#import "shaders/world.wgsl"::{Mood, left, opened}
+#import "shaders/world.wgsl"::{Mood, left, opened, opened_on_page}
 
 #ifdef PREPASS_PIPELINE
 #import bevy_pbr::prepass_io::{FragmentOutput, VertexOutput}
@@ -37,7 +37,8 @@ fn is_back(outside: bool, kind: i32) -> bool {
 // What somebody carries has their marks in its tag and falls to ashes with them; walls and
 // roofs have none and open when they hide the hero. Trees, posts and lamps are slim enough,
 // and what reaches a man's chest is low enough: the kit adds a quarter to its kind. It takes
-// a quarter away where something wide opens whatever it is made of.
+// a quarter away where something wide opens whatever it is made of. On the page of the hero
+// nothing is slim or low enough.
 fn is_gone(tag: u32, look: f32, p: vec3<f32>, pixel: vec2<f32>) -> bool {
     let kind = i32(look + 0.5);
     if kind == SHADE {
@@ -49,7 +50,10 @@ fn is_gone(tag: u32, look: f32, p: vec3<f32>, pixel: vec2<f32>) -> bool {
     let mark = fract(look + 0.5);
     let slim = mark > 0.4 && kind != MARBLE && kind != CLOTH && (kind == BARK || kind > SLATES);
     let low = mark > 0.6 && p.y < mood.focus.w + 1.6;
-    return !slim && !low && opened(mood, p, pixel);
+    if slim || low {
+        return opened_on_page(mood, p, pixel);
+    }
+    return opened(mood, p, pixel);
 }
 
 #ifdef PREPASS_PIPELINE

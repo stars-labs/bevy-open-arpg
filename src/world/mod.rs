@@ -19,7 +19,7 @@ mod wild;
 
 #[cfg(test)]
 pub use chunk::on_foot;
-pub use fire::Burning;
+pub use fire::{Burning, FireMaterial};
 #[cfg(test)]
 pub use ground::LOW;
 pub use ground::{Ground, STEP, TALL, Trail, way_to};
@@ -92,7 +92,7 @@ impl Plugin for WorldRenderPlugin {
         app.add_plugins((
             MaterialPlugin::<material::GroundMaterial>::default(),
             MaterialPlugin::<material::KitMaterial>::default(),
-            MaterialPlugin::<fire::FireMaterial>::default(),
+            MaterialPlugin::<FireMaterial>::default(),
         ))
         .add_systems(
             Startup,

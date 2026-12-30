@@ -101,6 +101,18 @@ impl Ground {
         ground
     }
 
+    /// A piece of ground that rises towards the south: so many metres for every one.
+    #[cfg(test)]
+    pub fn slope(rise: f32) -> Self {
+        let mut chunk = GroundChunk::flat();
+        for (i, height) in chunk.heights.iter_mut().enumerate() {
+            *height = (i / SAMPLES) as f32 * STEP * rise;
+        }
+        let mut ground = Self::default();
+        ground.insert(IVec2::ZERO, chunk);
+        ground
+    }
+
     /// Fills a rectangle with something that stands in the way.
     #[cfg(test)]
     pub fn block(&mut self, low: Vec2, high: Vec2, kind: u8) {

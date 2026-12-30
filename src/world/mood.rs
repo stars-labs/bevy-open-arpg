@@ -35,6 +35,8 @@ pub struct Mood {
 pub const MOON: Vec3 = Vec3::new(-0.02, 0.72, -0.69);
 /// Share of the way to the next mood that is walked in a second.
 const GLIDE: f32 = 1.1;
+/// How wide everything opens before the hero on their page: wider than the picture.
+const WHOLE: f32 = 9.0;
 
 type Rgb = [f32; 3];
 
@@ -206,7 +208,7 @@ pub fn set_mood(
 
     let mut mood = light.mood;
     mood.focus.x = rig.distance();
-    mood.focus.y = iris.hero.open;
+    mood.focus.y = iris.hero.open.max(rig.nearness() * WHOLE);
     mood.boss = iris.boss.feet.extend(iris.boss.open);
     mood.focus.w = stand.y;
     mood.depths = rig.hero().extend(mood.depths.x).wxyz();

@@ -34,8 +34,8 @@ struct Mood {
     haze: vec4<f32>,
     // Mist: height of its floor, how fast it thins out upwards, drift in x and z.
     air: vec4<f32>,
-    // Metres from the camera to the hero, how far walls before them are opened, wetness, height
-    // the hero stands on.
+    // Metres from the camera to the hero, how far walls before them are opened (wider than
+    // `PAGE` while the hero is looked at on their own page), wetness, height the hero stands on.
     focus: vec4<f32>,
     // Colour of dust or moss on ledges; w = how much of it.
     ledge: vec4<f32>,
@@ -164,6 +164,10 @@ const IRIS: vec2<f32> = vec2(3.4, 2.5);
 const FOOT: f32 = 0.45;
 // Metres before somebody from which on something is in the way.
 const NEAR: f32 = 0.3;
+// Opened wider than this it is the hero's own page: there everything before them opens, whatever
+// it is, from their middle on and down to their soles.
+const PAGE: f32 = 1.6;
+const SOLE: f32 = 0.06;
 // Metres from the feet of a boss to the middle of its body.
 const WAIST: f32 = 1.6;
 
@@ -178,20 +182,24 @@ fn sieve(pixel: vec2<f32>) -> f32 {
     return fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715))));
 }
 
-// Somebody who is seen through an opening: the middle of their body, the height they stand on,
-// and how far it is open.
+// Somebody who is seen through an opening: the middle of their body, the height below which and
+// the metres before them up to which everything stays, and how far it is open.
 struct Seen {
     heart: vec3<f32>,
-    level: f32,
+    foot: f32,
+    near: f32,
     wide: f32,
 }
 
 fn hero_seen(mood: Mood) -> Seen {
-    return Seen(mood.depths.yzw, mood.focus.w, mood.focus.y);
+    let page = mood.focus.y > PAGE;
+    let foot = mood.focus.w + select(FOOT, SOLE, page);
+    return Seen(mood.depths.yzw, foot, select(NEAR, 0.0, page), mood.focus.y);
 }
 
 fn boss_seen(mood: Mood) -> Seen {
-    return Seen(mood.boss.xyz + vec3(0.0, WAIST, 0.0), mood.boss.y, mood.boss.w);
+    let foot = mood.boss.y + FOOT;
+    return Seen(mood.boss.xyz + vec3(0.0, WAIST, 0.0), foot, NEAR, mood.boss.w);
 }
 
 // How much of an opening the eye meets on its way to a point.
@@ -205,7 +213,13 @@ fn aperture(seen: Seen, p: vec3<f32>) -> f32 {
 }
 
 fn hides(seen: Seen, p: vec3<f32>) -> bool {
-    return seen.wide > 0.02 && p.y > seen.level + FOOT && dot(seen.heart.xz - p.xz, ahead()) > NEAR;
+    return seen.wide > 0.02 && p.y > seen.foot && dot(seen.heart.xz - p.xz, ahead()) > seen.near;
+}
+
+// What is too slim or too low to hide anybody in the play stands in the way on the page.
+fn opened_on_page(mood: Mood, p: vec3<f32>, pixel: vec2<f32>) -> bool {
+    let hero = hero_seen(mood);
+    return hero.wide > PAGE && hides(hero, p) && aperture(hero, p) > sieve(pixel);
 }
 
 fn opened(mood: Mood, p: vec3<f32>, pixel: vec2<f32>) -> bool {
@@ -236,8 +250,8 @@ fn broken(mood: Mood, p: vec3<f32>) -> Break {
         seen = boss;
     }
     let way = normalize(view.world_position.xyz - p + vec3(1e-4));
-    let over = (seen.level + FOOT - p.y) / max(way.y, 0.05);
-    let beside = (NEAR - dot(seen.heart.xz - p.xz, ahead())) / max(-dot(way.xz, ahead()), 0.05);
+    let over = (seen.foot - p.y) / max(way.y, 0.05);
+    let beside = (seen.near - dot(seen.heart.xz - p.xz, ahead())) / max(-dot(way.xz, ahead()), 0.05);
     let far = p + way * max(max(over, beside), 0.0);
     if over > beside {
         return Break(far, vec3(0.0, 1.0, 0.0));

@@ -152,6 +152,11 @@ impl ViewRig {
         distance
     }
 
+    /// How far it has come close to the hero for their page, 0 to 1.
+    pub fn nearness(&self) -> f32 {
+        self.stay.as_ref().map_or(0.0, Stay::share)
+    }
+
     /// How far it has turned away from the hero to show another place, 0 to 1.
     pub fn away(&self) -> f32 {
         let elsewhere = |glance: &&Glance| glance.at.distance(self.hero) > 3.0;
