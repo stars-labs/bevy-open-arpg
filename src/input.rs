@@ -237,3 +237,105 @@ pub fn on_ground(ground: &Ground, ray: Ray3d) -> Option<Vec3> {
     let point = ray.get_point(far);
     Some(point.with_y(ground.height(point.xz())))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy::input::ButtonState::{Pressed, Released};
+    use bevy::input::gamepad::{GamepadConnection, GamepadConnectionEvent};
+    use bevy::input::gamepad::{RawGamepadButtonChangedEvent, RawGamepadEvent};
+    use bevy::input::keyboard::{Key, KeyboardInput, NativeKey};
+    use bevy::input::mouse::MouseButtonInput;
+    use bevy::state::app::StatesPlugin;
+
+    /// What was wanted in a frame between whose beginning and end all of it happened, and in the
+    /// one after it.
+    fn wanted(app: &mut App) -> [Intent; 2] {
+        [(); 2].map(|()| {
+            app.update();
+            app.world().resource::<Intent>().clone()
+        })
+    }
+
+    #[test]
+    fn a_press_that_is_shorter_than_a_frame_counts() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin, bevy::input::InputPlugin))
+            .init_state::<GameState>()
+            .init_resource::<Ground>()
+            .add_plugins(InputPlugin);
+        let window = app.world_mut().spawn((Window::default(), PrimaryWindow));
+        let window = window.id();
+        type Sign = fn(&Intent) -> bool;
+
+        let keys: [(KeyCode, Sign); 9] = [
+            (key::SKILLS[0], |own| {
+                own.skills[0].new && own.skills[0].held
+            }),
+            (key::SKILLS[1], |own| {
+                own.skills[1].new && own.skills[1].held
+            }),
+            (key::SKILLS[2], |own| {
+                own.skills[2].new && own.skills[2].held
+            }),
+            (key::GREAT, |own| own.ultimate.new && own.ultimate.held),
+            (key::EVADE, |own| own.evade),
+            (key::FLASK, |own| own.potion),
+            (key::USE, |own| own.interact),
+            (KeyCode::KeyW, |own| own.walk != Vec2::ZERO),
+            (KeyCode::ArrowLeft, |own| own.walk != Vec2::ZERO),
+        ];
+        for (key_code, sign) in keys {
+            for state in [Pressed, Released] {
+                app.world_mut().write_message(KeyboardInput {
+                    key_code,
+                    logical_key: Key::Unidentified(NativeKey::Unidentified),
+                    state,
+                    text: None,
+                    repeat: false,
+                    window,
+                });
+            }
+            assert_eq!(wanted(&mut app).each_ref().map(sign), [true, false]);
+        }
+
+        let buttons: [(MouseButton, Sign); 2] = [
+            (MouseButton::Left, |own| own.main.new && own.main.held),
+            (MouseButton::Right, |own| own.strike.new && own.strike.held),
+        ];
+        for (button, sign) in buttons {
+            for state in [Pressed, Released] {
+                app.world_mut().write_message(MouseButtonInput {
+                    button,
+                    state,
+                    window,
+                });
+            }
+            assert_eq!(wanted(&mut app).each_ref().map(sign), [true, false]);
+        }
+
+        let pad = app.world_mut().spawn_empty().id();
+        let there = GamepadConnection::Connected {
+            name: String::new(),
+            vendor_id: None,
+            product_id: None,
+        };
+        app.world_mut()
+            .write_message(GamepadConnectionEvent::new(pad, there));
+        app.update();
+        let buttons: [(GamepadButton, Sign); 4] = [
+            (GamepadButton::West, |own| own.strike.new && own.strike.held),
+            (GamepadButton::North, |own| own.skills[0].new),
+            (GamepadButton::East, |own| own.evade),
+            (GamepadButton::South, |own| own.interact),
+        ];
+        for (button, sign) in buttons {
+            for value in [1.0, 0.0] {
+                let event = RawGamepadButtonChangedEvent::new(pad, button, value);
+                app.world_mut()
+                    .write_message(RawGamepadEvent::Button(event));
+            }
+            assert_eq!(wanted(&mut app).each_ref().map(sign), [true, false]);
+        }
+    }
+}
