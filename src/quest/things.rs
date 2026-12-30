@@ -575,6 +575,7 @@ pub fn rouse(
             ground: &ground,
             trail: &trail,
             reach: 5.0,
+            by: None,
         };
         around.emerge(&mut commands, &mut dice, roused.who, place, &mut emerged);
     }

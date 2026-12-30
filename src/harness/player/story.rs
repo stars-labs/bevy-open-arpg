@@ -109,12 +109,14 @@ impl Story<'_> {
     }
 
     fn clear(&self, pack: &Pack) -> Option<Next> {
-        if self.at.distance(pack.at()) > 5.0 {
+        let number = number_of(self.chapter, pack.name());
+        // Whoever has left the place has met the hero, and has to be searched.
+        let astray = |foe: &Enemy| foe.pack == number && foe.at.distance(pack.at()) > 8.0;
+        if self.at.distance(pack.at()) > 5.0 && !self.foes.iter().any(astray) {
             let great = pack.members().iter().any(|id| is_boss(id));
             return Some((Errand::Go(pack.at()), great));
         }
-        // They stood here once: whoever is left has to be searched.
-        self.search(number_of(self.chapter, pack.name()))
+        self.search(number)
     }
 
     fn search(&self, number: u32) -> Option<Next> {

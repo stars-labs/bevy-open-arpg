@@ -13,7 +13,7 @@ pub use mind::{Alarm, Mind};
 use crate::GameState;
 use crate::actor::{Act, ActSet, Body, Looks, Marks, Posture};
 use crate::chapter::{ActiveChapter, ChapterId};
-use crate::combat::{BlowSet, Hurt, Power, Side, Swing, Vitals};
+use crate::combat::{Blow, BlowSet, Hurt, Kind, Power, Side, Swing, Vitals};
 use crate::dice::Dice;
 use crate::hero::{Growth, Hero};
 use crate::lang::L;
@@ -86,6 +86,11 @@ pub struct Called {
     pub level: u32,
 }
 
+/// Came at somebody's call, and falls when the caller falls: nobody has to search for the last
+/// of them behind a wall.
+#[derive(Component, Clone, Copy, Debug)]
+struct Minion(Entity);
+
 /// Somebody has come out of the ground here; for pictures and sounds.
 #[derive(Message, Clone, Copy, Debug)]
 pub struct Emerged(pub Vec3);
@@ -127,7 +132,7 @@ impl Plugin for FoePlugin {
                     )
                         .chain()
                         .before(ActSet),
-                    (fall, curse::last_words, answer, crumble)
+                    (fall, let_go, curse::last_words, answer, crumble)
                         .chain()
                         .after(BlowSet),
                     (curse::work, mind::ring).after(BlowSet),
@@ -160,6 +165,8 @@ pub struct Around<'a> {
     pub trail: &'a Trail,
     /// How far from the middle.
     pub reach: f32,
+    /// At whose call.
+    pub by: Option<Entity>,
 }
 
 impl Around<'_> {
@@ -189,6 +196,9 @@ impl Around<'_> {
             let one = spawn(commands, dice, self.ground, id, own);
             let mind = Mind::called(foe_kind(id).1, at, dice);
             commands.entity(one).insert(mind);
+            if let Some(by) = self.by {
+                commands.entity(one).insert(Minion(by));
+            }
             emerged.write(Emerged(self.ground.place(at)));
         }
     }
@@ -458,6 +468,30 @@ fn fall(
     }
 }
 
+fn let_go(
+    mut slain: MessageReader<Slain>,
+    mut blows: MessageWriter<Blow>,
+    minions: Query<(Entity, &Minion, &Vitals)>,
+) {
+    for fallen in slain.read() {
+        for (one, minion, vitals) in &minions {
+            if minion.0 == fallen.body && !vitals.dead {
+                blows.write(Blow {
+                    by: None,
+                    to: one,
+                    damage: (vitals.life + vitals.barrier) * 4.0,
+                    kind: Kind::Bone,
+                    crit: false,
+                    push: Vec2::ZERO,
+                    shake: 0.0,
+                    gift: default(),
+                    source: default(),
+                });
+            }
+        }
+    }
+}
+
 /// A big one is heard over everybody else, and those it calls come from the edge of the fight.
 fn answer(
     mut commands: Commands,
@@ -486,6 +520,7 @@ fn answer(
             ground: &ground,
             trail: &trail,
             reach: 6.5,
+            by: Some(call.by),
         };
         around.emerge(
             &mut commands,

@@ -1,7 +1,7 @@
 //! Enemies on a flat field: do they behave like a pack?
 
 use super::mind::State;
-use super::{Foe, Mind, Role, kinds};
+use super::{Curse, Foe, Mind, Role, kinds};
 use crate::GameState;
 use crate::actor::{Act, Body};
 use crate::arena::Arena;
@@ -317,6 +317,33 @@ fn whoever_is_called_comes_out_on_the_heros_side_of_the_walls() {
     assert_eq!(spots.len(), 3);
     let inside = |at: &Vec2| at.abs().max_element() < 5.0;
     assert!(spots.iter().all(inside), "behind the walls: {spots:?}");
+}
+
+#[test]
+fn whoever_was_called_falls_with_the_caller() {
+    let living = |arena: &mut Arena| {
+        let world = arena.app.world_mut();
+        let mut foes = world.query_filtered::<&Vitals, With<Foe>>();
+        foes.iter(world).filter(|vitals| !vitals.dead).count()
+    };
+    for id in ["vhal", "brute"] {
+        let mut arena = patient(Ground::flat(2));
+        let caller = arena.foe(id, Vec2::new(0.0, 6.0), 1);
+        let other = arena.foe("skeleton", Vec2::new(3.0, 8.0), 1);
+        if id == "brute" {
+            let curses = [Some(Curse::Raiser), None];
+            arena.change::<Foe>(caller, |foe| foe.curses = curses);
+        }
+        arena.run(1.0);
+        let before = living(&mut arena);
+        arena.change::<Vitals>(caller, |vitals| vitals.life = vitals.most * 0.45);
+        arena.run(0.5);
+        assert_eq!(living(&mut arena), before + 3, "{id} calls three");
+        arena.strike_down(|foe| foe.id == id);
+        arena.run(0.2);
+        assert_eq!(living(&mut arena), before - 1, "the others stay");
+        assert!(!arena.get::<Vitals>(other).dead);
+    }
 }
 
 #[test]

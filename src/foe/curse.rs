@@ -1,6 +1,6 @@
 //! What sets champions and elites apart from the others of their kind.
 
-use super::{Foe, Place, Rank, Slain, spawn};
+use super::{Around, Emerged, Foe, Place, Rank, Slain};
 use crate::combat::{Attack, Blast, Gift, Kind, Payload, Power, Side, Source, Vitals, Zone};
 use crate::dice::Dice;
 use crate::lang::L;
@@ -135,6 +135,7 @@ pub fn work(
     mut dice: ResMut<Dice>,
     ground: Res<Ground>,
     trail: Res<Trail>,
+    mut emerged: MessageWriter<Emerged>,
     mut cursed: Query<Cursed>,
 ) {
     let dt = time.delta_secs();
@@ -159,19 +160,22 @@ pub fn work(
         }
         if foe.has(Curse::Raiser) && !bearing.called && vitals.share() < 0.5 {
             bearing.called = true;
-            let begin = dice.between(0.0, std::f32::consts::TAU);
-            for i in 0..3 {
-                let way = Vec2::from_angle(begin + i as f32 * std::f32::consts::TAU / 3.0);
-                let place = Place {
-                    at: trail.free_near(&ground, at + way * 2.4, 0.4),
-                    level: foe.level,
-                    pack: foe.pack,
-                    facing: way.x.atan2(way.y),
-                    rank: Rank::Common,
-                };
-                let helper = foe.kind.helper.unwrap_or("skeleton");
-                spawn(&mut commands, &mut dice, &ground, helper, place);
-            }
+            let helper = foe.kind.helper.unwrap_or("skeleton");
+            let place = Place {
+                at,
+                level: foe.level,
+                pack: foe.pack,
+                facing: 0.0,
+                rank: Rank::Common,
+            };
+            let around = Around {
+                ground: &ground,
+                trail: &trail,
+                reach: 2.4,
+                by: Some(entity),
+            };
+            let three = [helper; 3].map(String::from);
+            around.emerge(&mut commands, &mut dice, &three, place, &mut emerged);
         }
     }
 }

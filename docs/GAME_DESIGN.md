@@ -27,7 +27,7 @@ Evading has two charges and passes through blows. Four flasks: a well fills them
 
 ## Enemies
 
-A pack has roles, not only numbers: fighters that hold the front in a ring of places instead of a clump, prowlers that circle, shooters that keep a line, heavies with a long wind-up that breaks a careless hero. Champions and elites carry one or two curses that can be read from their light and answered by moving. Bosses have three phases, each with a new pattern, and lines of their own. Only so many attack at once; the rest wait where they can be seen. Whoever has met the hero listens from then on and comes round the corner, so that the last guard of a seal does not have to be searched for. `src/foe/`, `foes.ron`.
+A pack has roles, not only numbers: fighters that hold the front in a ring of places instead of a clump, prowlers that circle, shooters that keep a line, heavies with a long wind-up that breaks a careless hero. Champions and elites carry one or two curses that can be read from their light and answered by moving. Bosses have three phases, each with a new pattern, and lines of their own. Only so many attack at once; the rest wait where they can be seen. Whoever has met the hero listens from then on and comes round the corner, and those who were called into a fight fall with the one who called them, so that the last guard of a seal does not have to be searched for. `src/foe/`, `foes.ron`.
 
 ## Things
 
