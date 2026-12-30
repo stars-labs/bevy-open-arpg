@@ -266,12 +266,18 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
             if r > 1.0 {
                 return vec4(0.0);
             }
-            let rim = pow(r, 5.0) * smoothstep(1.0, 0.95, r);
-            let flow = cells(vec2(atan2(q.y, q.x) * 1.9, r * r * 3.0 - t * 0.35) + seed * 9.0);
-            let net = smoothstep(0.10, 0.0, flow.x) * smoothstep(0.35, 0.95, r);
-            let gleam = smoothstep(0.55, 0.0, length(q - vec2(-0.45, 0.5)));
-            let a = rim + net * 0.35 + gleam * 0.12;
-            return vec4(c * a * (0.75 + 0.5 * flow.y), a * cover);
+            // A ball that is seen through in its middle and bright where one looks along its skin.
+            // The skin turns; it has seams, some of its fields flash, and light runs over it.
+            let deep = sqrt(1.0 - r * r);
+            let along = pow(1.0 - deep, 2.4) * smoothstep(1.0, 0.965, r);
+            let skin = vec2(atan2(q.x, deep) + t * 0.25, asin(q.y));
+            let field = cells(skin * vec2(2.4, 3.0) + seed * 9.0);
+            let flash = pow(0.5 + 0.5 * sin(t * 2.3 + field.y * 40.0), 14.0);
+            let seam = smoothstep(0.085, 0.0, field.x) * (0.10 + 0.70 * along + 0.55 * flash);
+            let run = smoothstep(0.55, 0.92, noise(vec2(skin.x * 2.0 + q.y * 1.7, skin.y * 7.0 - t * 0.8) + seed * 23.0));
+            let gleam = pow(max(dot(vec3(q, deep), vec3(-0.45, 0.62, 0.64)), 0.0), 30.0);
+            let a = along * 1.3 + seam + (run * 0.24 + flash * 0.05) * (0.25 + along) + gleam * 0.4;
+            return vec4(c * a, saturate(a) * cover);
         }
         // A wave cut by a blade: a crescent that tears at its ends.
         case 10: {
