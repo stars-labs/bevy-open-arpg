@@ -17,6 +17,11 @@ const TURNS: [usize; 2] = [2, 2];
 const CROWD: (usize, [usize; 2]) = (6, [4, 3]);
 /// Where those wait whose turn it is not.
 const RING: f32 = 3.5;
+/// Seconds between two blows that are announced on the ground: whoever leaps out of the way of
+/// one sees the next. Only those of a boss have their own time.
+const APART: f32 = 0.9;
+/// Seconds in which those who come out of the ground look round before they join the fight.
+const COMES_TO: f32 = 0.6;
 /// Seconds without a sight of the hero until a foe gives up.
 const PATIENCE: f32 = 7.0;
 /// Farther from home than this nobody follows, and whoever has turned back does not turn
@@ -80,7 +85,7 @@ impl Mind {
     /// Of somebody who is called into a fight.
     pub fn called(kind: &FoeKind, home: Vec2, dice: &mut Dice) -> Self {
         let mut own = Self::new(kind, home, dice);
-        own.startle(0.0);
+        own.startle(COMES_TO);
         own
     }
 
@@ -263,18 +268,20 @@ pub fn take_turns(
     }
 }
 
-/// The attack to use now from this distance, if any. `bare` says whether someone within a
-/// radius lacks a ward.
+/// The attack to use now from this distance, if any. `loud` says whether it may be one that is
+/// announced, `bare` whether someone within a radius lacks a ward.
 fn choose(
     kind: &'static FoeKind,
     mind: &Mind,
     distance: f32,
     life: f32,
+    loud: bool,
     bare: impl Fn(f32) -> bool,
     dice: &mut Dice,
 ) -> Option<(usize, &'static FoeAttack)> {
     let weights = kind.attacks.iter().zip(&mind.ready).map(|(attack, wait)| {
         let fits = *wait <= 0.0
+            && (loud || !attack.attack.tell)
             && distance >= attack.near.0
             && distance <= attack.near.1
             && life >= attack.life.0
@@ -310,11 +317,13 @@ pub fn decide(
     hero: Query<(Entity, &Transform, &Vitals, &Body), (With<Hero>, Without<Foe>)>,
     spirits: Query<(Entity, &Spirit, &Vitals, &Body, &Transform), Without<Foe>>,
     mut foes: Query<Fighter>,
+    mut announced: Local<f32>,
 ) {
     let Ok((hero, hero_place, hero_vitals, hero_body)) = hero.single() else {
         return;
     };
     let dt = time.delta_secs().min(0.05);
+    *announced -= dt;
     let hero = (hero, hero_place.translation.xz(), hero_body.radius);
     let lures = lures(spirits.iter());
     let crowd: Vec<(Entity, Vec2, f32, bool)> = foes
@@ -405,6 +414,7 @@ pub fn decide(
                 &mind,
                 gap,
                 vitals.share(),
+                kind.role == Role::Boss || *announced <= 0.0,
                 |radius| {
                     let near = |spot: Vec2| spot.distance(at) < radius;
                     let mut others = crowd.iter().filter(|other| other.0 != entity);
@@ -425,6 +435,9 @@ pub fn decide(
                 chosen.attack.what,
                 What::Strike(_) | What::Rush { .. } | What::Leap { .. }
             );
+            if chosen.attack.tell && kind.role != Role::Boss {
+                *announced = APART;
+            }
             let mut attack = chosen.attack.clone();
             for curse in foe.curses.iter().flatten() {
                 curse.mark(&mut attack);

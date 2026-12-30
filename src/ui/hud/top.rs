@@ -8,6 +8,7 @@ use crate::lang::{L, Lang};
 use crate::quest::{Advanced, Journey, Near, RiftNews, Thing, Torn, Used, tale};
 use crate::ui::hud::bar::Tide;
 use crate::ui::hud::map::{Atlas, name_of};
+use crate::ui::hud::say::Whisper;
 use crate::ui::hud::{Hud, Shown};
 use crate::ui::look::{
     BLOOD, BONE, COLD, DIM, EMBER, Fill, Form, GOLD, Ink, Look, TEAL, around, column, haze, middle,
@@ -480,6 +481,7 @@ fn listen(
     mut rifts: MessageReader<RiftNews>,
     mut used: MessageReader<Used>,
     atlas: Res<Atlas>,
+    mut whispers: MessageWriter<Whisper>,
     mut heralds: ResMut<Heralds>,
 ) {
     for risen in risen.read() {
@@ -492,10 +494,20 @@ fn listen(
         });
     }
     for used in used.read() {
-        if used.first && matches!(used.thing, Thing::Well) {
-            let map = place(chapter.0);
-            let name = name_of(chapter.0, map, used.at.xz(), &atlas.sites);
-            heralds.0.push_back(News::Lit(name.get().to_string()));
+        match used.thing {
+            Thing::Well if used.first => {
+                let map = place(chapter.0);
+                let name = name_of(chapter.0, map, used.at.xz(), &atlas.sites);
+                heralds.0.push_back(News::Lit(name.get().to_string()));
+            }
+            Thing::Seal { rouses, .. } if !rouses.is_empty() => {
+                let words = L(
+                    "封印之下，亡者正在醒来",
+                    "The dead under the seal are waking",
+                );
+                whispers.write(Whisper(words.get().to_string(), BLOOD));
+            }
+            _ => {}
         }
     }
     for _ in advanced.read() {

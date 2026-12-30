@@ -2,7 +2,7 @@
 
 use super::rift::Torn;
 use super::tale::{Gift, Thing, tale};
-use super::things::{Awakened, Usable, Used, Waking};
+use super::things::{Awakened, Roused, Usable, Used, Waking};
 use super::{Journey, RiftNews};
 use crate::chapter::{ActiveChapter, ChapterId};
 use crate::combat::Kind;
@@ -640,15 +640,44 @@ fn burst(fx: &mut Fx, at: Vec3, light: Vec3, count: usize) {
     fx.star(at, 1.6, light * 1.6);
 }
 
-/// The ground before a boss breaks out of it.
+/// The ground before somebody breaks out of it.
 pub fn stir(
     time: Res<Time>,
     chapter: Res<ActiveChapter>,
     mut fx: Fx,
     waking: Query<(&Waking, &Transform)>,
+    roused: Query<&Roused>,
 ) {
     let dt = time.delta_secs();
     let hue = hue_here(&chapter);
+    for roused in &roused {
+        let near = roused.nearing();
+        for spot in &roused.spots {
+            let at = fx.ground.place(*spot);
+            fx.marks.show(
+                Mark::round(Sign::Seal, *spot, 1.3)
+                    .light(hue.body * near)
+                    .cover(near),
+            );
+            fx.motes.show(
+                Mote::new(Form::Pillar, at)
+                    .size(0.15 + near * 0.35, 0.15 + near * 0.35)
+                    .tall(1.0 + near * 1.6)
+                    .light(hue.body * near * 0.8, hue.body * near * 0.8),
+            );
+            fx.flashes
+                .glow(at + Vec3::Y * 0.6, hue.lamp, 380_000.0 * near, 5.0);
+            if fx.motes.dice.chance(dt * 22.0 * near) {
+                let from = at + flat(fx.motes.dice.spot(1.1));
+                fx.motes.add(rising(from, hue.body, 1.8));
+            }
+            if fx.motes.dice.chance(dt * 8.0 * near) {
+                fx.rubble(at, 0.6, 1, 1.6);
+                fx.dust(at, 0.9, 1);
+            }
+            fx.shake(at, dt * 0.5 * near);
+        }
+    }
     for (waking, place) in &waking {
         let at = place.translation;
         let near = waking.nearing();

@@ -318,6 +318,7 @@ pub struct Hands<'w, 's> {
     dice: ResMut<'w, Dice>,
     luck: ResMut<'w, Luck>,
     ground: ResMut<'w, Ground>,
+    trail: Res<'w, Trail>,
     record: ResMut<'w, Record>,
     page: ResMut<'w, NextState<Page>>,
     state: ResMut<'w, NextState<GameState>>,
@@ -427,9 +428,17 @@ pub fn make_use(
         }
         Thing::Seal { rouses, .. } => {
             if !rouses.is_empty() {
+                let around = foe::Around {
+                    ground: &world.ground,
+                    trail: &world.trail,
+                    reach: 5.0,
+                    by: None,
+                };
+                let spots = around.spots(&mut world.dice, at.xz(), rouses.len());
                 world.commands.spawn((
                     Roused {
                         who: rouses,
+                        spots,
                         left: STIR,
                         level,
                     },
@@ -550,12 +559,22 @@ impl Hoard {
 #[derive(Component)]
 pub struct Roused {
     who: &'static [String],
+    /// Where each of them comes out; the ground breaks open there before.
+    pub spots: Vec<Vec2>,
     left: f32,
     level: u32,
 }
 
-/// Seconds from the taking of a seal to those it rouses: the dark comes first.
-const STIR: f32 = 1.4;
+impl Roused {
+    /// How near their moment is, 0 to 1.
+    pub fn nearing(&self) -> f32 {
+        1.0 - self.left / STIR
+    }
+}
+
+/// Seconds from the taking of a seal to those it rouses: the dark comes first, then the ground
+/// breaks, and there is time to step out from between the places.
+const STIR: f32 = 2.6;
 /// They fight together.
 pub(super) const ROUSED_PACK: u32 = super::BOSS_PACK + 2;
 
@@ -584,10 +603,11 @@ pub fn rouse(
         let around = foe::Around {
             ground: &ground,
             trail: &trail,
-            reach: 5.0,
+            reach: 0.0,
             by: None,
         };
-        around.emerge(&mut commands, &mut dice, roused.who, place, &mut emerged);
+        let (who, spots) = (roused.who, &roused.spots);
+        around.come_out(&mut commands, &mut dice, who, spots, place, &mut emerged);
     }
 }
 

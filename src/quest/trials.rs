@@ -2,7 +2,7 @@
 
 use super::tale::Placing;
 use super::*;
-use crate::arena::Arena;
+use crate::arena::{Arena, STEP};
 use crate::chapter::ChapterId;
 use crate::dice::Dice;
 use crate::hero::{Arsenal, ClassId, Growth, Slot, needed};
@@ -132,6 +132,59 @@ fn the_story_leads_everywhere_on_foot_and_without_a_long_way_round() {
             }
         }
         assert!(long.is_empty(), "{chapter:?}: {long:?}");
+    }
+}
+
+#[test]
+fn the_ground_breaks_open_before_the_dead_come_out_of_it() {
+    let roused = |arena: &mut Arena| -> Vec<Vec2> {
+        let world = arena.app.world_mut();
+        let mut foes = world.query::<(&Foe, &Vitals, &Transform)>();
+        let ours = foes.iter(world);
+        ours.filter(|(foe, own, _)| foe.pack == things::ROUSED_PACK && own.life > 0.0)
+            .map(|(_, _, place)| place.translation.xz())
+            .collect()
+    };
+    for chapter in ChapterId::ALL {
+        let mut arena = Arena::on_map(ClassId::Warden, 5, chapter, 7);
+        arena.get_up();
+        arena.change::<Vitals>(arena.hero, |own| own.elusive = f32::INFINITY);
+        let mut seals = 0;
+        for placing in &tale(chapter).things {
+            let Thing::Seal { guard, rouses, .. } = &placing.what else {
+                continue;
+            };
+            if rouses.is_empty() {
+                continue;
+            }
+            seals += 1;
+            beat(&mut arena, guard);
+            go_and_use(&mut arena, placing.at);
+            let world = arena.app.world_mut();
+            let shown = world.query::<&things::Roused>().iter(world).next();
+            let spots = shown.expect("the ground stirs").spots.clone();
+            assert_eq!(spots.len(), rouses.len());
+            let mut time = 0.0;
+            while roused(&mut arena).is_empty() {
+                arena.step();
+                time += STEP;
+                assert!(time < 5.0, "nobody comes out at {}", placing.at);
+            }
+            assert!(time > 1.8, "{}: they come after {time:.1} s", placing.at);
+            let there = roused(&mut arena);
+            assert_eq!(there.len(), spots.len());
+            for at in &there {
+                let near = spots.iter().any(|spot| spot.distance(*at) < 0.7);
+                assert!(
+                    near,
+                    "{}: one comes out at {at} beside {spots:?}",
+                    placing.at
+                );
+            }
+            arena.strike_down(|_| true);
+            arena.run(0.5);
+        }
+        assert!(seals > 0, "no seal of {chapter:?} rouses anybody");
     }
 }
 
