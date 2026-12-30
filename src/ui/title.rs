@@ -75,6 +75,15 @@ impl Books {
     fn of(&self, class: ClassId) -> Option<&Record> {
         self.0.iter().find(|record| record.class == class)
     }
+
+    /// What leads this hero into the play: the way so far, or a new one.
+    pub fn next(&self, class: ClassId) -> Wish {
+        if self.of(class).is_some() {
+            Wish::Resume(class)
+        } else {
+            Wish::Begin(class)
+        }
+    }
 }
 
 /// A painting that lives, and the pictures it needs for that.
@@ -572,10 +581,7 @@ fn classes(root: &mut ChildSpawnerCommands, open: &Open) {
     let form = &kit.form;
     let (tall, touch) = (form.tall(), form.touch);
     let size = form.size;
-    let picked = match open.desk.pick {
-        Pick::Class(class) => class,
-        _ => ClassId::default(),
-    };
+    let picked = open.desk.class();
     // Night over the painting: the four stand in front of it.
     root.spawn((
         spot(0.0, 0.0, size.x, size.y),
@@ -737,19 +743,18 @@ fn classes(root: &mut ChildSpawnerCommands, open: &Open) {
             kit.of(170.0, 78.0),
             true,
         );
-        let begin = Act::Wish(Wish::Begin(picked));
-        if let Some(book) = book {
+        let mut on = L("启程", "Set Out");
+        if book.is_some() {
             let sure = L(
                 "这位英雄的旅程将被新的取代。",
                 "The way of this hero so far will be replaced by a new one.",
             );
-            let anew = Act::Ask(Box::new(begin), sure);
+            let anew = Act::Ask(Box::new(Act::Wish(Wish::Begin(picked))), sure);
             kit.button(r, L("重新启程", "Start Anew").get(), anew, wide, true);
-            let on = Act::Wish(Wish::Resume(book.class));
-            kit.button(r, L("继续", "Continue").get(), on, wide, true);
-        } else {
-            kit.button(r, L("启程", "Set Out").get(), begin, wide, true);
+            on = L("继续", "Continue");
         }
+        let next = Act::Wish(open.books.next(picked));
+        kit.button(r, on.get(), next, wide, true);
     });
 }
 

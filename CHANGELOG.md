@@ -13,7 +13,7 @@ The rules, places, figures, fights, interface and sounds were made again from th
 - Things: seven places on the body, legendary things with rules of their own, tempering and trade with a merchant in each chapter. What falls where nobody can go comes to you.
 - Tale: the way leads through every part of both chapters and out into the wilderness; people and enemies speak while the game goes on, each with a painted face; pages are found on the way and kept in the journal.
 - Sound: 200 sounds and seven pieces of music, made from recordings and own synthesis; the choir is VocalSet by Wilkins, Seetharaman, Wahl and Pardo, CC BY 4.0, changed.
-- Interface: one style in bronze and glass, with pictures instead of words and an explanation for everything one can point at; layouts for phones in both directions; Simplified Chinese and English.
+- Interface: one style in bronze and glass, with pictures instead of words and an explanation for everything one can point at; layouts for phones in both directions; the title and the choice of a hero also obey the arrow keys and Enter; Simplified Chinese and English.
 
 ### Web
 - The title starts after about 19 MB; the pack of the chapters, about 64 MB, is fetched when a descent begins, shown in megabytes, kept for the next visit and playable offline.

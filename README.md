@@ -58,6 +58,7 @@ with Nix, `nix develop` brings them all.
 | Way home | T | – | on the map |
 | Hero, skills, journal and map | I, K, J, M | – | signs at the upper edge |
 | Pause, close | Escape | – | sign at the upper edge |
+| Choose in the title | arrow keys and Enter, or the mouse | – | a tap |
 
 Rest the pointer on anything, or hold a finger on it, and it explains itself. Language, loudness,
 quality, shaking and damage numbers are in the options, reached from the title and from the pause.

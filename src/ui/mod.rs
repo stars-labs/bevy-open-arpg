@@ -1,6 +1,7 @@
 //! The interface: what is seen over the world, and what can be pressed. It reads the rules
 //! and asks them for something with a `Wish`; it never changes them itself.
 
+mod cursor;
 mod hud;
 mod look;
 mod motion;
@@ -47,6 +48,7 @@ impl Plugin for InterfacePlugin {
                 touched: false,
             })
             .init_resource::<Form>()
+            .init_resource::<cursor::Cursor>()
             .init_resource::<Look>()
             .add_plugins((
                 press::plugin,
@@ -63,6 +65,9 @@ impl Plugin for InterfacePlugin {
                 (
                     look::refine,
                     keys.run_if(not(in_state(GameState::Loading)))
+                        .run_if(not(resource_exists::<Curtain>)),
+                    cursor::steer
+                        .run_if(in_state(GameState::Menu))
                         .run_if(not(resource_exists::<Curtain>)),
                     carry_out,
                 )

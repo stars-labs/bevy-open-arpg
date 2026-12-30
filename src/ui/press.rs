@@ -63,7 +63,7 @@ pub enum Act {
 
 impl Act {
     /// Something that is moved, not pressed.
-    fn slides(&self) -> bool {
+    pub fn slides(&self) -> bool {
         matches!(
             self,
             Self::Set(Choice::All | Choice::Effects | Choice::Music | Choice::Shaking)
@@ -170,6 +170,9 @@ pub struct Under {
     pub since: f32,
     /// It came there by itself: the mouse has not moved.
     pub unasked: bool,
+    /// The mouse or a finger has moved since a key was pressed (`super::cursor`): else
+    /// what the mouse rests on is not meant.
+    pub leads: bool,
     /// Where the mouse was last.
     mouse: Option<Vec2>,
     /// The mouse went down on it.
@@ -229,15 +232,48 @@ fn topmost<'a>(
 }
 
 #[derive(bevy::ecs::system::SystemParam)]
-struct Things<'w, 's> {
+pub struct Things<'w, 's> {
     lying: Query<'w, 's, Lying, Touchable>,
     acts: Query<'w, 's, (&'static Act, Option<&'static Second>, Has<Off>)>,
-    moods: Query<'w, 's, &'static mut Mood>,
+    pub moods: Query<'w, 's, &'static mut Mood>,
+}
+
+/// Something that can be pressed, and the room it takes in the window.
+pub struct Spot {
+    pub node: Entity,
+    pub act: Act,
+    pub room: Rect,
 }
 
 impl Things<'_, '_> {
     fn at(&self, point: Vec2) -> Option<Entity> {
         topmost(point, self.lying.iter())
+    }
+
+    /// Everything that can be pressed now and that nothing covers, line by line.
+    pub fn spots(&self) -> Vec<Spot> {
+        let mut spots: Vec<_> = self
+            .lying
+            .iter()
+            .filter_map(|(node, size, place, ..)| {
+                let (act, _, off) = self.acts.get(node).ok()?;
+                let middle = place.translation;
+                let free = !off && self.at(middle) == Some(node);
+                free.then(|| Spot {
+                    node,
+                    act: act.clone(),
+                    room: Rect::from_center_size(middle, size.size),
+                })
+            })
+            .collect();
+        let line = |spot: &Spot| {
+            (
+                spot.room.min.y.round() as i32,
+                spot.room.min.x.round() as i32,
+            )
+        };
+        spots.sort_by_key(line);
+        spots
     }
 
     fn share(&self, node: Entity, point: Vec2) -> Vec2 {
@@ -267,7 +303,9 @@ fn point(
     };
     let density = window.scale_factor();
     let mouse = window.cursor_position().map(|at| at * density);
-    let over = mouse.and_then(|at| things.at(at));
+    let pressing = buttons.get_just_pressed().next().is_some() || touches.any_just_pressed();
+    under.leads |= pressing || under.mouse != mouse;
+    let over = mouse.filter(|_| under.leads).and_then(|at| things.at(at));
 
     // The mouse.
     if buttons.any_just_pressed([MouseButton::Left, MouseButton::Right]) {

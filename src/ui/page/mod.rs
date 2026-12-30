@@ -17,7 +17,7 @@ use super::press::{Act, Choice, Front, Pick, Stops, key_name};
 use super::tip::{Facts, Tip, draw as draw_card};
 use crate::chapter::ActiveChapter;
 use crate::door::Curtain;
-use crate::hero::{Arsenal, Growth, Hero, Sheet};
+use crate::hero::{Arsenal, ClassId, Growth, Hero, Sheet};
 use crate::input::key;
 use crate::lang::{L, Lang};
 use crate::loot::Gear;
@@ -76,6 +76,14 @@ impl Default for Desk {
 }
 
 impl Desk {
+    /// The hero who is looked at in the choice.
+    pub fn class(&self) -> ClassId {
+        match self.pick {
+            Pick::Class(class) => class,
+            _ => ClassId::default(),
+        }
+    }
+
     /// Takes away what lies on top; says whether there was anything.
     pub fn back(&mut self, touch: bool) -> bool {
         if self.ask.take().is_some() {

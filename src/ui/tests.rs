@@ -8,7 +8,7 @@ use super::hud::map::name_of_part;
 use super::hud::touch::Grip;
 use super::look::{FACES, Look};
 use super::page::Desk;
-use super::press::{Act, Front, Pick, Second};
+use super::press::{Act, Choice, Front, Mood, Pick, Pressed, Second};
 use super::tip::{Facts, Tip};
 use super::title::Books;
 use crate::chapter::ChapterId;
@@ -27,6 +27,8 @@ use crate::{GameState, Page, app};
 use bevy::camera::RenderTargetInfo;
 use bevy::ecs::hierarchy::ChildOf;
 use bevy::ecs::system::SystemState;
+use bevy::input::ButtonState;
+use bevy::input::keyboard::{Key, KeyboardInput, NativeKey};
 use bevy::input::touch::{TouchInput, TouchPhase};
 use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
@@ -137,6 +139,40 @@ impl Room {
             force: None,
             id: 7,
         });
+    }
+
+    /// Taps a key; says what that has pressed.
+    fn key(&mut self, key_code: KeyCode) -> Option<Act> {
+        let world = self.app.world_mut();
+        let mut windows = world.query_filtered::<Entity, With<PrimaryWindow>>();
+        let window = windows.single(world).expect("a window");
+        let mut heard = world.resource::<Messages<Pressed>>().get_cursor_current();
+        for state in [ButtonState::Pressed, ButtonState::Released] {
+            self.app.world_mut().write_message(KeyboardInput {
+                key_code,
+                logical_key: Key::Unidentified(NativeKey::Unidentified),
+                state,
+                text: None,
+                repeat: false,
+                window,
+            });
+            self.app.update();
+        }
+        let messages = self.app.world().resource::<Messages<Pressed>>();
+        let pressed = heard
+            .read(messages)
+            .last()
+            .map(|pressed| pressed.act.clone());
+        self.rest();
+        pressed
+    }
+
+    /// What glows although no pointer is there.
+    fn lit(&mut self) -> Vec<Act> {
+        let world = self.app.world_mut();
+        let mut all = world.query::<(&Act, &Mood)>();
+        let lit = all.iter(world).filter(|(_, mood)| mood.over);
+        lit.map(|(act, _)| act.clone()).collect()
     }
 
     fn open(&mut self, page: Page, desk: Desk) {
@@ -588,6 +624,74 @@ fn every_wish_can_be_made_with_a_mouse_and_with_a_finger() {
             .collect();
         assert!(missing.is_empty(), "{size:?}: {missing:?}");
     }
+}
+
+#[test]
+fn the_keys_lead_from_the_title_into_the_play() {
+    use KeyCode::{ArrowDown, ArrowLeft, ArrowRight, Enter};
+    let card = |class| [Act::Pick(Pick::Class(class))];
+    let old = Act::Wish(Wish::Resume(ClassId::Stalker));
+    let anew = Act::Wish(Wish::Begin(ClassId::Stalker));
+    let mut room = Room::new(ClassId::Warden);
+    room.window(WINDOWS[1], Lang::Chinese);
+    room.title();
+    let book = Record::new(ClassId::Stalker, 4);
+    room.app.insert_resource(Books(vec![book]));
+    // The title is drawn again when something else has been open.
+    let front = Front::Credits;
+    room.open(Page::None, Desk { front, ..default() });
+    room.key(KeyCode::Escape);
+
+    // The first thing glows from the start, and Enter takes what glows.
+    assert_eq!(room.lit(), std::slice::from_ref(&old));
+    room.key(ArrowDown);
+    assert_eq!(room.lit(), [Act::Front(Front::Classes)]);
+    room.key(Enter);
+    assert_eq!(room.lit(), card(ClassId::Warden));
+    // Who is stood on is chosen.
+    room.key(ArrowRight);
+    assert_eq!(room.lit(), card(ClassId::Stalker));
+    let desk = room.app.world().resource::<Desk>();
+    assert_eq!(desk.pick, Pick::Class(ClassId::Stalker));
+
+    // Before a way is lost there is a question, and its harmless answer comes first.
+    room.key(ArrowDown);
+    room.key(ArrowRight);
+    assert!(matches!(room.lit()[..], [Act::Ask(..)]));
+    room.key(Enter);
+    assert_eq!(room.lit(), [Act::Back]);
+    room.key(ArrowRight);
+    assert_eq!(room.lit(), [anew]);
+    room.key(ArrowLeft);
+    room.key(Enter);
+    assert!(room.app.world().resource::<Desk>().ask.is_none());
+    // And Enter sets out with the chosen one.
+    assert_eq!(room.lit(), card(ClassId::Stalker));
+    assert_eq!(room.key(Enter), Some(old));
+}
+
+#[test]
+fn the_keys_move_what_slides_and_give_way_to_the_mouse() {
+    let mut room = Room::new(ClassId::Warden);
+    room.window(WINDOWS[1], Lang::Chinese);
+    room.title();
+    let front = Front::Options;
+    room.open(Page::None, Desk { front, ..default() });
+    let slider = [Act::Set(Choice::All)];
+    room.app.world_mut().resource_mut::<Settings>().all = 0.5;
+    assert_eq!(room.lit(), slider);
+    room.key(KeyCode::ArrowRight);
+    // It is moved, not pressed.
+    assert_eq!(room.key(KeyCode::Enter), None);
+    let loud = room.app.world().resource::<Settings>().all;
+    assert!((loud - 0.6).abs() < 1e-3, "{loud}");
+
+    let world = room.app.world_mut();
+    let mut windows = world.query_filtered::<&mut Window, With<PrimaryWindow>>();
+    let mut window = windows.single_mut(world).expect("a window");
+    window.set_cursor_position(Some(Vec2::splat(3.0)));
+    room.rest();
+    assert!(room.lit().is_empty());
 }
 
 /// A finger is down for a tenth of a second, on a slow machine for a frame or two.
