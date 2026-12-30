@@ -106,6 +106,17 @@ pub enum Rune {
     Frost,
 }
 
+impl Rune {
+    /// Seconds in which everything hurts more, and in which the limbs are slow.
+    pub const EXPOSE: f32 = 6.0;
+    pub const CHILL: f32 = 4.0;
+    /// Share of the blow that is lost once more in every second, in blood or in fire.
+    pub const DRAIN: f32 = 0.18;
+    /// Shares of the own life: what everybody who is hit gives back, and what a cast does.
+    pub const REAP: f32 = 0.04;
+    pub const CLEANSE: f32 = 0.10;
+}
+
 /// What the Soulbinder asks of the spirit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 pub enum Order {

@@ -143,8 +143,8 @@ impl Virtue {
                 "Enemies you slay release a soul that hunts the next one.",
             ),
             Self::Aegis => L(
-                "受到重击时立刻升起护盾，每 10 秒一次。",
-                "A heavy wound raises a barrier, once every 10 seconds.",
+                "受到重击时立刻升起护盾，每 8 秒一次。",
+                "A heavy wound raises a barrier, once every 8 seconds.",
             ),
             Self::Unburnt => L(
                 "致命一击不会杀死你，而是让你浴火重燃，每 90 秒一次。",
@@ -163,8 +163,8 @@ impl Virtue {
                 "Your hits finish off common enemies below 18% life.",
             ),
             Self::Echo => L(
-                "技能有 20% 几率返还消耗并立刻就绪。",
-                "Skills have a 20% chance to cost nothing and be ready again.",
+                "技能有 30% 几率返还消耗并立刻就绪。",
+                "Skills have a 30% chance to cost nothing and be ready again.",
             ),
             Self::Bell => L(
                 "每第十次命中敲响丧钟，震倒周围的敌人。",
@@ -175,8 +175,8 @@ impl Virtue {
                 "Enemies that strike you up close are thrown back and hurt.",
             ),
             Self::Hunger => L(
-                "每次击杀使伤害提高 4%，持续 6 秒，最多叠加十层。",
-                "Each kill raises your damage by 4% for 6 seconds, up to ten times.",
+                "每次击杀使伤害提高 6%，持续 6 秒，最多叠加十层。",
+                "Each kill raises your damage by 6% for 6 seconds, up to ten times.",
             ),
         }
     }

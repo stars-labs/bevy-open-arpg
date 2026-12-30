@@ -9,10 +9,10 @@ use crate::foe::{Foe, Rank, Slain};
 use bevy::prelude::*;
 
 /// Seconds until a barrier rises again, and until death is turned away again.
-const AEGIS: f32 = 10.0;
+const AEGIS: f32 = 8.0;
 const UNBURNT: f32 = 90.0;
-/// Kills that add up, and the seconds they are remembered.
-const HUNGER: (u32, f32) = (10, 6.0);
+/// Kills that add up, the seconds they are remembered, and what each of them adds.
+const HUNGER: (u32, f32, f32) = (10, 6.0, 0.06);
 
 /// What the virtues have to remember.
 #[derive(Component, Clone, Debug, Default)]
@@ -32,7 +32,7 @@ pub struct Memory {
 impl Memory {
     /// How much harder the hero hits for those who have just fallen.
     pub fn hunger(&self) -> f32 {
-        1.0 + 0.04 * self.hunger.0 as f32
+        1.0 + HUNGER.2 * self.hunger.0 as f32
     }
 
     /// Kills that still count, and the seconds until they are forgotten.
@@ -143,20 +143,20 @@ pub fn answer(
             if hurt.drain {
                 continue;
             }
-            if has(Virtue::Aegis) && memory.aegis <= 0.0 && hurt.life > vitals.most * 0.10 {
+            if has(Virtue::Aegis) && memory.aegis <= 0.0 && hurt.life > vitals.most * 0.06 {
                 memory.aegis = AEGIS;
                 vitals.barrier = vitals.barrier.max(vitals.most * 0.25);
             }
             if has(Virtue::Thorns)
                 && let Some(by) = hurt.by
                 && let Ok((_, _, _, there)) = foes.get(by)
-                && there.translation.xz().distance(at) < 3.4
+                && there.translation.xz().distance(at) < 4.5
             {
                 let way = (there.translation.xz() - at).normalize_or(Vec2::Y);
                 let back = Payload {
                     push: 9.0,
                     shake: 26.0,
-                    ..load(0.9, Kind::Bone, "thorns", default())
+                    ..load(1.8, Kind::Bone, "thorns", default())
                 };
                 blows.write(back.blow(by, there.translation.xz(), way, &mut dice));
             }
@@ -179,7 +179,7 @@ pub fn answer(
             let ring = Payload {
                 push: 6.0,
                 shake: 120.0,
-                ..load(0.8, Kind::Soul, "bell", default())
+                ..load(1.2, Kind::Soul, "bell", default())
             };
             commands.spawn(Zone::bundle(ring, burst(5.0, 0.0), at, 0));
             tolled.write(Tolled(place.translation));
@@ -202,7 +202,7 @@ pub fn answer(
                     break;
                 };
                 let way = (there - from).xz().normalize_or(Vec2::Y);
-                let bolt = load(0.55, Kind::Storm, "chain", default());
+                let bolt = load(0.65, Kind::Storm, "chain", default());
                 blows.write(bolt.blow(next, there.xz(), way, &mut dice));
                 passed.push(next);
                 points.push(there + Vec3::Y * 1.1);
@@ -268,7 +268,7 @@ pub fn answer(
             memory.trail = Some(at);
             let fire = Payload {
                 push: 0.0,
-                ..load(0.7, Kind::Ember, "ember_path", burning)
+                ..load(1.1, Kind::Ember, "ember_path", burning)
             };
             commands.spawn(Zone::bundle(fire, burst(1.15, 2.5), at, 0));
         }

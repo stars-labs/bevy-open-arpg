@@ -57,6 +57,8 @@ const DRAIN_SECS: f32 = 3.0;
 /// A chilled body does everything at this share of its pace.
 pub const CHILLED: f32 = 0.6;
 const EXPOSED: f32 = 1.25;
+/// Up to this share of life a barrier takes in what is healed beyond full life.
+const SPILL: f32 = 0.25;
 
 #[derive(Clone, Copy, Debug, Default)]
 struct Drain {
@@ -66,11 +68,17 @@ struct Drain {
 }
 
 impl Drain {
-    fn add(&mut self, per_second: f32) {
-        if per_second > 0.0 {
-            self.per_second = self.per_second.max(per_second);
-            self.left = DRAIN_SECS;
+    /// A further wound. Those of a foe add up, and nothing of any is lost; of those of the
+    /// hero only the worst counts, for they can no longer be evaded.
+    fn add(&mut self, per_second: f32, side: Side) {
+        if per_second <= 0.0 {
+            return;
         }
+        self.per_second = match side {
+            Side::Foe => self.per_second * self.left / DRAIN_SECS + per_second,
+            Side::Hero => self.per_second.max(per_second),
+        };
+        self.left = DRAIN_SECS;
     }
 
     /// Damage that falls due now; twice a second, so that the numbers can be read.
@@ -144,6 +152,15 @@ impl Vitals {
         if !self.dead {
             self.life = (self.life + life).min(self.most);
         }
+    }
+
+    /// Heals a share of the whole life; what is too much becomes a barrier.
+    pub fn restore(&mut self, share: f32) {
+        let life = self.most * share;
+        let spare = self.life + life - self.most;
+        self.heal(life);
+        let room = self.most * SPILL - self.barrier;
+        self.barrier += spare.min(room).max(0.0);
     }
 
     /// How fast the body does things.
@@ -277,8 +294,9 @@ pub fn land(
         let gift = blow.gift;
         vitals.chill = vitals.chill.max(gift.chill);
         vitals.expose = vitals.expose.max(gift.expose);
-        vitals.burn.add(gift.burn * blow.damage);
-        vitals.bleed.add(gift.bleed * blow.damage);
+        let side = vitals.side;
+        vitals.burn.add(gift.burn * blow.damage, side);
+        vitals.bleed.add(gift.bleed * blow.damage, side);
 
         // How hard it hit, compared with what this body can take.
         let weight = (blow.shake / vitals.poise.max(1.0)).min(1.5);
@@ -342,8 +360,7 @@ pub fn land(
         {
             // The one who strikes feels it too.
             act.hold(stop * 0.8);
-            let back = own.most * gift.reap;
-            own.heal(back);
+            own.restore(gift.reap);
         }
     }
 }
@@ -434,11 +451,43 @@ mod tests {
         assert_eq!(vitals.suffer(200.0).1, End::Dead);
     }
 
-    #[test]
-    fn burning_takes_all_it_promised() {
+    /// What three wounds of ten a second, one second apart, take in the end.
+    fn drained(side: Side) -> f32 {
         let mut drain = Drain::default();
-        drain.add(10.0);
-        let total: f32 = (0..600).map(|_| drain.pass(1.0 / 60.0)).sum();
-        assert!((total - 10.0 * DRAIN_SECS).abs() < 0.01, "{total}");
+        let steps = (0..600).map(|step| {
+            if step % 60 == 0 && step < 180 {
+                drain.add(10.0, side);
+            }
+            drain.pass(1.0 / 60.0)
+        });
+        steps.sum()
+    }
+
+    #[test]
+    fn a_foe_burns_for_every_blow() {
+        let total = drained(Side::Foe);
+        assert!((total - 3.0 * 10.0 * DRAIN_SECS).abs() < 0.1, "{total}");
+    }
+
+    #[test]
+    fn the_hero_burns_only_for_the_worst_blow() {
+        let total = drained(Side::Hero);
+        assert!((total - 10.0 * (2.0 + DRAIN_SECS)).abs() < 0.1, "{total}");
+    }
+
+    #[test]
+    fn healing_beyond_full_life_becomes_a_barrier_that_has_an_end() {
+        let mut vitals = Vitals::new(Side::Hero, 100.0, 20.0);
+        vitals.life = 95.0;
+        vitals.restore(0.12);
+        assert_eq!((vitals.life, vitals.barrier), (100.0, 7.0));
+        for _ in 0..9 {
+            vitals.restore(0.12);
+        }
+        assert_eq!(vitals.barrier, 25.0);
+        // A greater one is left as it is.
+        vitals.barrier = 40.0;
+        vitals.restore(0.12);
+        assert_eq!(vitals.barrier, 40.0);
     }
 }

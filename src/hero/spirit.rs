@@ -83,7 +83,8 @@ pub struct Spirit {
     pause: f32,
     link: usize,
     pub rage: f32,
-    /// What its blows do beside the damage while it rages.
+    /// What its blows do beside the damage: those of a spirit while it rages, those of the
+    /// dead as long as they stay.
     fury: Gift,
     pub guard: f32,
     /// Gives itself up with the blow that it is carrying out.
@@ -108,6 +109,7 @@ fn call(
     at: Vec2,
     facing: f32,
     left: f32,
+    fury: Gift,
 ) -> Entity {
     let kin = &kins()[id];
     let mut body = Body::new(kin.radius, kin.weight);
@@ -126,7 +128,7 @@ fn call(
                 pause: 0.0,
                 link: 0,
                 rage: 0.0,
-                fury: default(),
+                fury,
                 guard: 0.0,
                 offers: false,
             },
@@ -191,6 +193,7 @@ pub fn gather(
         at,
         body.facing,
         f32::INFINITY,
+        default(),
     );
     shown.write(sign(spirit, "gather", at, way));
     bond.gone = 0.0;
@@ -222,7 +225,8 @@ pub fn obey(
             let turn = Vec2::from_angle(i as f32 / count as f32 * std::f32::consts::TAU);
             let spot = trail.free_near(&ground, at + turn * 2.6, 0.4);
             let facing = turn.x.atan2(turn.y);
-            let risen = call(&mut commands, &ground, "risen", spot, facing, CHOIR);
+            let fury = order.attack.gift;
+            let risen = call(&mut commands, &ground, "risen", spot, facing, CHOIR, fury);
             shown.write(sign(risen, "gather", spot, turn));
         }
     }
@@ -385,7 +389,7 @@ pub fn lead(
                 spirit.link += 1;
                 spirit.pause = (attack.secs() + kin.pause) / pace;
                 let mut attack = attack.clone();
-                if spirit.rage > 0.0 {
+                if spirit.rage > 0.0 || spirit.left.is_finite() {
                     attack.gift = attack.gift.and(spirit.fury);
                 }
                 start(
@@ -494,6 +498,7 @@ pub fn lures<'a>(
 
 #[cfg(test)]
 mod tests {
+    use super::super::class::{Rune, Skill};
     use super::*;
     use crate::arena::Arena;
     use crate::world::LOW;
@@ -558,6 +563,28 @@ mod tests {
         arena.run(0.1);
         let at = arena.at(spirit(&arena).expect("a spirit"));
         assert!(at.y < 3.0, "it bursts at {at}");
+    }
+
+    #[test]
+    fn the_dead_strike_with_the_rune_of_the_choir() {
+        let mut arena = field(8);
+        // Too far away for the gesture itself.
+        let foe = arena.foe("brute", Vec2::new(0.0, 9.5), 8);
+        let hero = arena.hero;
+        let choir = |skill: &Skill| skill.order == Some(Order::Choir);
+        let index = ClassId::Soulbinder.class().skills.iter().position(choir);
+        let index = index.expect("a choir");
+        arena.change::<Arsenal>(hero, |arsenal| {
+            let (_, second) = arsenal.class.skills[index].runes;
+            assert_eq!(second, Rune::Frost);
+            arsenal.engrave(index, Some(true), 99);
+        });
+        arena.intent().ultimate.new = true;
+        let cold = (0..600).any(|_| {
+            arena.step();
+            arena.get::<Vitals>(foe).chill > 0.0
+        });
+        assert!(cold);
     }
 
     #[test]

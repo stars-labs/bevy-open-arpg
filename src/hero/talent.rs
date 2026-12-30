@@ -136,9 +136,8 @@ impl Twist {
             Self::More(more) => match &mut attack.what {
                 What::Shots(volley) => {
                     volley.count += more;
-                    volley.spread = volley.spread.max(11.0 * (volley.count - 1) as f32);
-                    // A full circle has no two arrows in one place.
-                    volley.spread = volley.spread.min(320.0);
+                    // What is a fan already grows denser, not wider.
+                    volley.spread = volley.spread.max(11.0 * more as f32);
                 }
                 What::Blast(blast) => {
                     blast.count += more;

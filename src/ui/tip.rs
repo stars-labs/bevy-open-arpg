@@ -268,28 +268,28 @@ pub fn rune_name(rune: Rune) -> L {
 pub fn rune_text(rune: Rune) -> L {
     match rune {
         Rune::Expose => L(
-            "命中的敌人在 4 秒内承受的伤害提高 25%。",
-            "Enemies it hits suffer 25% more damage for 4 seconds.",
+            "命中的敌人在 6 秒内承受的伤害提高 25%。",
+            "Enemies it hits suffer 25% more damage for 6 seconds.",
         ),
         Rune::Hemorrhage => L(
-            "命中的敌人流血 3 秒，每秒失去这一击伤害的 14%。",
-            "Enemies it hits bleed for 3 seconds and lose 14% of its damage each second.",
+            "命中的敌人流血 3 秒，每秒失去这一击伤害的 18%。",
+            "Enemies it hits bleed for 3 seconds and lose 18% of its damage each second.",
         ),
         Rune::Cleanse => L(
-            "施放时洗去燃烧、流血与寒冷，并获得 6% 生命的护盾。",
-            "Casting washes off fire, blood and cold and raises a barrier of 6% of your life.",
+            "施放时洗去燃烧、流血与寒冷，并恢复 10% 的生命，多余的部分化为护盾。",
+            "Casting washes off fire, blood and cold and restores 10% of your life. What is too much becomes a barrier.",
         ),
         Rune::Reap => L(
-            "每命中一名敌人，恢复 3% 的生命。",
-            "Restores 3% of your life for every enemy it hits.",
+            "每命中一名敌人，恢复 4% 的生命，多余的部分化为护盾。",
+            "Restores 4% of your life for every enemy it hits. What is too much becomes a barrier.",
         ),
         Rune::Ember => L(
-            "点燃命中的敌人 3 秒，每秒造成这一击伤害的 14%。",
-            "Sets enemies it hits ablaze for 3 seconds, 14% of its damage each second.",
+            "点燃命中的敌人 3 秒，每秒造成这一击伤害的 18%。",
+            "Sets enemies it hits ablaze for 3 seconds, 18% of its damage each second.",
         ),
         Rune::Frost => L(
-            "命中的敌人被寒霜拖慢 2.5 秒。",
-            "Enemies it hits are slowed by frost for 2.5 seconds.",
+            "命中的敌人被寒霜拖慢 4 秒。",
+            "Enemies it hits are slowed by frost for 4 seconds.",
         ),
     }
 }
@@ -708,10 +708,10 @@ impl Tip {
                     .under(seconds(*left))
             }
             Self::Feast => {
-                let (kills, left) = memory.feast();
+                let (_, left) = memory.feast();
                 Card::new(L("饥馑", "Hunger").get(), EMBER)
                     .under(seconds(left))
-                    .line(Line::Gain(Stat::Damage.line(0.04 * kills as f32), BONE))
+                    .line(Line::Gain(Stat::Damage.line(memory.hunger() - 1.0), BONE))
             }
             Self::Harm(harm) => {
                 let (name, text) = harm.words();
@@ -1293,6 +1293,25 @@ fn beside_of(window: Vec2, middle: Vec2, about: Vec2, size: Vec2, touch: bool) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_runes_tell_their_own_numbers() {
+        let share = |own: f32| format!(" {:.0}%", own * 100.0);
+        let secs = |own: f32| format!(" {own} ");
+        for (rune, number) in [
+            (Rune::Expose, secs(Rune::EXPOSE)),
+            (Rune::Frost, secs(Rune::CHILL)),
+            (Rune::Hemorrhage, share(Rune::DRAIN)),
+            (Rune::Ember, share(Rune::DRAIN)),
+            (Rune::Reap, share(Rune::REAP)),
+            (Rune::Cleanse, share(Rune::CLEANSE)),
+        ] {
+            let L(chinese, english) = rune_text(rune);
+            for text in [chinese, english] {
+                assert!(text.contains(&number), "{text} does not say {number}");
+            }
+        }
+    }
 
     #[test]
     fn a_card_never_covers_what_it_explains_nor_leaves_the_window() {

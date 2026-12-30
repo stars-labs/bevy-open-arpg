@@ -27,7 +27,7 @@ const EVADES: f32 = 2.0;
 const EVADE_BACK: f32 = 3.2;
 pub const FLASKS: f32 = 4.0;
 /// Share of life a flask gives back, and the seconds that takes.
-const FLASK: (f32, f32) = (0.42, 0.9);
+pub const FLASK: (f32, f32) = (0.42, 0.9);
 
 /// The hero as a fighter: what they can do and when they can do it again.
 #[derive(Component, Debug)]
@@ -138,21 +138,21 @@ impl Arsenal {
     fn work_into(&self, index: usize, attack: &Attack) -> Attack {
         let mut attack = attack.clone();
         match self.rune(index) {
-            Some(Rune::Expose) => attack.gift.expose = attack.gift.expose.max(4.0),
-            Some(Rune::Hemorrhage) => attack.gift.bleed += 0.14,
+            Some(Rune::Expose) => attack.gift.expose = attack.gift.expose.max(Rune::EXPOSE),
+            Some(Rune::Hemorrhage) => attack.gift.bleed += Rune::DRAIN,
             Some(Rune::Ember) => {
-                attack.gift.burn += 0.14;
+                attack.gift.burn += Rune::DRAIN;
                 if attack.kind == Kind::Steel {
                     attack.kind = Kind::Ember;
                 }
             }
             Some(Rune::Frost) => {
-                attack.gift.chill = attack.gift.chill.max(2.5) + 0.5;
+                attack.gift.chill = attack.gift.chill.max(Rune::CHILL);
                 if attack.kind == Kind::Steel {
                     attack.kind = Kind::Frost;
                 }
             }
-            Some(Rune::Reap) => attack.gift.reap += 0.03,
+            Some(Rune::Reap) => attack.gift.reap += Rune::REAP,
             Some(Rune::Cleanse) | None => {}
         }
         for (_, twist) in self.twists.iter().filter(|(own, _)| *own == index) {
@@ -394,7 +394,7 @@ pub fn fight(
                 arsenal.wait.fill(0.0);
             }
             arsenal.wait[index] = arsenal.cooldown(index, sheet);
-        } else if sheet.has(Virtue::Echo) && dice.chance(0.20) {
+        } else if sheet.has(Virtue::Echo) && dice.chance(0.30) {
             arsenal.wait[index] = 0.0;
         } else {
             arsenal.resource -= skill.cost;
@@ -406,7 +406,7 @@ pub fn fight(
         }
         if arsenal.rune(index) == Some(Rune::Cleanse) {
             vitals.cleanse();
-            vitals.barrier += vitals.most * 0.06;
+            vitals.restore(Rune::CLEANSE);
         }
         vitals.elusive = vitals.elusive.max(skill.elusive);
         route.forget();
