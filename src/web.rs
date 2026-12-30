@@ -297,7 +297,7 @@ mod tests {
         };
         let title = files.read(Path::new("images/ui/title.webp"));
         assert!(block_on(poll_once(title)).is_some_and(|read| read.is_ok()));
-        let mut kit = Box::pin(files.read(Path::new("models/kit.glb")));
+        let mut kit = Box::pin(files.read(Path::new("models/kit.forms")));
         assert!(block_on(poll_once(&mut kit)).is_none());
         gate.open();
         assert!(block_on(poll_once(&mut kit)).is_some_and(|read| read.is_ok()));

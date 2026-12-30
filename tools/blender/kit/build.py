@@ -3,7 +3,7 @@
     blender -b --factory-startup -P tools/blender/kit/build.py -- <out dir> [piece ...]
 
 Writes into <out dir>:
-    kit.glb    one mesh per piece, vertex colour = tint, alpha = ambient occlusion
+    kit.forms  one mesh per piece (`forms.py`), vertex colour = tint, alpha = ambient occlusion
     kit.ron    height, reach, ground plan and fire of each piece
     sheet.jpg  every piece seen from the game's camera
     arms.jpg   what is held, worn and dropped
@@ -17,10 +17,8 @@ are held, worn or move: no ground lies under them. Pieces marked `opens` are tak
 away in part where they would hide the hero, as walls are.
 """
 
-import json
 import math
 import multiprocessing as mp
-import struct
 import sys
 import time
 from pathlib import Path
@@ -37,6 +35,7 @@ import ravens  # noqa: E402, F401
 import relics  # noqa: E402, F401
 import sculptures  # noqa: E402, F401
 import worn  # noqa: E402, F401
+from forms import write_forms  # noqa: E402
 from shapes import GLOW, SHADE, unit  # noqa: E402
 
 CELL = 0.125
@@ -146,45 +145,13 @@ def work(name):
     return out
 
 
-def write_glb(path, built):
-    blob, views, accessors, meshes = bytearray(), [], [], []
-
-    def put(data, kind, component, target, count, **extra):
-        while len(blob) % 4:
-            blob.append(0)
-        views.append({"buffer": 0, "byteOffset": len(blob), "byteLength": len(data), "target": target})
-        blob.extend(data)
-        accessors.append({"bufferView": len(views) - 1, "componentType": component, "count": count, "type": kind, **extra})
-        return len(accessors) - 1
-
+def drawn(built):
     for n, p, nrm, uv, tint, mat, f, ao, _, meta in built:
-        count = len(p)
         colour = np.column_stack([np.clip(tint / 1.6, 0, 1), ao])
         # Kind of surface and seed. What is low stays whole between the hero and the camera: a quarter more.
         # What is marked `opens` opens whatever it is made of: a quarter less.
         mat = mat + [-0.25 if meta.get("opens") else 0.25 if p[:, 1].max() < 1.52 else 0.0, 0.0]
-        attributes = {
-            "POSITION": put(p.astype("<f4").tobytes(), "VEC3", 5126, 34962, count, min=p.min(0).tolist(), max=p.max(0).tolist()),
-            "NORMAL": put((np.round(nrm * 127) / 127).astype("<f4").tobytes(), "VEC3", 5126, 34962, count),
-            "TEXCOORD_0": put((np.round(uv * 256) / 256).astype("<f4").tobytes(), "VEC2", 5126, 34962, count),
-            "TEXCOORD_1": put((np.round(mat * 256) / 256).astype("<f4").tobytes(), "VEC2", 5126, 34962, count),
-            "COLOR_0": put((colour * 255 + 0.5).astype("u1").tobytes(), "VEC4", 5121, 34962, count, normalized=True),
-        }
-        wide = count > 65535
-        index = put(f.astype("<u4" if wide else "<u2").tobytes(), "SCALAR", 5125 if wide else 5123, 34963, f.size)
-        meshes.append({"name": n, "primitives": [{"attributes": attributes, "indices": index}]})
-    while len(blob) % 4:
-        blob.append(0)
-    doc = {
-        "asset": {"version": "2.0", "generator": "tools/blender/kit/build.py"},
-        "scene": 0,
-        "scenes": [{"nodes": list(range(len(meshes)))}],
-        "nodes": [{"name": m["name"], "mesh": i} for i, m in enumerate(meshes)],
-        "meshes": meshes, "accessors": accessors, "bufferViews": views, "buffers": [{"byteLength": len(blob)}],
-    }
-    head = json.dumps(doc, separators=(",", ":")).encode()
-    head += b" " * (-len(head) % 4)
-    path.write_bytes(struct.pack("<III", 0x46546C67, 2, 28 + len(head) + len(blob)) + struct.pack("<II", len(head), 0x4E4F534A) + head + struct.pack("<II", len(blob), 0x004E4942) + bytes(blob))
+        yield p, nrm, uv, mat, colour, f
 
 
 def write_ron(path, built):
@@ -286,9 +253,9 @@ def main():
     with mp.get_context("fork").Pool(10) as pool:
         built = [b for group in pool.imap(work, names) for b in group]
     print(f"built {len(built)} pieces, {sum(len(b[6]) for b in built)} triangles, {sum(len(b[1]) for b in built)} vertices in {time.time() - start:.0f} s", flush=True)
-    write_glb(out / "kit.glb", built)
+    write_forms(out / "kit.forms", list(drawn(built)))
     write_ron(out / "kit.ron", built)
-    print("kit.glb", (out / "kit.glb").stat().st_size // 1024, "KB", flush=True)
+    print("kit.forms", (out / "kit.forms").stat().st_size // 1024, "KB", flush=True)
     held = [b for b in built if b[9].get("held")]
     large = [b for b in held if np.ptp(b[1], 0).max() > 2.4]
     small = [b for b in held if np.ptp(b[1], 0).max() <= 2.4]

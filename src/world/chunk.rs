@@ -1,5 +1,6 @@
 //! Turns a square of the land into what is drawn and what the rules see.
 
+use super::forms::Form;
 use super::ground::{
     CELL, CELLS, CHUNK, DROP, GroundChunk, LOW, SAMPLES, STEEP, STEP, TALL, WATER,
 };
@@ -26,17 +27,6 @@ const MARGIN: usize = 10;
 /// Sides of the grid on which small things are drawn together.
 const TUFTS: usize = 2;
 
-/// Geometry of the small things that stop nobody: grass, bones, chips of stone.
-/// They are too many to be drawn one by one.
-pub struct SmallMesh {
-    pub positions: Vec<Vec3>,
-    pub normals: Vec<Vec3>,
-    pub uvs: Vec<[f32; 2]>,
-    pub kinds: Vec<[f32; 2]>,
-    pub colours: Vec<[f32; 4]>,
-    pub indices: Vec<u32>,
-}
-
 /// A piece that is drawn on its own.
 pub struct Standing {
     pub piece: u16,
@@ -47,7 +37,8 @@ pub struct Built {
     pub ground: GroundChunk,
     pub surface: Mesh,
     pub standing: Vec<Standing>,
-    /// Small things of each quarter of the chunk.
+    /// The small things of each quarter of the chunk that stop nobody: grass, bones, chips of
+    /// stone. They are too many to be drawn one by one.
     pub small: Vec<Mesh>,
 }
 
@@ -164,7 +155,7 @@ impl Lattice {
     }
 }
 
-pub fn build(land: &Land, small: &[Option<SmallMesh>], chunk: IVec2) -> Built {
+pub fn build(land: &Land, small: &[Option<Form>], chunk: IVec2) -> Built {
     let corner = chunk.as_vec2() * CHUNK;
     let around = 9.0;
     let survey = land.survey(corner - around, corner + CHUNK + around);
@@ -214,7 +205,7 @@ pub fn build(land: &Land, small: &[Option<SmallMesh>], chunk: IVec2) -> Built {
     }
 
     let mut standing = Vec::new();
-    let mut tufts: Vec<SmallMesh> = (0..TUFTS * TUFTS).map(|_| SmallMesh::empty()).collect();
+    let mut tufts = vec![Form::default(); TUFTS * TUFTS];
     for prop in &props {
         let local = prop.at - corner;
         if local.min_element() < 0.0 || local.max_element() >= CHUNK {
@@ -243,7 +234,7 @@ pub fn build(land: &Land, small: &[Option<SmallMesh>], chunk: IVec2) -> Built {
         small: tufts
             .into_iter()
             .filter(|mesh| !mesh.indices.is_empty())
-            .map(SmallMesh::finish)
+            .map(Form::mesh)
             .collect(),
     }
 }
@@ -315,75 +306,25 @@ fn surface(lattice: &Lattice, plans: &Plans, shade: &[f32]) -> Mesh {
     .with_inserted_indices(Indices::U16(indices))
 }
 
-impl SmallMesh {
-    fn empty() -> Self {
-        Self {
-            positions: Vec::new(),
-            normals: Vec::new(),
-            uvs: Vec::new(),
-            kinds: Vec::new(),
-            colours: Vec::new(),
-            indices: Vec::new(),
-        }
-    }
-
-    /// Reads a mesh of the kit back.
-    pub fn read(mesh: &Mesh) -> Option<Self> {
-        let floats = |attribute| mesh.attribute(attribute)?.as_float3();
-        let pairs = |attribute| match mesh.attribute(attribute)? {
-            VertexAttributeValues::Float32x2(values) => Some(values.clone()),
-            _ => None,
-        };
-        let colours = match mesh.attribute(Mesh::ATTRIBUTE_COLOR)? {
-            VertexAttributeValues::Float32x4(values) => values.clone(),
-            VertexAttributeValues::Unorm8x4(values) => {
-                values.iter().map(|c| c.map(|v| v as f32 / 255.0)).collect()
-            }
-            _ => return None,
-        };
-        Some(Self {
-            positions: floats(Mesh::ATTRIBUTE_POSITION)?
-                .iter()
-                .map(|p| Vec3::from(*p))
-                .collect(),
-            normals: floats(Mesh::ATTRIBUTE_NORMAL)?
-                .iter()
-                .map(|n| Vec3::from(*n))
-                .collect(),
-            uvs: pairs(Mesh::ATTRIBUTE_UV_0)?,
-            kinds: pairs(Mesh::ATTRIBUTE_UV_1)?,
-            colours,
-            indices: mesh.indices()?.iter().map(|i| i as u32).collect(),
-        })
-    }
-
+impl Form {
     /// Lays a copy onto the ground, every point at its own height.
-    fn add(&mut self, mesh: &SmallMesh, place: &Transform, ground: &GroundChunk) {
-        let first = self.positions.len() as u32;
-        for (position, normal) in mesh.positions.iter().zip(&mesh.normals) {
-            let mut at = place.transform_point(*position);
+    fn add(&mut self, form: &Self, place: &Transform, ground: &GroundChunk) {
+        let first = self.places.len() as u32;
+        for (at, normal) in form.places.iter().zip(&form.normals) {
+            let mut at = place.transform_point(Vec3::from(*at));
             let foot = at.xz().clamp(Vec2::ZERO, Vec2::splat(CHUNK));
             at.y += height_in(ground, foot) - place.translation.y;
-            self.positions.push(at);
-            self.normals.push(place.rotation * *normal);
+            self.places.push(at.into());
+            let [x, y, z, _] = normal.map(f32::from);
+            let normal = (place.rotation * Vec3::new(x, y, z)).round();
+            self.normals
+                .push([normal.x as i8, normal.y as i8, normal.z as i8, 0]);
         }
-        self.uvs.extend_from_slice(&mesh.uvs);
-        self.kinds.extend_from_slice(&mesh.kinds);
-        self.colours.extend_from_slice(&mesh.colours);
-        self.indices.extend(mesh.indices.iter().map(|i| first + i));
-    }
-
-    fn finish(self) -> Mesh {
-        Mesh::new(
-            PrimitiveTopology::TriangleList,
-            RenderAssetUsages::RENDER_WORLD,
-        )
-        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.positions)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, self.normals)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, self.uvs)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, self.kinds)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, self.colours)
-        .with_inserted_indices(Indices::U32(self.indices))
+        self.texture.extend_from_slice(&form.texture);
+        self.surfaces.extend_from_slice(&form.surfaces);
+        self.colours.extend_from_slice(&form.colours);
+        let indices = form.indices.iter().map(|i| first + i as u32);
+        self.indices.extend(indices);
     }
 }
 
@@ -400,7 +341,7 @@ pub fn on_foot(chapter: crate::chapter::ChapterId, to: Vec2) -> Vec2 {
     const PACE: f32 = 0.5;
     const BODY: f32 = 0.42;
     fn walk(chapter: ChapterId) -> HashSet<IVec2> {
-        let small: Vec<Option<SmallMesh>> = (0..kit().len()).map(|_| None).collect();
+        let small = vec![None; kit().len()];
         let map = place(chapter);
         let land = Land::new(kit().clone(), map, 1);
         let mut ground = Ground::default();
