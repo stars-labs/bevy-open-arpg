@@ -31,7 +31,7 @@ const {gzipSync}=require('node:zlib');
   await page.reload();assert.equal(await page.locator('#start').textContent(),'开始旅程');
   await page.waitForFunction(()=>document.querySelector('#cache-status').textContent==='先下载 1 MB 就能进入，开始冒险时再下载其余部分。');
   assert.equal(await page.locator('#status').textContent(),'');
-  await page.locator('#start').click();await page.waitForFunction(()=>window.fixtureStarted);
+  await page.keyboard.press('Enter');await page.waitForFunction(()=>window.fixtureStarted);
   assert(await page.locator('#loading').isVisible());
   await page.locator('[data-language="en"]').click();assert.equal(await page.locator('#status').textContent(),'Preparing the menu…');
   assert(!requests.some(p=>p.includes('enemy.glb')),'Menu must not transfer battle assets');

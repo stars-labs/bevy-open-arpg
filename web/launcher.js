@@ -70,5 +70,10 @@ export function boot(buildId) {
     } catch(error){console.error(error);phase='error';}
     finally {busy=false;start.disabled=false;render();}
   });
+  // Before anything has been chosen, the keyboard means the one large button.
+  addEventListener('keydown',event=>{
+    const free=document.activeElement===document.body && !document.body.classList.contains('playing');
+    if (free && event.key==='Enter' && !event.repeat) start.click();
+  });
   if(consumeCacheResume())start.click();
 }
