@@ -97,12 +97,13 @@ pub fn draw(root: &mut ChildSpawnerCommands, open: &Open) {
                 ..default()
             })
             .with_children(|bar| {
+                // Its channel is closed at the back: what fills it lies on it.
+                bar.spawn(kit.frame("track"));
                 bar.spawn((
                     spot(10.0, 7.0, wide - 20.0, 8.0),
                     kit.gauge(Fill::Learning),
-                    Feed([1.0, share, share, 0.0, 0.0, 0.0, 0.0, 0.7]),
+                    Feed([1.0, share, share, 0.0, 0.0, 0.0, 0.0, 0.0]),
                 ));
-                bar.spawn(kit.frame("track"));
             });
             xp.spawn(kit.write(kit.text(15.0).of(DIM).lit().one_line(), words));
         });

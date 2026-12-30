@@ -74,6 +74,14 @@ fn here(open: &Open) -> Option<Vec2> {
 /// Metres around the drawing in which a place outside still gets onto the sheet.
 const ROADS: f32 = 90.0;
 
+/// Where a place is marked on a sheet of that size: what lies beyond is held at the edge, and
+/// the angle of an arrow says where it is.
+fn mark(size: Vec2, edge: f32, at: Vec2) -> (Vec2, Option<f32>) {
+    let held = at.clamp(Vec2::splat(edge), size - edge);
+    let away = at - held;
+    (held, (away != Vec2::ZERO).then(|| away.x.atan2(-away.y)))
+}
+
 /// The map of the chapter on its old sheet.
 fn sheet(parent: &mut ChildSpawnerCommands, open: &Open, kit: &Kit, size: Vec2) {
     let chapter = open.chapter.0;
@@ -187,27 +195,34 @@ fn sheet(parent: &mut ChildSpawnerCommands, open: &Open, kit: &Kit, size: Vec2) 
                 });
             }
             let hero = here(open);
+            // The paper is torn at its edges: marks keep clear of them.
+            let edge = kit.of(34.0, 22.0);
             for goal in goals(&open.journey, chapter, hero.unwrap_or_default()) {
+                let (at, beyond) = mark(size, edge, to(goal));
+                let (sign, words) = match beyond {
+                    None => ("diamond", L("你的目标", "Your goal")),
+                    Some(_) => (
+                        "arrow",
+                        L("目标在这张图之外", "Your goal lies beyond this map"),
+                    ),
+                };
                 m.spawn((
-                    around(to(goal), kit.of(15.0, 11.0)),
-                    kit.sign_image("diamond", Color::srgb(0.86, 0.27, 0.05)),
+                    around(at, kit.of(15.0, 11.0)),
+                    kit.sign_image(sign, Color::srgb(0.86, 0.27, 0.05)),
+                    UiTransform::from_rotation(Rot2::radians(beyond.unwrap_or(0.0))),
+                    Tip::Words(words, None),
                 ));
             }
             if let Some(at) = hero {
-                // Far outside only the way there fits on the sheet.
-                let rim = size / 2.0 - kit.of(26.0, 18.0);
-                let away = to(at) - size / 2.0;
-                let on = away.abs().cmple(rim).all();
-                let (sign, words) = if on {
-                    ("person", L("你在这里", "You are here"))
-                } else {
-                    ("arrow", L("你在这张图之外", "You are beyond this map"))
+                let (at, beyond) = mark(size, edge, to(at));
+                let (sign, words) = match beyond {
+                    None => ("person", L("你在这里", "You are here")),
+                    Some(_) => ("arrow", L("你在这张图之外", "You are beyond this map")),
                 };
-                let turn = if on { 0.0 } else { away.x.atan2(-away.y) };
                 m.spawn((
-                    around(size / 2.0 + away.clamp(-rim, rim), kit.of(17.0, 13.0)),
+                    around(at, kit.of(17.0, 13.0)),
                     kit.sign_image(sign, Color::srgb(0.55, 0.06, 0.03)),
-                    UiTransform::from_rotation(Rot2::radians(turn)),
+                    UiTransform::from_rotation(Rot2::radians(beyond.unwrap_or(0.0))),
                     Tip::Words(words, None),
                 ));
             }
@@ -415,4 +430,20 @@ fn leaf(root: &mut ChildSpawnerCommands, open: &Open, kit: &Kit, index: usize) {
                 });
         });
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::f32::consts::{FRAC_PI_2, PI};
+
+    #[test]
+    fn a_place_beyond_the_sheet_is_held_at_its_edge() {
+        let mark = |x, y| mark(Vec2::new(400.0, 300.0), 30.0, Vec2::new(x, y));
+        assert_eq!(mark(200.0, 90.0), (Vec2::new(200.0, 90.0), None));
+        assert_eq!(mark(-80.0, 90.0), (Vec2::new(30.0, 90.0), Some(-FRAC_PI_2)));
+        assert_eq!(mark(900.0, 90.0), (Vec2::new(370.0, 90.0), Some(FRAC_PI_2)));
+        assert_eq!(mark(200.0, -9.0), (Vec2::new(200.0, 30.0), Some(0.0)));
+        assert_eq!(mark(200.0, 999.0), (Vec2::new(200.0, 270.0), Some(PI)));
+    }
 }
