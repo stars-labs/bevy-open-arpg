@@ -228,12 +228,14 @@ impl Part {
             let same = skills.iter().filter(|other| other.slot == slot);
             same.map(|other| other.level).max() == Some(skills[index].level)
         };
+        // Who chooses a part leans on the skill it belongs to.
         let mut bring = |index: usize| {
-            if skills[index].slot != Slot::Great {
-                taste.later[skills[index].slot as usize] = later(index);
+            let slot = skills[index].slot;
+            if slot != Slot::Great {
+                taste.later[slot as usize] = later(index);
             }
+            taste.fond = Some(slot);
         };
-        // What it changes has to be used.
         match self {
             Self::Skill(index) | Self::Rune(index, _) => bring(index),
             Self::Talent(branch, k) => {
@@ -270,15 +272,11 @@ impl Part {
     }
 }
 
-/// The three fights in which parts are compared.
-pub fn trial(level: u32) -> [Bout; 3] {
-    let bout = |foes: &[&str], rank| Bout {
-        foes: foes.iter().map(|id| id.to_string()).collect(),
-        rank,
-        level,
-    };
-    [
-        bout(
+/// The three fights in which parts are compared: such packs as a hero of that level meets.
+/// On an open field and well dressed that is too easy, so they are of a higher level.
+pub fn trial(hero: u32, level: u32) -> [Bout; 3] {
+    let packs: [&[&str]; 3] = if hero < 12 {
+        [
             &[
                 "skeleton",
                 "skeleton",
@@ -287,12 +285,33 @@ pub fn trial(level: u32) -> [Bout; 3] {
                 "marksman",
                 "bonestalker",
             ],
-            Rank::Common,
-        ),
-        bout(
             &["bonestalker", "skeleton", "skeleton", "acolyte", "marksman"],
-            Rank::Champion,
-        ),
-        bout(&["brute", "skeleton", "skeleton", "marksman"], Rank::Elite),
-    ]
+            &["brute", "skeleton", "skeleton", "marksman"],
+        ]
+    } else {
+        [
+            &[
+                "thrall",
+                "thrall",
+                "thrall",
+                "hollowstalker",
+                "hollowstalker",
+                "choiracolyte",
+            ],
+            &[
+                "hollowstalker",
+                "thrall",
+                "thrall",
+                "choiracolyte",
+                "cantor",
+            ],
+            &["reaver", "thrall", "thrall", "choiracolyte"],
+        ]
+    };
+    let ranks = [Rank::Common, Rank::Champion, Rank::Elite];
+    std::array::from_fn(|i| Bout {
+        foes: packs[i].iter().map(|id| id.to_string()).collect(),
+        rank: ranks[i],
+        level,
+    })
 }

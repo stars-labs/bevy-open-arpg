@@ -42,6 +42,8 @@ struct Order {
     /// Tells every run as a story of its own, and every wound of a single fight.
     tell: bool,
     levels: Vec<u32>,
+    /// By how many levels those who show what a part is worth stand above the hero.
+    above: u32,
     rank: Rank,
     /// Only parts whose name holds this.
     only: String,
@@ -60,6 +62,7 @@ impl Order {
             limit: 45.0,
             tell: false,
             levels: vec![1, 4, 8, 12],
+            above: 4,
             rank: Rank::Common,
             only: String::new(),
             chapter: std::env::var("CHAPTER").unwrap_or_default(),
@@ -92,6 +95,7 @@ impl Order {
                     let levels = levels.split(',').map(|own| own.parse().expect("a level"));
                     order.levels = levels.collect();
                 }
+                "--above" => order.above = value().parse().expect("a number of levels"),
                 "--rank" => {
                     order.rank = match value().as_str() {
                         "champion" => Rank::Champion,
@@ -230,23 +234,22 @@ fn worth(order: &Order) {
             }
         }
     }
-    let person = order
-        .persons
-        .first()
-        .copied()
-        .filter(|_| order.persons.len() == 1);
-    let person = person.unwrap_or(Person::Practised);
-    let jobs: Vec<_> = parts
-        .iter()
-        .flat_map(|(class, part, level)| {
-            order.seeds.clone().flat_map(move |seed| {
-                let pair = part.pair(*class, person, *level, seed);
-                let trial = field::trial(*level);
-                pair.into_iter()
-                    .flat_map(move |hero| trial.clone().map(|bout| (hero.clone(), bout, seed)))
-            })
-        })
-        .collect();
+    // The new one gets hurt and shows what protects, the practised one uses what is ready.
+    let persons = match &order.persons[..] {
+        [only] => vec![*only],
+        _ => vec![Person::New, Person::Practised],
+    };
+    let mut jobs = Vec::new();
+    for (class, part, level) in &parts {
+        for seed in order.seeds.clone() {
+            for person in &persons {
+                for hero in part.pair(*class, *person, *level, seed) {
+                    let bouts = field::trial(*level, *level + order.above);
+                    jobs.extend(bouts.map(|bout| (hero.clone(), bout, seed)));
+                }
+            }
+        }
+    }
     let fights = side_by_side(&jobs, order.threads, |(hero, bout, seed)| {
         field::fight(hero, bout, *seed, false).0
     });

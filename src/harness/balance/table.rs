@@ -3,6 +3,7 @@
 use super::field::{Champion, Part};
 use super::watch::{End, Fight, Run};
 use crate::chapter::ChapterId;
+use crate::combat::Attack;
 use crate::foe::{Rank, Role, foe_kind};
 use crate::harness::player::Person;
 use crate::hero::ClassId;
@@ -57,13 +58,25 @@ fn bosses(chapter: ChapterId) -> [&'static str; 2] {
     }
 }
 
-/// Shares of life that a blow costs, from those of whom that is true.
-fn blow(runs: &[&Run], of: impl Fn(&str) -> bool) -> Option<f32> {
+/// Shares of life that a blow costs, from those attacks of whom that is true.
+fn blow(runs: &[&Run], of: impl Fn(&str, &str) -> bool) -> Option<f32> {
     let blows = runs.iter().flat_map(|run| &run.blows);
     let blows = blows
-        .filter(|(id, _)| of(id))
+        .filter(|((id, look), _)| of(id, look))
         .flat_map(|(_, shares)| shares);
     mean(blows.map(|share| share * 100.0))
+}
+
+/// Everything somebody can do.
+fn attacks(id: &str) -> impl Iterator<Item = &'static Attack> {
+    let kind = foe_kind(id).1;
+    let often = kind.attacks.iter().map(|own| &own.attack);
+    often.chain(kind.turns.iter().map(|turn| &turn.attack))
+}
+
+/// Whether the ground shows where this attack will hit.
+fn is_marked(id: &str, look: &str) -> bool {
+    attacks(id).any(|attack| attack.tell && attack.look == look)
 }
 
 fn is_plain(id: &str) -> bool {
@@ -173,9 +186,17 @@ fn line(class: &str, person: &str, runs: &[&Run]) {
         cell(stood(runs, |id, _| id == bosses[1]), 7, 0),
         low as f32 / fights.len().max(1) as f32 * 100.0,
         cell(mean(great.iter().map(|fight| fight.lost * 100.0)), 5, 0),
-        cell(blow(runs, is_plain), 6, 1),
-        cell(blow(runs, |id| id == bosses[0]), 6, 1),
-        cell(blow(runs, |id| id == bosses[1]), 6, 1),
+        cell(blow(runs, |id, _| is_plain(id)), 6, 1),
+        cell(
+            blow(runs, |id, look| id == bosses[0] && is_marked(id, look)),
+            6,
+            1
+        ),
+        cell(
+            blow(runs, |id, look| id == bosses[1] && is_marked(id, look)),
+            6,
+            1
+        ),
         cell(hits(true), 6, 1),
         cell(hits(false), 6, 1),
         cell(fights.iter().map(|fight| fight.dull).reduce(f32::max), 5, 0),
@@ -237,6 +258,18 @@ fn way(person: Person, runs: &[&Run]) {
             own.iter().filter(|fight| fight.fell).count() as f32 / count,
         );
     }
+    for boss in bosses(runs[0].chapter) {
+        let mut looks: Vec<&str> = attacks(boss).map(|attack| attack.look).collect();
+        looks.dedup();
+        let of = |look: &str| {
+            let own = runs.iter().filter_map(|run| run.blows.get(&(boss, look)));
+            let times = own.map(Vec::len).sum::<usize>() as f32 / count;
+            let share = blow(runs, |id, own| (id, own) == (boss, look)).unwrap_or(0.0);
+            format!("{look} {share:.0} % x {times:.1}")
+        };
+        let blows: Vec<String> = looks.into_iter().map(of).collect();
+        println!("  blows of {boss}: {}", blows.join(", "));
+    }
     let mut ends: Vec<(String, u32)> = Vec::new();
     for fell in runs.iter().flat_map(|run| &run.falls) {
         let what = format!("{} at {}", fell.by, fell.place);
@@ -268,7 +301,7 @@ fn trouble(runs: &[Run]) {
         }
         for snag in run.snags.iter().take(4) {
             println!(
-                "  stuck: {:?} {:?} seed {} at {:.1} min, {:.0} {:.0}: {}",
+                "  stuck: {:?} {:?} seed {} at {:.1} min, {:.2} {:.2}: {}",
                 run.class,
                 run.person,
                 run.seed,
@@ -365,30 +398,41 @@ pub fn of_stillness(jobs: &[(Champion, u64)], secs: &[f32]) {
     }
 }
 
-/// How much faster and safer a hero is with a part than without it. The fights stand in
-/// the order seed, with and without, kind of fight.
+/// How much faster a hero is with a part than without it, and how much less a fight costs of
+/// the own life, each with its standard error. The fights stand in the order hero, with and
+/// without, kind of fight.
 pub fn of_worth(class: ClassId, part: Part, level: u32, fights: &[Fight]) {
-    let half = |without: usize| {
-        let own = fights.iter().enumerate();
-        let own = own.filter(move |(i, _)| (i / 3) % 2 == without);
-        own.map(|(_, fight)| fight)
+    let pairs = || {
+        let both = fights.chunks(6).map(|own| own.split_at(3));
+        both.flat_map(|(with, without)| with.iter().zip(without))
     };
-    let secs = [0, 1].map(|own| mean(half(own).map(|fight| fight.secs)).unwrap_or(0.0));
-    // A fall is worse than any wound.
-    let hurt = |fight: &Fight| fight.lost + fight.fell as u8 as f32;
-    let lost = [0, 1].map(|own| mean(half(own).map(hurt)).unwrap_or(0.0));
-    let less = |of: [f32; 2]| (1.0 - of[0] / of[1].max(1e-3)) * 100.0;
+    // As ratios, so that one endless fight does not outweigh all others.
+    let secs = |fight: &Fight| fight.secs.max(0.5).ln();
+    let (longer, sway) = mean_and_error(pairs().map(|(with, own)| secs(with) - secs(own)));
+    let (saved, unsure) = mean_and_error(pairs().map(|(with, own)| own.cost() - with.cost()));
+    let price = mean(pairs().map(|(_, own)| own.cost()))
+        .unwrap_or(0.0)
+        .max(0.01);
+    let time = mean(pairs().map(|(_, own)| own.secs)).unwrap_or(0.0);
     println!(
-        "{:<12}{level:>3}  {:<34}{:>6.0} % faster{:>6.0} % fewer wounds   ({:.1} s / {:.1} s, {:.0} % / {:.0} %)",
+        "{:<12}{level:>3}  {:<34}{:>5.0} ±{:<3.0}% faster{:>5.0} ±{:<3.0}% safer   (than {time:.0} s and {:.0} % of the life)",
         format!("{class:?}"),
         part.name(class),
-        less(secs),
-        less(lost),
-        secs[0],
-        secs[1],
-        lost[0] * 100.0,
-        lost[1] * 100.0,
+        (1.0 - longer.exp()) * 100.0,
+        sway * 100.0,
+        saved / price * 100.0,
+        unsure / price * 100.0,
+        price * 100.0,
     );
+}
+
+/// The mean, and how far it may be off.
+fn mean_and_error(values: impl Iterator<Item = f32>) -> (f32, f32) {
+    let all: Vec<f32> = values.collect();
+    let middle = mean(all.iter().copied()).unwrap_or(0.0);
+    let squares = all.iter().map(|value| (value - middle).powi(2));
+    let sway = squares.sum::<f32>() / (all.len() as f32 - 1.0).max(1.0);
+    (middle, (sway / all.len().max(1) as f32).sqrt())
 }
 
 /// One run as a story.

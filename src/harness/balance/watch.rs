@@ -3,10 +3,10 @@
 use crate::Page;
 use crate::arena::{Arena, STEP};
 use crate::chapter::{ActiveChapter, ChapterId};
-use crate::combat::{Hurt, Power, Source, Vitals};
+use crate::combat::{Hurt, Performed, Power, Source, Vitals};
 use crate::foe::{Foe, Mind, Rank, Role};
 use crate::harness::player::{Person, Snag};
-use crate::hero::{Arsenal, ClassId, Growth, Sheet, Slot, Stat};
+use crate::hero::{Arsenal, ClassId, FLASK, Growth, Sheet, Slot, Stat};
 use crate::loot::{Find, Gear, Looted, Rarity};
 use crate::quest::{Journey, Thing, Used};
 use crate::wish::{Granted, Wish};
@@ -38,8 +38,9 @@ pub struct Fight {
     pub packs: Vec<u32>,
     pub foes: usize,
     pub rank: Rank,
-    /// The least share of life the hero had, and all that was lost.
+    /// The least share of life the hero had, what was left at the end, and all that was lost.
     pub lowest: f32,
+    pub left: f32,
     pub lost: f32,
     pub flasks: u32,
     pub fell: bool,
@@ -49,6 +50,14 @@ pub struct Fight {
     pub dull: f32,
     pub dry: f32,
     pub skills: u32,
+}
+
+impl Fight {
+    /// What it cost in lives: what was missing at the end, what was drunk, and a fall. What a
+    /// blow gives back makes it cheaper, and so does a barrier.
+    pub fn cost(&self) -> f32 {
+        1.0 - self.left + self.flasks as f32 * FLASK.0 + self.fell as u8 as f32
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -84,8 +93,8 @@ pub struct Run {
     pub falls: Vec<Fell>,
     /// How long champions and those above them stood after the first wound.
     pub stood: Vec<(&'static str, Rank, f32)>,
-    /// Shares of life that single blows cost, by who gave them.
-    pub blows: HashMap<&'static str, Vec<f32>>,
+    /// Shares of life that single blows cost, by who gave them and how the attack looks.
+    pub blows: HashMap<(&'static str, &'static str), Vec<f32>>,
     /// Damage done by plain strikes, skills, virtues and companions.
     pub dealt: [f32; 4],
     pub uses: Vec<(&'static str, u32)>,
@@ -150,6 +159,9 @@ pub struct Watch<'a> {
     run: &'a mut Run,
     clock: f32,
     looted: MessageCursor<Looted>,
+    performed: MessageCursor<Performed>,
+    /// How the last attack of everybody looks.
+    looks: HashMap<Entity, &'static str>,
     granted: MessageCursor<Granted>,
     used: MessageCursor<Used>,
     foes: QueryState<(
@@ -191,6 +203,8 @@ impl<'a> Watch<'a> {
             run,
             clock: 0.0,
             looted: world.resource::<Messages<Looted>>().get_cursor_current(),
+            performed: world.resource::<Messages<Performed>>().get_cursor_current(),
+            looks: HashMap::default(),
             granted: world.resource::<Messages<Granted>>().get_cursor_current(),
             used: world
                 .get_resource::<Messages<Used>>()
@@ -404,6 +418,9 @@ impl<'a> Watch<'a> {
                 met.push(foe);
             }
         }
+        for done in self.performed.read(world.resource::<Messages<Performed>>()) {
+            self.looks.insert(done.by, done.look);
+        }
         for hurt in hurts {
             let whole = hurt.life + hurt.barrier;
             if hurt.to == hero {
@@ -413,7 +430,9 @@ impl<'a> Watch<'a> {
                     && hurt.weight > 0.0
                     && !hurt.drain
                 {
-                    let shares = self.run.blows.entry(foe.id).or_default();
+                    let look = hurt.by.and_then(|by| self.looks.get(&by).copied());
+                    let blow = (foe.id, look.unwrap_or_default());
+                    let shares = self.run.blows.entry(blow).or_default();
                     shares.push(whole / vitals.most);
                 }
             } else if let Some(foe) = world.get::<Foe>(hurt.to) {
@@ -474,6 +493,7 @@ impl<'a> Watch<'a> {
         let own = hurts.iter().filter(|hurt| hurt.to == hero);
         fight.lost += own.map(|hurt| hurt.life).sum::<f32>() / vitals.most;
         fight.lowest = fight.lowest.min(vitals.share());
+        fight.left = vitals.share();
         open.dull = if hurts.is_empty() {
             open.dull + STEP
         } else {

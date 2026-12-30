@@ -14,7 +14,7 @@ use crate::chapter::{ActiveChapter, ChapterId};
 use crate::combat::Vitals;
 use crate::dice::Dice;
 use crate::foe::Foe;
-use crate::hero::{Arsenal, FLASKS, Growth, Sheet, Stat};
+use crate::hero::{Arsenal, FLASKS, Growth, Sheet, Slot, Stat};
 use crate::input::Intent;
 use crate::loot::{Gear, ROOM};
 use crate::quest::{self, Journey, Near, Placing, Thing, Usable, sought};
@@ -141,8 +141,9 @@ pub struct Taste {
     pub later: [bool; 3],
     /// Which of its two runes each skill gets; none leaves it plain.
     pub runes: [Option<bool>; 7],
-    /// Slots that are never used.
+    /// Slots that are never used, and the one whose skill is used before all others.
     pub idle: [bool; 4],
+    pub fond: Option<Slot>,
     /// Share of the roads into the wilderness that are followed, if it is not left to the
     /// habits of the person.
     pub wander: Option<f32>,
@@ -156,6 +157,7 @@ impl Taste {
             later: std::array::from_fn(|_| dice.chance(0.5)),
             runes: std::array::from_fn(|_| Some(dice.chance(0.5))),
             idle: [false; 4],
+            fond: None,
             wander: None,
         }
     }

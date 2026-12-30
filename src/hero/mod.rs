@@ -14,9 +14,9 @@ mod virtue;
 #[cfg(feature = "harness")]
 pub use class::Order;
 pub use class::{Class, ClassId, Rune, Skill, Slot};
-#[cfg(feature = "harness")]
-pub use fight::nearly_done;
 pub use fight::{Arsenal, FLASKS, Ordered, Refused};
+#[cfg(feature = "harness")]
+pub use fight::{FLASK, nearly_done};
 pub use growth::{Boons, Growth, LAST_LEVEL, Risen, Taught, needed};
 pub use sheet::{Sheet, Stat, Virtue};
 pub use spirit::{Bond, LURE, Spirit, companions, lures};

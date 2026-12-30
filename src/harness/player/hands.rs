@@ -574,7 +574,8 @@ impl Player {
                 continue;
             }
             let hits = 1.0 + attack.again.0 as f32;
-            let value = sum * (attack.damage * hits).max(1.5);
+            let fond = self.taste.fond == Some(slot);
+            let value = sum * (attack.damage * hits).max(1.5) * if fond { 5.0 } else { 1.0 };
             if best.as_ref().is_none_or(|(most, _)| value > *most) {
                 best = Some((value, plan(aim)));
             }
