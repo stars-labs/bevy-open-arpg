@@ -94,6 +94,12 @@ A boss keeps half of what it lost in a fight that the hero did not survive (`Jou
 least three tenths of its life. Without that rule four of 32 new players fell before Nyxara again and again
 until the forty minutes were over; with it all 96 heroes come through both chapters.
 
+The announced blows of common foes begin at least 0.9 s apart (`APART` in `src/foe/mind.rs`), and the ground
+shows for 2.6 s where those come out whom a taken seal rouses. The same run with both rules brings 96 of 96
+heroes through both chapters. The falls in chapter I are 2.1 for the new player, 0.1 for the practised and 0.0
+for the good one, the life lost at the first seal is 130, 38 and 7 %: as far from the tables below, which are
+older than the two rules, as eight other seeds would be.
+
 "Before" is the same player with the numbers the game had before anything was measured. Seconds and
 shares are means over all fights of a row.
 

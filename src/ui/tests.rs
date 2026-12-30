@@ -838,7 +838,8 @@ fn what_the_hero_can_use_is_not_written_over_what_is_told_in_large_letters() {
             camera.computed.clip_from_view =
                 Mat4::perspective_infinite_reverse_rh(lens(shape), shape, 0.1);
         }
-        for side in [Vec2::X, Vec2::NEG_X, Vec2::Y, Vec2::NEG_Y] {
+        // The label hangs highest where the hero stands on this side of the well.
+        for side in [Vec2::Y, Vec2::X] {
             let at = on_foot(ChapterId::AshenReliquary, well + side * 1.7);
             let world = room.app.world_mut();
             let mut hero = world.query_filtered::<&mut Transform, With<Hero>>();

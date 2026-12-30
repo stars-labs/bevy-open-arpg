@@ -3,7 +3,7 @@
 
 use crate::actor;
 use crate::chapter::{ActiveChapter, ChapterId};
-use crate::combat::{CombatPlugin, Hurt};
+use crate::combat::{Blow, CombatPlugin, Hurt};
 use crate::dice::Dice;
 use crate::foe::{self, FoePlugin};
 use crate::hero::{ClassId, Hero, HeroPlugin};
@@ -183,6 +183,27 @@ impl Arena {
     }
 }
 
+/// Everybody of whom that is true falls at one blow of the hero.
+pub fn strike_down(world: &mut World, who: impl Fn(&foe::Foe) -> bool) {
+    let mut heroes = world.query_filtered::<Entity, With<Hero>>();
+    let hero = heroes.single(world).ok();
+    let mut foes = world.query::<(Entity, &foe::Foe)>();
+    let fallen = foes.iter(world).filter(|(_, foe)| who(foe));
+    for to in fallen.map(|(entity, _)| entity).collect::<Vec<_>>() {
+        world.write_message(Blow {
+            by: hero,
+            to,
+            damage: 1e9,
+            kind: default(),
+            crit: false,
+            push: Vec2::ZERO,
+            shake: 0.0,
+            gift: default(),
+            source: default(),
+        });
+    }
+}
+
 /// What only trials do with the field.
 #[cfg(test)]
 mod staging {
@@ -228,29 +249,8 @@ mod staging {
                 .expect("the enemy stands")
         }
 
-        /// Everybody of whom that is true falls at one blow of the hero.
         pub fn strike_down(&mut self, who: impl Fn(&foe::Foe) -> bool) {
-            let hero = self.hero;
-            let world = self.app.world_mut();
-            let mut foes = world.query::<(Entity, &foe::Foe)>();
-            let fallen: Vec<Entity> = foes
-                .iter(world)
-                .filter(|(_, foe)| who(foe))
-                .map(|(entity, _)| entity)
-                .collect();
-            for to in fallen {
-                world.write_message(crate::combat::Blow {
-                    by: Some(hero),
-                    to,
-                    damage: 1e9,
-                    kind: default(),
-                    crit: false,
-                    push: Vec2::ZERO,
-                    shake: 0.0,
-                    gift: default(),
-                    source: default(),
-                });
-            }
+            strike_down(self.app.world_mut(), who);
             self.run(0.1);
         }
 

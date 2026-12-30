@@ -8,7 +8,7 @@ use crate::foe::Alarm;
 use crate::hero::Hero;
 use crate::input::key;
 use crate::lang::{L, Lang};
-use crate::quest::{Journey, Near, Thing, Usable, goals, tale};
+use crate::quest::{Journey, Near, Roused, Thing, Usable, goals, tale};
 use crate::record::Record;
 use crate::ui::hud::top::News;
 use crate::ui::hud::{Hud, Shown};
@@ -624,6 +624,7 @@ fn name_place(
     mut names: Query<(Entity, &mut PlaceName)>,
     alarm: Res<Alarm>,
     near: Res<Near>,
+    roused: Query<(), With<Roused>>,
     mut news: MessageWriter<News>,
     mut stays: Local<(String, f32)>,
     mut visits: ResMut<Visits>,
@@ -645,8 +646,9 @@ fn name_place(
     if stays.1 < 0.4 {
         return;
     }
-    // Nobody reads it in a fight, and beside something to use stands the label of that.
-    let free = !alarm.rings() && near.thing.is_none();
+    // Nobody reads it in a fight or where the ground breaks open, and beside something to use
+    // stands the label of that.
+    let free = !alarm.rings() && roused.is_empty() && near.thing.is_none();
     if visits.come_to(&stays.0, free) {
         news.write(News::Place(stays.0.clone()));
     }

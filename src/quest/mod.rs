@@ -17,7 +17,7 @@ pub use speech::{Speech, Voice};
 #[cfg(any(test, feature = "harness"))]
 pub use tale::Placing;
 pub use tale::{Orders, Tale, Thing, Want, meets, tale};
-pub use things::{Awakened, Bar, Near, Usable, Used};
+pub use things::{Awakened, Bar, Near, Roused, Usable, Used};
 
 use crate::chapter::{ActiveChapter, ChapterId};
 use crate::combat::{BlowSet, Vitals};

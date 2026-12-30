@@ -22,6 +22,7 @@
 //! | `lamps` | print every lamp that burns within 16 m of the hero: place, lumens, range |
 //! | `god` | the hero cannot fall and never lacks anything |
 //! | `calm` | no enemy of the map comes, and the view stays with the hero |
+//! | `fell` | everybody who has come falls |
 //! | `skill NAME` | choose a skill for its key |
 //! | `eye DISTANCE PITCH` | bring the camera closer; no words: back to normal |
 //! | `over WORDS` | move the cursor to what bears these words, whose explanation does, or that does this (`Bag(3`) |
@@ -35,6 +36,7 @@
 
 use super::player::Person;
 use crate::actor::{Act, Body, Looks, Marks, Posture};
+use crate::arena::strike_down;
 use crate::chapter::{ActiveChapter, ChapterId};
 use crate::combat::Vitals;
 use crate::dice::Dice;
@@ -98,6 +100,7 @@ pub enum WorldChange {
     Lamps,
     God,
     Calm,
+    Fell,
     Page(Page),
     Bag(usize),
     Wear(Vec<String>),
@@ -185,6 +188,7 @@ impl WorldChange {
                 let tale = tale(world.resource::<ActiveChapter>().0);
                 world.resource_mut::<Journey>().see_all(tale);
             }
+            Self::Fell => strike_down(world, |_| true),
             Self::Page(page) => world.resource_mut::<NextState<Page>>().set(page),
             Self::Lang(lang) => world.resource_mut::<Settings>().lang = lang,
             Self::Life(share) => {
@@ -403,6 +407,7 @@ fn parse_command(command: &str) -> Option<Command> {
         "lamps" => Command::World(WorldChange::Lamps),
         "god" => Command::World(WorldChange::God),
         "calm" => Command::World(WorldChange::Calm),
+        "fell" => Command::World(WorldChange::Fell),
         "page" => Command::World(WorldChange::Page(match *rest.first()? {
             "none" => Page::None,
             "pause" => Page::Pause,
