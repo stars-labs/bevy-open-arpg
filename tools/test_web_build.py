@@ -18,7 +18,7 @@ class BuildTests(unittest.TestCase):
     def test_content_update_reuses_engine_without_compilation(self):
         with tempfile.TemporaryDirectory() as temporary:
             root=Path(temporary)/'project'
-            for directory in ['scripts','tools','src','web/icons','assets/fonts','assets/data','assets/maps','assets/images/ui','fakebin']:
+            for directory in ['scripts','tools','src','web/icons','assets/fonts','assets/data','assets/maps','assets/images/ui','assets/textures','assets/small/textures','fakebin']:
                 (root/directory).mkdir(parents=True)
             for name in ['scripts/build_web.sh','scripts/stamp_web_build_id.py','tools/web_engine_inputs.py','tools/reuse_web_engine.py',
                          'tools/generate_web_manifest.py','tools/retain_web_releases.py','tools/sw-template.js']:
@@ -34,6 +34,8 @@ class BuildTests(unittest.TestCase):
             (root/'web/icons/icon.png').write_bytes(b'icon')
             (root/'assets/fonts/font.otf').write_bytes(b'font')
             (root/'assets/images/ui/title.webp').write_bytes(b'painting')
+            (root/'assets/textures/moss.jpg').write_bytes(b'a large picture')
+            (root/'assets/small/textures/moss.jpg').write_bytes(b'a small one')
             programs={
                 'git':'#!/usr/bin/env sh\necho fixture-revision\n',
                 'cargo':'''#!/usr/bin/env python3
@@ -76,6 +78,8 @@ shutil.copyfile(sys.argv[-1],sys.argv[sys.argv.index('-o')+1])
             finally:
                 initial_server.shutdown();initial_server.server_close();initial_thread.join()
             self.assertIn('cargo',(root/'calls.log').read_text())
+            self.assertEqual((root/'web/assets/textures/moss.jpg').read_bytes(),b'a small one')
+            self.assertFalse((root/'web/assets/small').exists())
             engine={name:(root/'web'/name).read_bytes() for name in ['pkg/bevy_open_arpg.js','pkg/bevy_open_arpg_bg.wasm','pkg/bevy_open_arpg_bg.wasm.gz']}
             published=Path(temporary)/'published';shutil.copytree(root/'web',published)
             server=http.server.ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Quiet,directory=str(published)))
