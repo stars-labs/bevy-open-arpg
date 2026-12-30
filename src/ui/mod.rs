@@ -69,7 +69,7 @@ impl Plugin for InterfacePlugin {
                     cursor::steer
                         .run_if(in_state(GameState::Menu))
                         .run_if(not(resource_exists::<Curtain>)),
-                    carry_out,
+                    carry_out.before(crate::wish::own),
                 )
                     .chain()
                     .before(page::Turned),

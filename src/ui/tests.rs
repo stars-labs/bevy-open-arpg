@@ -7,24 +7,26 @@ use super::hud::Hud;
 use super::hud::map::name_of_part;
 use super::hud::touch::Grip;
 use super::look::{FACES, Look};
-use super::page::Desk;
+use super::page::{Desk, Sheeted};
+use super::paint::{Feed, Scene};
 use super::press::{Act, Choice, Front, Mood, Pick, Pressed, Second};
 use super::tip::{Facts, Tip};
 use super::title::Books;
 use crate::chapter::ChapterId;
 use crate::data::load_ron;
-use crate::hero::{ClassId, Hero, branches};
+use crate::hero::{Arsenal, ClassId, Growth, Hero, branches};
 use crate::input::Intent;
 use crate::lang::{Both, Lang};
-use crate::loot::{Gear, Place};
+use crate::loot::{Gear, Item, Place, Rarity, Stock};
 use crate::options::Options;
 use crate::quest::{Journey, Speech, Thing, Usable, tale};
 use crate::record::Record;
-use crate::settings::Settings;
-use crate::wish::Wish;
+use crate::settings::{Quality, Settings};
+use crate::wish::{Granted, Wish};
 use crate::world::{ViewRig, find_site, place};
 use crate::{GameState, Page, app};
 use bevy::camera::RenderTargetInfo;
+use bevy::ecs::component::Mutable;
 use bevy::ecs::hierarchy::ChildOf;
 use bevy::ecs::system::SystemState;
 use bevy::input::ButtonState;
@@ -195,10 +197,7 @@ impl Room {
         for mut gear in world.query::<&mut Gear>().iter_mut(world) {
             gear.fill(self.class, 12, 23);
         }
-        let mut journey = Journey::default();
-        journey.step = 1;
-        journey.note_use("well");
-        world.insert_resource(journey);
+        world.insert_resource(begun());
         world.resource_mut::<ViewRig>().jump();
         self.rest();
     }
@@ -352,6 +351,54 @@ impl Room {
         parts
     }
 
+    /// The page that lies open, part by part: what is written, which picture and which light,
+    /// and where.
+    fn page(&mut self) -> Vec<String> {
+        let world = self.app.world_mut();
+        let mut roots = world.query_filtered::<Entity, With<Sheeted>>();
+        let mut open: Vec<Entity> = roots.iter(world).collect();
+        let mut parts = Vec::new();
+        while let Some(entity) = open.pop() {
+            open.extend(world.get::<Children>(entity).into_iter().flatten());
+            let (Some(node), Some(place)) = (
+                world.get::<ComputedNode>(entity),
+                world.get::<UiGlobalTransform>(entity),
+            ) else {
+                continue;
+            };
+            let words = world.get::<Text>(entity).map(|text| &text.0);
+            let ink = world.get::<TextColor>(entity).map(|ink| ink.0);
+            let picture = world.get::<ImageNode>(entity).map(|image| image.rect);
+            // A painting that lives is another one in every frame.
+            let lives = world.get::<MaterialNode<Scene>>(entity).is_some();
+            let light = world.get::<Feed>(entity).filter(|_| !lives);
+            let light = light.map(|light| light.0.map(|x| (x * 100.0).round()));
+            let (at, size) = (place.translation.round(), node.size.round());
+            parts.push(format!(
+                "{words:?} {picture:?} {light:?} {at} {size} {ink:?}"
+            ));
+        }
+        parts
+    }
+
+    /// The hero of `play` once more, as if nothing had been done on the pages; a little higher
+    /// than what they wear.
+    fn dress(&mut self, goods: &Stock) {
+        let mut record = Record::new(self.class, 14);
+        record.gear.fill(self.class, 12, 23);
+        let world = self.app.world_mut();
+        let mut heroes =
+            world.query_filtered::<(&mut Gear, &mut Growth, &mut Arsenal), With<Hero>>();
+        let (mut gear, mut growth, mut arsenal) = heroes.single_mut(world).expect("the hero");
+        *gear = record.gear.clone();
+        *growth = record.growth.clone();
+        *arsenal = record.arsenal();
+        world.insert_resource(record);
+        world.insert_resource(begun());
+        world.insert_resource(goods.clone());
+        self.rest();
+    }
+
     /// Everything that is written now.
     fn words(&mut self) -> Vec<String> {
         let world = self.app.world_mut();
@@ -359,6 +406,14 @@ impl Room {
         let seen = all.iter(world).filter(|(_, visible)| visible.get());
         seen.map(|(text, _)| text.0.clone()).collect()
     }
+}
+
+/// A story whose first step is done, with the first well lit.
+fn begun() -> Journey {
+    let mut journey = Journey::default();
+    journey.step = 1;
+    journey.note_use("well");
+    journey
 }
 
 fn is_chinese(c: char) -> bool {
@@ -500,6 +555,187 @@ fn nothing_covers_anything_while_playing() {
     }
     Lang::Chinese.make_current();
     assert!(faults.is_empty(), "{}\n{}", faults.len(), faults.join("\n"));
+}
+
+/// Something that happens while a page lies open.
+type Change = (&'static str, fn(&mut World));
+
+/// Something about the hero.
+fn own<C: Component, T>(world: &mut World, tell: impl FnOnce(&C) -> T) -> T {
+    let mut heroes = world.query_filtered::<&C, With<Hero>>();
+    tell(heroes.single(world).expect("the hero"))
+}
+
+fn alter<C: Component<Mutability = Mutable>>(world: &mut World, change: impl FnOnce(&mut C)) {
+    let mut heroes = world.query_filtered::<&mut C, With<Hero>>();
+    change(&mut heroes.single_mut(world).expect("the hero"));
+}
+
+const OF_THE_HERO: [Change; 15] = [
+    ("wear", |world| {
+        let class = own(world, |arsenal: &Arsenal| arsenal.class.id);
+        let level = own(world, |growth: &Growth| growth.level);
+        let fits = |item: &Item| item.fits(class) && item.level <= level;
+        let first = own(world, |gear: &Gear| gear.bag.iter().position(fits));
+        world.write_message(Wish::Wear(first.expect("something to wear")));
+    }),
+    ("take off", |world| {
+        world.write_message(Wish::TakeOff(Place::Helm));
+    }),
+    ("throw away", |world| {
+        world.write_message(Wish::Discard(0));
+    }),
+    ("look at", |world| {
+        world.write_message(Wish::Seen(2));
+    }),
+    ("sell", |world| {
+        world.write_message(Wish::Sell(0));
+    }),
+    ("sell many", |world| {
+        world.write_message(Wish::SellUpTo(Rarity::Common));
+    }),
+    ("buy", |world| {
+        world.write_message(Wish::Buy(0));
+    }),
+    ("temper", |world| {
+        world.write_message(Wish::Temper(Place::Boots));
+    }),
+    ("learn", |world| {
+        world.write_message(Wish::Learn(1));
+    }),
+    ("unlearn", |world| {
+        world.write_message(Wish::Unlearn);
+    }),
+    ("choose a skill", |world| {
+        let chosen = own(world, |arsenal: &Arsenal| arsenal.chosen);
+        let other = (1..5).find(|index| !chosen.contains(&Some(*index)));
+        world.write_message(Wish::Skill(other.expect("another skill")));
+    }),
+    ("choose a rune", |world| {
+        world.write_message(Wish::Rune(1, Some(true)));
+    }),
+    ("gold", |world| {
+        alter(world, |gear: &mut Gear| gear.gold += 1_000)
+    }),
+    ("a step of the story", |world| {
+        world.resource_mut::<Journey>().step += 1;
+    }),
+    ("a leaf is found", |world| {
+        let mut record = world.resource_mut::<Record>();
+        let page = (record.chapter, 0);
+        record.pages.push(page);
+    }),
+];
+
+const OF_THE_PROGRAM: [Change; 7] = [
+    ("volume", |world| world.resource_mut::<Settings>().all = 0.2),
+    ("effects", |world| {
+        world.resource_mut::<Settings>().effects = 0.3
+    }),
+    ("music", |world| {
+        world.resource_mut::<Settings>().music = 0.4
+    }),
+    ("shaking", |world| {
+        world.resource_mut::<Settings>().shaking = 0.5
+    }),
+    ("numbers", |world| {
+        let mut settings = world.resource_mut::<Settings>();
+        settings.numbers = !settings.numbers;
+    }),
+    ("quality", |world| {
+        world.resource_mut::<Settings>().quality = Quality::Low;
+    }),
+    ("language", |world| {
+        world.resource_mut::<Settings>().lang = Lang::English;
+    }),
+];
+
+/// A page that was open while something changed looks like one that is opened afterwards.
+#[test]
+fn an_open_page_follows_what_it_shows() {
+    let mut room = Room::new(ClassId::Warden);
+    let goods = room.app.world().resource::<Stock>().clone();
+    let mut stale = Vec::new();
+    let mut seen = BTreeSet::new();
+    let mut follow = |room: &mut Room, page: Page, desk: Desk, changes: &[Change]| {
+        let settings = Settings {
+            lang: Lang::Chinese,
+            ..default()
+        };
+        room.app.insert_resource(settings);
+        room.open(page, desk.clone());
+        for (name, change) in changes {
+            let before = room.page();
+            let world = room.app.world_mut();
+            let mut heard = world.resource::<Messages<Granted>>().get_cursor_current();
+            change(world);
+            room.app.update();
+            let granted = room.app.world().resource::<Messages<Granted>>();
+            let what = format!(
+                "{} {page:?} {:?} {}: {name}",
+                room.size, desk.front, desk.side
+            );
+            if heard.read(granted).any(|granted| !granted.done) {
+                stale.push(format!("{what} is refused"));
+            }
+            room.rest();
+            let now = room.page();
+            // Another page comes between, under which the world stands still as well.
+            let other = Desk {
+                front: Front::Credits,
+                ..default()
+            };
+            room.open(
+                if page == Page::None {
+                    page
+                } else {
+                    Page::Pause
+                },
+                other,
+            );
+            room.open(page, desk.clone());
+            let anew = room.page();
+            assert!(!anew.is_empty(), "{what}: nothing is there");
+            if now != before {
+                seen.insert(*name);
+            }
+            if now != anew {
+                let pair = now.iter().zip(&anew).find(|(now, anew)| now != anew);
+                stale.push(format!("{what}: {pair:?}"));
+            }
+        }
+    };
+    for size in [(1280.0, 800.0), WINDOWS[4]] {
+        room.window(size, Lang::Chinese);
+        for page in PAGES {
+            let sides = match page {
+                _ if size.0 > 500.0 => 1,
+                Page::Hero | Page::Skills | Page::Journal => 2,
+                Page::Trade => 3,
+                _ => 1,
+            };
+            for side in 0..sides {
+                room.dress(&goods);
+                let desk = Desk { side, ..default() };
+                let all = [&OF_THE_HERO[..], &OF_THE_PROGRAM[..]].concat();
+                follow(&mut room, page, desk, &all);
+            }
+        }
+        room.title();
+        for front in [Front::Title, Front::Classes, Front::Options] {
+            let desk = Desk { front, ..default() };
+            follow(&mut room, Page::None, desk, &OF_THE_PROGRAM);
+        }
+        room.play();
+    }
+    Lang::Chinese.make_current();
+    let all = OF_THE_HERO.iter().chain(&OF_THE_PROGRAM);
+    let unseen: Vec<_> = all
+        .map(|(name, _)| *name)
+        .filter(|name| !seen.contains(name))
+        .collect();
+    assert!(unseen.is_empty(), "no page shows {unseen:?}");
+    assert!(stale.is_empty(), "{}\n{}", stale.len(), stale.join("\n"));
 }
 
 /// On a phone the way back closes what lies open first, but leaves the choice of a hero at once.

@@ -17,7 +17,7 @@ pub use class::{Class, ClassId, Rune, Skill, Slot};
 pub use fight::{Arsenal, FLASKS, Ordered, Refused};
 #[cfg(feature = "harness")]
 pub use fight::{FLASK, nearly_done};
-pub use growth::{Boons, Growth, LAST_LEVEL, Risen, Taught, needed};
+pub use growth::{Boons, Growth, LAST_LEVEL, Risen, Taught, needed, tally};
 pub use sheet::{Sheet, Stat, Virtue};
 pub use spirit::{Bond, LURE, Spirit, companions, lures};
 pub use steer::{Focus, Route};
@@ -45,11 +45,19 @@ impl Plugin for HeroPlugin {
             .add_message::<Arced>()
             .add_message::<Tolled>()
             .add_systems(OnEnter(GameState::Playing), arrive.after(WorldBuilt))
+            // What is put on and learnt counts at once: on the pages too, under which the
+            // world stands still.
+            .add_systems(
+                Update,
+                tally
+                    .after(crate::wish::own)
+                    .before(steer::look_out)
+                    .run_if(in_state(GameState::Playing)),
+            )
             .add_systems(
                 Update,
                 (
                     (
-                        growth::tally,
                         steer::look_out,
                         steer::steer,
                         fight::fight,

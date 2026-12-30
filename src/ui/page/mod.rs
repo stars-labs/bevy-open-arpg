@@ -40,7 +40,7 @@ pub fn plugin(app: &mut App) {
         .add_systems(
             Update,
             (
-                turn,
+                turn.after(crate::hero::tally),
                 (remember, slide).run_if(any_with_component::<Sheeted>),
             )
                 .chain()
@@ -184,7 +184,8 @@ impl Open<'_, '_> {
     }
 }
 
-/// What a page looks like depends on this, besides what the rules say.
+/// What a page looks like depends on this, besides what the rules say. The language is the
+/// one in which its words were written.
 #[derive(Clone, Debug, PartialEq)]
 struct Drawn(Option<Page>, Form, Lang, Quality, bool, Desk);
 
@@ -217,13 +218,16 @@ fn turn(
     let now = Drawn(
         page,
         *open.form,
-        settings.lang,
+        Lang::current(),
         settings.quality,
         settings.numbers,
         open.desk.clone(),
     );
-    let other =
-        !open.changed.is_empty() || open.facts.stock.is_changed() || open.journey.is_changed();
+    let other = !open.changed.is_empty()
+        || open.facts.stock.is_changed()
+        || open.journey.is_changed()
+        || open.record.is_changed()
+        || open.books.is_changed();
     if !other && drawn.as_ref() == Some(&now) {
         return;
     }
