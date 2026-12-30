@@ -33,15 +33,6 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
     let line = smoothstep(max(0.011 * rough_edge, fine * 1.6), 0.0, edge);
     let soft = exp(-edge * 34.0);
 
-    var out: FragmentOutput;
-    if in.color.b > 0.3 {
-        // The far side, seen through the shard: its edges, and the night that comes in there.
-        let come = 0.35 + 0.65 * saturate(dot(-n, mood.moon.xyz) * 0.5 + 0.5);
-        let light = vec3(0.10, 0.36, 0.62) * (line * 1.1 + soft * 0.35) * come + DEEP * 0.7 * come;
-        out.color = vec4(light, 0.20 + 0.25 * line);
-        return out;
-    }
-
     // The ray bends and goes on inside, where it meets veils of air and the planes of cracks.
     let way = back * refract(-v, n, 0.76);
     var veil = 0.0;
@@ -73,7 +64,16 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
     let shine = vec3(0.75, 0.92, 1.10) * glance * 0.9;
 
     let cover = saturate(0.36 + 0.45 * slant + 0.60 * white);
+    // `lit` asks for derivatives: only after it may the ways part.
     let body = lit(mood, s, in.position, in.world_position, 0u).rgb;
-    out.color = vec4(body * mix(cover, 1.0, 0.35) + shine, cover);
+    var out: FragmentOutput;
+    if in.color.b > 0.3 {
+        // The far side, seen through the shard: its edges, and the night that comes in there.
+        let come = 0.35 + 0.65 * saturate(dot(-n, mood.moon.xyz) * 0.5 + 0.5);
+        let light = vec3(0.10, 0.36, 0.62) * (line * 1.1 + soft * 0.35) * come + DEEP * 0.7 * come;
+        out.color = vec4(light, 0.20 + 0.25 * line);
+    } else {
+        out.color = vec4(body * mix(cover, 1.0, 0.35) + shine, cover);
+    }
     return out;
 }

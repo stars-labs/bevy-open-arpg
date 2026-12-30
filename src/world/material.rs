@@ -194,3 +194,35 @@ pub fn stack_surfaces(
     }
     stacking.done += 1;
 }
+
+#[cfg(test)]
+mod tests {
+    /// What asks how something changes from one pixel to the next, `calm` and `lit` of
+    /// `world.wgsl` among them.
+    const ASKS: [&str; 5] = ["dpdx(", "dpdy(", "fwidth(", "calm(", "lit("];
+
+    /// Browsers refuse such a shader, and nothing it draws is seen; the drivers of a desktop
+    /// do not mind.
+    #[test]
+    fn no_shader_of_the_world_asks_for_derivatives_where_its_ways_have_parted() {
+        for name in ["figure", "ground", "ice", "kit", "world"] {
+            let bytes = crate::data::asset_bytes(&format!("shaders/{name}.wgsl"));
+            let text = String::from_utf8(bytes).unwrap();
+            let (mut depth, mut parted) = (0, false);
+            for (i, line) in text.lines().enumerate() {
+                let line = line.split("//").next().unwrap();
+                let head = line.starts_with("fn ");
+                parted &= !head;
+                let asks = !head
+                    && line.split_inclusive('(').any(|part| {
+                        let mut words =
+                            part.rsplit(|c: char| !c.is_alphanumeric() && c != '_' && c != '(');
+                        words.next().is_some_and(|word| ASKS.contains(&word))
+                    });
+                assert!(!asks || depth == 1 && !parted, "{name}.wgsl:{}", i + 1);
+                parted |= depth > 1 && line.contains("return");
+                depth += line.matches('{').count() as i32 - line.matches('}').count() as i32;
+            }
+        }
+    }
+}
