@@ -123,7 +123,8 @@ pub enum What {
         /// Metres per second.
         speed: f32,
     },
-    /// Everyone of the own side around gets a barrier: a share of their life.
+    /// Everyone of the own side around gets a barrier: a share of the life of who gives it, so
+    /// a great one is hardly helped by a small one.
     Ward {
         radius: f32,
         share: f32,
@@ -600,7 +601,8 @@ pub fn perform(
                         && own.side == vitals.side
                         && place.translation.xz().distance(at) < radius
                 });
-                warded.write_batch(friends.map(|(to, ..)| Warded { to, share }));
+                let points = vitals.most * share;
+                warded.write_batch(friends.map(|(to, ..)| Warded { to, points }));
             }
             What::Rush { .. } | What::Nothing => {}
         }

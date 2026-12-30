@@ -71,11 +71,11 @@ pub fn spread(
     }
 }
 
-/// Someone has been given a barrier: a share of their life.
+/// Someone has been given a barrier that catches so much.
 #[derive(Message, Clone, Copy, Debug)]
 pub struct Warded {
     pub to: Entity,
-    pub share: f32,
+    pub points: f32,
 }
 
 pub fn ward(mut warded: MessageReader<Warded>, mut bodies: Query<&mut Vitals>) {
@@ -83,7 +83,7 @@ pub fn ward(mut warded: MessageReader<Warded>, mut bodies: Query<&mut Vitals>) {
         if let Ok(mut vitals) = bodies.get_mut(ward.to)
             && !vitals.dead
         {
-            vitals.barrier = vitals.barrier.max(vitals.most * ward.share);
+            vitals.barrier = vitals.barrier.max(ward.points);
         }
     }
 }

@@ -10,7 +10,7 @@
         packs: {
             "road_a": (level: (1, 2)),
             "road_b": (level: (1, 3)),
-            "crossing": (level: (3, 5), champions: 1),
+            "crossing": (level: (2, 5), champions: 1),
             "field_a": (level: (3, 7)),
             "field_b": (level: (4, 8), champions: 1),
             "cache": (level: (4, 8), elite: true),
@@ -32,7 +32,7 @@
             (at: "shrine_road", what: Shrine(Haste)),
             (at: "lore_0", what: Page(0)),
             (at: "lore_1", what: Page(1)),
-            (at: "cache", what: Seal(guard: "cache", darkens: 12, rouses: ["skeleton", "skeleton", "skeleton", "bonestalker", "bonestalker"])),
+            (at: "cache", what: Seal(guard: "cache", darkens: 12, rouses: ["skeleton", "skeleton", "bonestalker", "bonestalker"])),
             (at: "rift", what: Rift(call: ["bonestalker", "skeleton", "acolyte"])),
             (at: "lore_2", what: Page(2)),
             (at: "vault", what: Chest(guard: "chapel_b", best: Rare)),

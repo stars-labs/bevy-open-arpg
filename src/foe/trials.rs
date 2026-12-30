@@ -131,6 +131,23 @@ fn a_drawn_blow_reaches_whom_it_is_meant_for() {
 }
 
 #[test]
+fn a_ward_is_as_strong_as_the_one_who_gives_it() {
+    let mut arena = patient(Ground::flat(1));
+    let cantor = arena.foe("cantor", Vec2::new(0.0, 7.0), 10);
+    let boss = arena.foe("vesper", Vec2::new(2.0, 6.0), 10);
+    let (small, great) = (arena.life(cantor), arena.life(boss));
+    let mut most: f32 = 0.0;
+    for _ in 0..600 {
+        arena.step();
+        most = most.max(arena.get::<Vitals>(boss).barrier);
+    }
+    assert!(
+        most > 0.0 && most < small * 0.5 && most < great * 0.02,
+        "{most} for {great}"
+    );
+}
+
+#[test]
 fn whoever_sees_nothing_goes_home() {
     let mut arena = patient(Ground::flat(2));
     let foe = arena.foe("skeleton", Vec2::new(8.0, 0.0), 1);

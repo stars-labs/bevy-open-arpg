@@ -281,7 +281,7 @@
         attacks: [
             (
                 attack: (clip: "sing", windup: 0.90, recovery: 0.9, damage: 0, kind: Soul,
-                    what: Ward(radius: 9, share: 0.25), look: "choir_ward", tell: true),
+                    what: Ward(radius: 9, share: 0.2), look: "choir_ward", tell: true),
                 near: (0, 14), wait: 8.0, weight: 8,
             ),
             (

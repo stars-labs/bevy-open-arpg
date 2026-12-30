@@ -179,7 +179,7 @@
             ward: (4.0, 0.07, 0.25),
         ),
         figure: "embercaller", right: "ember_staff",
-        life: 90, strength: 18, armour: 0.0, poise: 18, pace: 5.8,
+        life: 100, strength: 18, armour: 0.0, poise: 18, pace: 5.8,
         resource: (name: ("奥能", "Arcana"), most: 120, start: 120, regen: 11, gain: 0),
         basic: [
             (clip: "cast", windup: 0.22, recovery: 0.30, kind: Ember, shake: 7,
