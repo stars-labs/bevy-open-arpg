@@ -2,7 +2,7 @@
 //! choice of a hero.
 
 use super::hud::bar::centred;
-use super::look::{BONE, DIM, EMBER, FAINT, Fill, Form, GOLD, Ink, Look, column, even, row, spot};
+use super::look::{BONE, DIM, EMBER, FAINT, Fill, Form, GOLD, Ink, Look, column, row, spot};
 use super::motion::{Comes, Goes, smooth};
 use super::page::Open;
 use super::paint::{Fade, Feed, Scene};
@@ -649,16 +649,6 @@ fn classes(root: &mut ChildSpawnerCommands, open: &Open) {
             sheet.max - Vec2::new(36.0, 20.0),
         )
     };
-    // Its lines are filled evenly, so that none is left with a single word.
-    let told = |text: &str, size: f32, room: f32| {
-        let ink = kit.text(size).of(BONE).lit();
-        let max_width = Val::Px(even(text, ink.size, room));
-        let node = Node {
-            max_width,
-            ..default()
-        };
-        (kit.write(ink, text), node)
-    };
     let words = |c: &mut ChildSpawnerCommands| {
         let first = class
             .skills
@@ -685,14 +675,16 @@ fn classes(root: &mut ChildSpawnerCommands, open: &Open) {
                 })
                 .with_children(|w| {
                     w.spawn(kit.write(kit.strong(20.0).of(GOLD).lit(), name));
-                    w.spawn(told(text, kit.of(18.0, 16.0), room));
+                    let ink = kit.text(kit.of(18.0, 16.0)).of(BONE).lit();
+                    w.spawn(kit.told(ink, text, room));
                 });
             });
         };
         if touch {
             c.spawn(kit.write(kit.strong(17.0).of(GOLD).lit(), class.role.get()));
         }
-        c.spawn(told(class.story.get(), kit.of(20.0, 18.0), at.width()));
+        let ink = kit.text(kit.of(20.0, 18.0)).of(BONE).lit();
+        c.spawn(kit.told(ink, class.story.get(), at.width()));
         let both = if touch {
             column(7.0)
         } else {

@@ -8,6 +8,8 @@
 - Labels fit their frames on phones in both languages; values have the same meaning in both.
 - A card says first what a thing would change for the hero, then what it is. The card of a final talent tells that only one of the three can be learned.
 - A list that goes on fades at its end and shows an arrow. On a phone that lies, what can be done with a thing stands beside its card.
+- A page that is read again in the journal lies on its paper whole. On a phone a new level is told when an open page has been put away.
+- Words fill their lines evenly, so that none stands alone on the last one.
 - On an upright phone there is ground behind the whole hero page, and the chosen hero steps out of the dark.
 - The experience bar on the hero page fills. A goal beyond the drawn land is held at the edge of the map by an arrow that points there.
 - In a fight whoever speaks, and the notice of a new level, keep out of the way; the seconds on a skill stand in its middle and never say 0.0; what is lacking is called by its name in each class.

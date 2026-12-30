@@ -39,7 +39,7 @@ pub fn draw(root: &mut ChildSpawnerCommands, open: &Open) {
                 sheet(c, open, &kit, left);
             } else {
                 c.spawn(list(open, "journal", 6.0, Some(left)))
-                    .with_children(|l| story(l, open, &kit));
+                    .with_children(|l| story(l, open, &kit, room.x));
             }
         });
     } else {
@@ -54,7 +54,7 @@ pub fn draw(root: &mut ChildSpawnerCommands, open: &Open) {
         block(root, &kit, left, 0.0, |c, room| sheet(c, open, &kit, room));
         block(root, &kit, right, 8.0, |c, room| {
             c.spawn(list(open, "journal", kit.of(9.0, 5.0), Some(room)))
-                .with_children(|l| story(l, open, &kit));
+                .with_children(|l| story(l, open, &kit, room.x));
         });
     }
     tabs(root, &kit, Page::Journal);
@@ -251,12 +251,13 @@ pub fn home(journey: &Journey, chapter: ChapterId) -> Option<Act> {
 }
 
 /// Everything in words.
-fn story(parent: &mut ChildSpawnerCommands, open: &Open, kit: &Kit) {
+fn story(parent: &mut ChildSpawnerCommands, open: &Open, kit: &Kit, wide: f32) {
     let chapter = open.chapter.0;
     let map: &Map = place(chapter);
     let tale = tale(chapter);
     kit.heading(parent, tale.title.get());
     let steps = tale.steps.iter().enumerate().take(open.journey.step + 1);
+    let (size, gap) = (kit.of(19.0, 15.0), kit.of(10.0, 7.0));
     // The newest stands first.
     for (index, step) in steps.collect::<Vec<_>>().into_iter().rev() {
         let runs = index == open.journey.step;
@@ -264,7 +265,7 @@ fn story(parent: &mut ChildSpawnerCommands, open: &Open, kit: &Kit) {
             .spawn(Node {
                 align_items: AlignItems::FlexStart,
                 flex_shrink: 0.0,
-                ..row(kit.of(10.0, 7.0))
+                ..row(gap)
             })
             .with_children(|r| {
                 let (sign, colour) = if runs {
@@ -273,7 +274,7 @@ fn story(parent: &mut ChildSpawnerCommands, open: &Open, kit: &Kit) {
                     ("check", LEAF)
                 };
                 r.spawn((
-                    kit.sign(sign, kit.of(19.0, 15.0), colour),
+                    kit.sign(sign, size, colour),
                     UiTransform::from_xy(Val::Px(0.0), Val::Px(kit.of(4.0, 3.0))),
                 ));
                 let ink = if runs {
@@ -281,19 +282,20 @@ fn story(parent: &mut ChildSpawnerCommands, open: &Open, kit: &Kit) {
                 } else {
                     kit.text(16.0).of(FAINT)
                 };
-                r.spawn((
-                    kit.write(ink, step.goal.get()),
-                    Node {
-                        flex_shrink: 1.0,
-                        flex_grow: 1.0,
-                        ..default()
-                    },
-                ));
                 let (done, all) = open.journey.progress(&step.want);
-                if runs && all > 1 {
-                    r.spawn(kit.write(
-                        kit.strong(18.0).of(GOLD).one_line(),
-                        format!("{done} / {all}"),
+                let counts = runs && all > 1;
+                let count = if counts { kit.of(60.0, 48.0) } else { 0.0 };
+                r.spawn(kit.told(ink, step.goal.get(), wide - size - gap - count));
+                if counts {
+                    r.spawn((
+                        Node {
+                            margin: UiRect::left(Val::Auto),
+                            ..default()
+                        },
+                        kit.write(
+                            kit.strong(18.0).of(GOLD).one_line(),
+                            format!("{done} / {all}"),
+                        ),
                     ));
                 }
             });
@@ -401,32 +403,25 @@ fn leaf(root: &mut ChildSpawnerCommands, open: &Open, kit: &Kit, index: usize) {
     };
     kit.over(root, 40, Act::Pick(Pick::Nothing), |kit, p| {
         let wide = kit.of(560.0, 460.0f32).min(kit.form.size.x - 24.0);
+        let side = kit.of(62.0, 40.0);
         p.spawn((
             Node {
                 width: Val::Px(wide),
                 max_height: Val::Px(kit.form.size.y - 24.0),
-                padding: UiRect::axes(Val::Px(kit.of(62.0, 40.0)), Val::Px(kit.of(56.0, 32.0))),
+                padding: UiRect::axes(Val::Px(side), Val::Px(kit.of(56.0, 32.0))),
+                align_items: AlignItems::Center,
                 ..column(kit.of(16.0, 9.0))
             },
             Stops,
         ))
         .with_children(|sheet| {
-            sheet.spawn((
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: Val::Px(0.0),
-                    top: Val::Px(0.0),
-                    width: Val::Percent(100.0),
-                    height: Val::Percent(100.0),
-                    ..default()
-                },
-                ImageNode::new(kit.leaf.clone()),
-            ));
+            sheet.spawn(kit.paper());
             sheet.spawn(kit.write(kit.title(24.0).of(INK).centred(), page.name.get()));
             sheet
                 .spawn(list(open, "leaf", 0.0, None))
                 .with_children(|l| {
-                    l.spawn(kit.write(kit.text(18.0).of(INK), page.text.get()));
+                    let ink = kit.text(18.0).of(INK);
+                    l.spawn(kit.told(ink, page.text.get(), wide - 2.0 * side));
                 });
         });
     });

@@ -3,7 +3,8 @@
 
 use super::hud::bar::{Tells, seconds, stat_sign};
 use super::look::{
-    BLOOD, BONE, COLD, DIM, EMBER, FAINT, Form, GOLD, Ink, LEAF, Look, TEAL, column, row, spot,
+    BLOOD, BONE, COLD, DIM, EMBER, FAINT, Form, GOLD, Ink, LEAF, Look, TEAL, at_dots, column, row,
+    spot,
 };
 use super::motion::{Comes, Goes};
 use super::paint::Feed;
@@ -23,8 +24,9 @@ use bevy::ui::{ComputedNode, UiGlobalTransform, UiSystems};
 
 /// Seconds the pointer has to rest before a card comes, and once one is open already.
 pub const PATIENCE: (f32, f32) = (0.24, 0.05);
-/// Width of a card.
+/// Width of a card, and of one with two columns.
 pub const WIDE: f32 = 330.0;
+const WIDER: f32 = 560.0;
 /// It keeps this far from the edge of the window and from what it explains.
 const EDGE: f32 = 12.0;
 const GAP: f32 = 14.0;
@@ -178,6 +180,16 @@ impl Card {
     pub fn bare(mut self) -> Self {
         self.lines.retain(|line| !matches!(line, Line::Gain(..)));
         self
+    }
+
+    /// How wide it is where there is more room beside it than below it.
+    pub fn spread(&self) -> f32 {
+        let gains = |line: &&Line| matches!(line, Line::Gain(..));
+        if self.lines.iter().filter(gains).count() > 3 {
+            WIDER
+        } else {
+            WIDE
+        }
     }
 
     /// Everything that is written on it.
@@ -1022,20 +1034,23 @@ pub fn draw(parent: &mut ChildSpawnerCommands, look: &Look, card: &Card, room: V
         })
         .with_children(|c| {
             c.spawn(look.glass(if small { "slot" } else { "card" }, 1.0));
-            fill(c, look, card, second);
+            fill(c, look, card, room.x - 2.0 * side, second);
         });
 }
 
-/// What stands on a card.
-pub fn fill(c: &mut ChildSpawnerCommands, look: &Look, card: &Card, second: bool) {
+/// What stands on a card, in a room as wide as this.
+pub fn fill(c: &mut ChildSpawnerCommands, look: &Look, card: &Card, wide: f32, second: bool) {
     let small = card.lines.is_empty() && card.picture.is_none();
+    let size = if second { 48.0 } else { 60.0 };
+    let gap = 14.0;
+    let beside = card.picture.as_ref().map_or(0.0, |_| size + gap);
     c.spawn(Node {
         flex_shrink: 0.0,
-        ..row(14.0)
+        ..row(gap)
     })
     .with_children(|head| {
         if let Some(picture) = &card.picture {
-            portrait(head, look, picture, if second { 48.0 } else { 60.0 });
+            portrait(head, look, picture, size);
         }
         let words = if small { row(12.0) } else { column(2.0) };
         head.spawn(Node {
@@ -1050,13 +1065,40 @@ pub fn fill(c: &mut ChildSpawnerCommands, look: &Look, card: &Card, second: bool
             };
             names.spawn(look.write(ink.of(card.colour), &card.name));
             if !card.under.is_empty() {
-                let colour = if small { GOLD } else { DIM };
-                names.spawn(look.write(Ink::text(15.0).of(colour), &card.under));
+                let ink = Ink::text(15.0).of(if small { GOLD } else { DIM });
+                let words = at_dots(&card.under, ink.size, wide - beside);
+                names.spawn(look.write(ink, words));
             }
         });
     });
-    for line in &card.lines {
-        draw_line(c, look, line);
+    let gain = |line: &Line| matches!(line, Line::Gain(..));
+    for lines in card.lines.chunk_by(|one, next| gain(one) && gain(next)) {
+        // What a thing gives stands in two columns on a card that is wider than others.
+        if lines.len() == 1 || wide < WIDE {
+            for line in lines {
+                draw_line(c, look, line, wide);
+            }
+            continue;
+        }
+        let gap = 16.0;
+        let each = ((wide - gap) / 2.0).floor();
+        c.spawn(Node {
+            flex_wrap: FlexWrap::Wrap,
+            flex_shrink: 0.0,
+            column_gap: Val::Px(gap),
+            row_gap: Val::Px(3.0),
+            ..default()
+        })
+        .with_children(|both| {
+            for line in lines {
+                let place = Node {
+                    width: Val::Px(each),
+                    ..default()
+                };
+                both.spawn(place)
+                    .with_children(|c| draw_line(c, look, line, each));
+            }
+        });
     }
 }
 
@@ -1123,10 +1165,10 @@ pub fn picture(look: &Look, shows: &Shows, size: f32, dim: f32) -> impl Bundle {
     )
 }
 
-fn draw_line(parent: &mut ChildSpawnerCommands, look: &Look, line: &Line) {
+fn draw_line(parent: &mut ChildSpawnerCommands, look: &Look, line: &Line, wide: f32) {
     match line {
         Line::Say(words, colour) => {
-            parent.spawn(look.write(Ink::text(16.0).of(*colour), words));
+            parent.spawn(look.told(Ink::text(16.0).of(*colour), words, wide));
         }
         Line::Gain(words, colour) => {
             parent
@@ -1147,7 +1189,7 @@ fn draw_line(parent: &mut ChildSpawnerCommands, look: &Look, line: &Line) {
                         BackgroundColor(GOLD.with_alpha(0.75)),
                         UiTransform::from_rotation(Rot2::degrees(45.0)),
                     ));
-                    r.spawn(look.write(Ink::text(16.0).of(*colour), words));
+                    r.spawn(look.told(Ink::text(16.0).of(*colour), words, wide - 14.0));
                 });
         }
         Line::Value(name, value, colour) => {

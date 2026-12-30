@@ -7,7 +7,7 @@ use super::hud::Hud;
 use super::hud::map::name_of_part;
 use super::hud::touch::Grip;
 use super::look::{FACES, Look};
-use super::page::{Desk, Sheeted};
+use super::page::{Desk, Keeps, Sheeted};
 use super::paint::{Feed, Frames, Scene};
 use super::press::{Act, Choice, Front, Mood, More, Pick, Pressed, Scrolls, Second};
 use super::tip::{Facts, Tip};
@@ -762,6 +762,37 @@ fn a_list_that_goes_on_says_so() {
     assert_eq!(ends(&mut room), [false, false], "a bag that is seen whole");
 }
 
+/// The price stands at the end of a card: nobody has to look for it.
+#[test]
+fn a_card_that_stands_alone_is_seen_whole() {
+    let mut room = Room::new(ClassId::Soulbinder);
+    for lang in [Lang::Chinese, Lang::English] {
+        room.window(WINDOWS[3], lang);
+        for place in Place::ALL {
+            let pick = Pick::Worn(place);
+            for (page, side) in [(Page::Hero, 0), (Page::Trade, 2)] {
+                room.open(
+                    page,
+                    Desk {
+                        side,
+                        pick,
+                        ..default()
+                    },
+                );
+                let world = room.app.world_mut();
+                // The lists of the page itself keep their place, that of the card does not.
+                let mut ends = world.query::<(&More, &InheritedVisibility, &ChildOf)>();
+                let more = ends
+                    .iter(world)
+                    .filter(|(_, _, list)| world.get::<Keeps>(list.0).is_none());
+                let seen: Vec<_> = more.map(|(_, seen, _)| seen.get()).collect();
+                assert_eq!(seen, [false, false], "{lang:?} {page:?} {place:?}");
+            }
+        }
+    }
+    Lang::Chinese.make_current();
+}
+
 /// Whether two parts lie on each other. What is round is measured as a disc.
 fn covers((one, a): &(String, Rect), (other, b): &(String, Rect)) -> bool {
     let round = |name: &str| ["Map", "Stick", "Grip"].contains(&name);
@@ -853,6 +884,70 @@ fn who_speaks_in_a_fight_keeps_clear_of_the_edge() {
                 room.rest();
             }
         }
+    }
+    Lang::Chinese.make_current();
+}
+
+/// The paper of a leaf reaches under all that is written on it, whatever shape its picture has.
+#[test]
+fn a_leaf_is_as_large_as_its_words() {
+    let mut room = Room::new(ClassId::Warden);
+    for size in [(1280.0, 800.0), WINDOWS[3], WINDOWS[4]] {
+        room.window(size, Lang::Chinese);
+        let pick = Pick::Leaf(0);
+        room.open(Page::Journal, Desk { pick, ..default() });
+        let page = &tale(ChapterId::ALL[0]).pages[0];
+        let world = room.app.world_mut();
+        let leaf = world.resource::<Look>().leaf.id();
+        let mut papers = world.query::<(&ImageNode, &ComputedNode, &UiGlobalTransform)>();
+        let (paper, node, at) = papers
+            .iter(world)
+            .find(|(paper, ..)| paper.image.id() == leaf)
+            .expect("the paper of the leaf");
+        assert_eq!(paper.image_mode, NodeImageMode::Stretch);
+        let under = Rect::from_center_size(at.translation, node.size);
+        let mut texts = world.query::<(&Text, &ComputedNode, &UiGlobalTransform)>();
+        for words in [page.name.get(), page.text.get()] {
+            let (_, node, at) = texts
+                .iter(world)
+                .find(|(text, ..)| text.0 == words)
+                .expect("the words of the leaf");
+            let text = Rect::from_center_size(at.translation, node.size);
+            assert_eq!(under.intersect(text), text, "{size:?} {words}");
+        }
+    }
+}
+
+/// On a phone a leaf lies where a new level is told: one comes after the other.
+#[test]
+fn a_level_is_told_when_the_leaf_is_put_away() {
+    let mut room = Room::new(ClassId::Warden);
+    let page = &tale(ChapterId::ALL[0]).pages[0];
+    let seen = |words: &[String], what: &str| words.iter().any(|own| own == what);
+    for size in [WINDOWS[3], WINDOWS[4]] {
+        room.window(size, Lang::English);
+        room.play();
+        // The name of the chapter goes first.
+        for _ in 0..8 {
+            room.rest();
+        }
+        let world = room.app.world_mut();
+        world.resource_mut::<Speech>().read(page);
+        world.write_message(Risen {
+            level: 13,
+            skill: None,
+            point: true,
+        });
+        room.rest();
+        let words = room.words();
+        assert!(seen(&words, page.name.get()), "{size:?} {words:?}");
+        assert!(!seen(&words, "Level 13"), "{size:?} {words:?}");
+        room.app.world_mut().resource_mut::<Speech>().hush();
+        let told = (0..3).any(|_| {
+            room.rest();
+            seen(&room.words(), "Level 13")
+        });
+        assert!(told, "{size:?} {:?}", room.words());
     }
     Lang::Chinese.make_current();
 }

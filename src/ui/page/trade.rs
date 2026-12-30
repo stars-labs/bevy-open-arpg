@@ -32,7 +32,7 @@ pub fn draw(root: &mut ChildSpawnerCommands, open: &Open) {
         block(root, &kit, whole, 7.0, |c, room| {
             // Upright there is room for the one who trades here.
             if form.tall() && room.y > 600.0 {
-                keeper(c, open, &kit);
+                keeper(c, open, &kit, room.x);
                 kit.rule(c);
             }
             c.spawn(Node {
@@ -71,8 +71,8 @@ pub fn draw(root: &mut ChildSpawnerCommands, open: &Open) {
     } else {
         let left = Rect::new(whole.min.x, whole.min.y, whole.min.x + 560.0, whole.max.y);
         let right = Rect::new(left.max.x + 14.0, whole.min.y, whole.max.x, whole.max.y);
-        block(root, &kit, left, 7.0, |c, _| {
-            keeper(c, open, &kit);
+        block(root, &kit, left, 7.0, |c, room| {
+            keeper(c, open, &kit, room.x);
             kit.rule(c);
             c.spawn(list(open, "goods", 6.0, None)).with_children(goods);
         });
@@ -115,7 +115,7 @@ pub fn draw(root: &mut ChildSpawnerCommands, open: &Open) {
 }
 
 /// Who trades here, with their first words to whoever comes.
-fn keeper(parent: &mut ChildSpawnerCommands, open: &Open, kit: &Kit) {
+fn keeper(parent: &mut ChildSpawnerCommands, open: &Open, kit: &Kit, wide: f32) {
     let trades = |id: &str| person(id).is_some_and(|own| own.trades);
     let who = tale(open.chapter.0)
         .things
@@ -125,14 +125,15 @@ fn keeper(parent: &mut ChildSpawnerCommands, open: &Open, kit: &Kit) {
             _ => None,
         });
     let who = who.unwrap_or_default();
+    let size = kit.of(Vec2::new(92.0, 112.0), Vec2::new(62.0, 76.0));
+    let gap = kit.of(16.0, 11.0);
     parent
         .spawn(Node {
             flex_shrink: 0.0,
-            ..row(kit.of(16.0, 11.0))
+            ..row(gap)
         })
         .with_children(|head| {
             if let Some(face) = kit.face(who) {
-                let size = kit.of(Vec2::new(92.0, 112.0), Vec2::new(62.0, 76.0));
                 let edge = kit.of(8.0, 5.0);
                 let inner = size - 2.0 * edge;
                 head.spawn(Node {
@@ -157,7 +158,8 @@ fn keeper(parent: &mut ChildSpawnerCommands, open: &Open, kit: &Kit) {
                         gilded(),
                     ));
                     if let Some(greet) = person.greets.first() {
-                        words.spawn(kit.write(kit.text(16.0).of(DIM), greet.get()));
+                        let room = wide - size.x - gap;
+                        words.spawn(kit.told(kit.text(16.0).of(DIM), greet.get(), room));
                     }
                 }
             });

@@ -5,7 +5,7 @@ use crate::combat::Vitals;
 use crate::foe::{Alarm, Curse, Foe, Mind, Rank};
 use crate::hero::{Focus, Risen, Skill};
 use crate::lang::L;
-use crate::quest::{Advanced, Journey, Near, RiftNews, Torn, tale};
+use crate::quest::{Advanced, Journey, Near, RiftNews, Speech, Torn, Voice, tale};
 use crate::ui::hud::bar::Tide;
 use crate::ui::hud::world::key_cap;
 use crate::ui::hud::{Hud, Shown};
@@ -508,6 +508,7 @@ fn herald(
     alarm: Res<Alarm>,
     rig: Res<ViewRig>,
     near: Res<Near>,
+    speech: Res<Speech>,
     hud: Query<Entity, With<Hud>>,
     mut heralds: ResMut<Heralds>,
     mut old: Query<(Entity, &mut Banner, &mut Fade, &mut UiTransform)>,
@@ -515,7 +516,10 @@ fn herald(
     // The middle of the picture belongs to the fight: what can wait is told after it. Nor is
     // anything written over a place the eye has gone to see.
     let fight = alarm.rings();
-    let hushed = fight || rig.away() > 0.02 || *page.get() != crate::Page::None;
+    let away = rig.away() > 0.02 || *page.get() != crate::Page::None;
+    // On a phone an open leaf lies where it would be written.
+    let leaf = form.touch && matches!(speech.current(), Some((Voice::Page(_), _)));
+    let hushed = fight || away || leaf;
     // The words over what the hero can use need the place where names are written.
     let used = near.thing.is_some();
     let mut busy = false;

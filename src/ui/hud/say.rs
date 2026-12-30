@@ -7,7 +7,7 @@ use crate::loot::{Find, Looted};
 use crate::quest::{Speech, Voice, speaker};
 use crate::ui::hud::bar::SHARE;
 use crate::ui::hud::{Hud, Shown};
-use crate::ui::look::{BONE, COLD, Form, GOLD, Ink, Look, column, even, haze, middle, row, spot};
+use crate::ui::look::{BONE, COLD, Form, GOLD, Ink, Look, column, even, haze, row, spot};
 use crate::ui::motion::{Comes, Goes};
 use crate::ui::press::Act;
 use crate::ui::tip::{Tip, colour_of, number, picture, shows};
@@ -265,6 +265,7 @@ fn parchment(commands: &mut Commands, look: &Look, form: &Form, name: &str, word
             top,
             width: Val::Px(wide),
             padding: UiRect::axes(Val::Px(wide * 0.115), Val::Px(wide * 0.12)),
+            align_items: AlignItems::Center,
             ..column(10.0)
         },
         Act::Skip,
@@ -272,10 +273,9 @@ fn parchment(commands: &mut Commands, look: &Look, form: &Form, name: &str, word
         Comes::from(-26.0, 0.0).within(0.22),
     ));
     place.with_children(|p| {
-        let paper = ImageNode::new(look.leaf.clone()).with_mode(NodeImageMode::Stretch);
-        p.spawn((middle(), paper));
+        p.spawn(look.paper());
         p.spawn(look.write(Ink::title(size * 1.25).of(INK).centred(), name));
-        p.spawn(look.write(Ink::text(size).of(INK), words));
+        p.spawn(look.told(Ink::text(size).of(INK), words, wide * 0.77));
     });
     place.id()
 }

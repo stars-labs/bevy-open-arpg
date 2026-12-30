@@ -201,11 +201,7 @@ pub fn told(root: &mut ChildSpawnerCommands, open: &Open) {
         } else {
             kit.of(690.0, 440.0)
         };
-        c.spawn(Node {
-            width: Val::Px(even(words, ink.size, room)),
-            ..default()
-        })
-        .with_child(kit.write(if upright { ink.centred() } else { ink }, words));
+        c.spawn(kit.told(if upright { ink.centred() } else { ink }, words, room));
         let minutes = (open.record.time / 60.0).round() as u64;
         let time = match Lang::current() {
             Lang::Chinese if minutes < 60 => format!("{minutes} 分钟"),

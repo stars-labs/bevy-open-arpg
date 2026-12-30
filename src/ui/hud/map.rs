@@ -336,14 +336,14 @@ pub fn build(root: &mut ChildSpawnerCommands, look: &Look, form: &Form, atlas: &
         Node {
             left: Val::Px(12.0),
             top: Val::Px(54.0),
-            width: Val::Px(190.0),
+            width: Val::Px(goal_room(form)),
             ..column(1.0)
         }
     } else {
         Node {
             right: Val::Px(22.0),
             top: Val::Px(top + side + 2.0),
-            width: Val::Px(330.0),
+            width: Val::Px(goal_room(form)),
             align_items: AlignItems::FlexEnd,
             ..column(3.0)
         }
@@ -619,6 +619,11 @@ fn name_place(
     }
 }
 
+/// How wide the words of the goal may be.
+fn goal_room(form: &Form) -> f32 {
+    if form.touch { 190.0 } else { 330.0 }
+}
+
 fn tell_goal(
     mut commands: Commands,
     look: Res<Look>,
@@ -654,7 +659,9 @@ fn tell_goal(
                     if !form.touch {
                         ink.justify = Justify::Right;
                     }
-                    l.spawn(look.write(ink, step.goal.get()));
+                    // What is counted stands beside it.
+                    let count = if all > 1 { size * 2.2 } else { 0.0 };
+                    l.spawn(look.told(ink, step.goal.get(), goal_room(&form) - count));
                     if all > 1 {
                         let count = format!("{done}/{all}");
                         let colour = if done > 0 { GOLD } else { DIM };

@@ -461,6 +461,22 @@ impl Look {
         )
     }
 
+    /// Words that fill their lines evenly in a room as wide as this.
+    pub fn told(&self, ink: Ink, words: &str, room: f32) -> (Node, Written) {
+        let place = Node {
+            max_width: Val::Px(even(words, ink.size, room)),
+            ..default()
+        };
+        (place, self.write(ink, words))
+    }
+
+    /// The paper under what is written on a leaf, as large as the leaf.
+    pub fn paper(&self) -> (Node, ImageNode) {
+        // Otherwise it would keep the shape of its picture.
+        let paper = ImageNode::new(self.leaf.clone()).with_mode(NodeImageMode::Stretch);
+        (middle(), paper)
+    }
+
     pub fn known(&self, name: &str) -> &Piece {
         self.pieces
             .get(name)
@@ -755,23 +771,47 @@ pub fn column(gap: f32) -> Node {
     }
 }
 
+/// How long some words are in one line, guessed from their signs: right to about a twentieth.
+fn long(words: &str, size: f32) -> f32 {
+    let one = |sign| match sign {
+        ' ' | '·' => 0.27,
+        _ if sign as u32 > 0x2E80 => 1.0,
+        _ => 0.53,
+    };
+    words.chars().map(one).sum::<f32>() * size
+}
+
 /// Width in which some words fill their lines evenly, so that none is left over with a single
 /// sign. Two lines of Chinese part at a pause, if there is one near the middle, not in a word.
 pub fn even(words: &str, size: f32, wide: f32) -> f32 {
-    let long = |words: &str| -> f32 {
-        let one = |sign| if sign as u32 > 0x2E80 { 1.0 } else { 0.52 };
-        words.chars().map(one).sum::<f32>() * size
-    };
-    let whole = long(words);
-    let lines = (whole / wide).ceil().max(1.0);
+    // Words are longer than signs, and how long is only guessed: with too little room they would
+    // take a line more than they need.
+    let chinese = words.chars().any(|sign| sign as u32 > 0x2E80);
+    let (guess, spare) = if chinese { (0.0, 1.0) } else { (0.08, 1.5) };
+    let whole = long(words, size);
+    let lines = (whole / wide - guess).ceil().max(1.0);
     let pause = words
         .match_indices(['，', '。', '；', '：', '！', '？'])
-        .map(|(at, pause)| long(&words[..at + pause.len()]) + size * 0.3)
+        .map(|(at, pause)| long(&words[..at + pause.len()], size) + size * 0.3)
         .find(|first| (whole * 0.5..wide.min(whole * 0.7)).contains(first));
     match pause {
         Some(first) if lines == 2.0 => first,
-        _ => (whole / lines * 1.04 + size).min(wide),
+        _ => (whole / lines * 1.04 + size * spare).min(wide),
     }
+}
+
+/// A line of things with dots between them, broken at a dot where it gets too long for its
+/// room, so that no dot is left at the end of a line.
+pub fn at_dots(words: &str, size: f32, wide: f32) -> String {
+    let mut lines: Vec<String> = Vec::new();
+    for part in words.split(" · ") {
+        let longer = lines.last().map(|line| format!("{line} · {part}"));
+        match longer.filter(|line| long(line, size) * 1.05 < wide) {
+            Some(longer) => *lines.last_mut().expect("it was made longer") = longer,
+            None => lines.push(part.to_string()),
+        }
+    }
+    lines.join("\n")
 }
 
 /// A dark breath behind words on the world, without edges.
@@ -816,5 +856,22 @@ mod tests {
         assert!((260.0..280.0).contains(&wide), "{wide}");
         // In one line there is nothing to part.
         assert!(even(words, 20.0, 700.0) > 420.0);
+    }
+
+    #[test]
+    fn no_dot_is_left_at_the_end_of_a_line() {
+        let ring = "Legendary · Moonseal Ring · Level 12";
+        assert_eq!(at_dots(ring, 15.0, 400.0), ring);
+        assert_eq!(
+            at_dots(ring, 15.0, 220.0),
+            "Legendary · Moonseal Ring\nLevel 12"
+        );
+        let worn = format!("Worn now · {ring}");
+        assert_eq!(
+            at_dots(&worn, 15.0, 220.0),
+            "Worn now · Legendary\nMoonseal Ring · Level 12"
+        );
+        let ring = "穿戴中 · 稀有 · 月纹指环 · 12 级";
+        assert_eq!(at_dots(ring, 15.0, 234.0), ring);
     }
 }

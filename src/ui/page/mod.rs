@@ -412,7 +412,7 @@ fn picked(root: &mut ChildSpawnerCommands, open: &Open, tip: &Tip, deeds: Vec<(L
     kit.over(root, 40, Act::Pick(Pick::Nothing), |kit, p| {
         const DEED: f32 = 142.0;
         let tall = kit.form.tall();
-        let room = kit.form.size - Vec2::new(24.0, 20.0);
+        let room = kit.form.size - Vec2::new(24.0, 8.0);
         // One below the other in a window that stands, beside each other in one that lies: the
         // thing, what is worn now, and what can be done.
         let (way, other_way) = if tall {
@@ -426,7 +426,12 @@ fn picked(root: &mut ChildSpawnerCommands, open: &Open, tip: &Tip, deeds: Vec<(L
             DEED + 10.0
         };
         let abreast = if tall { 1.0 } else { cards.len() as f32 };
-        let wide = ((room.x - beside - 8.0 - 10.0 * (abreast - 1.0)) / abreast).min(tip::WIDE);
+        let most = if tall || cards.len() > 1 {
+            tip::WIDE
+        } else {
+            card.spread()
+        };
+        let wide = ((room.x - beside - 8.0 - 10.0 * (abreast - 1.0)) / abreast).min(most);
         let mut sheet = p.spawn((
             Node {
                 max_width: Val::Px(room.x),

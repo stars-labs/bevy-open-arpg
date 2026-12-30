@@ -300,7 +300,7 @@ fn detail(
     let Some(card) = cards.into_iter().next() else {
         return;
     };
-    fill(parent, kit.look, &card.bare(), false);
+    fill(parent, kit.look, &card.bare(), wide, false);
     if kit.form.touch
         && skill.level <= growth.level
         && arsenal.chosen[skill.slot as usize] != Some(index)
@@ -342,18 +342,20 @@ fn detail(
             ..default()
         })
         .with_children(|r| {
+            let (left, right) = (12.0, kit.of(14.0, 13.0));
+            let (sign_size, gap) = (kit.of(34.0, 26.0), kit.of(10.0, 7.0));
             for (second, rune) in [(false, skill.runes.0), (true, skill.runes.1)] {
                 let on = arsenal.runes[index] == Some(second);
                 let mut place = r.spawn(Node {
                     width: Val::Px(each),
                     padding: UiRect {
-                        left: Val::Px(12.0),
-                        right: Val::Px(kit.of(14.0, 13.0)),
+                        left: Val::Px(left),
+                        right: Val::Px(right),
                         top: Val::Px(if upright { 13.0 } else { kit.of(12.0, 10.0) }),
                         bottom: Val::Px(kit.of(12.0, 13.0)),
                     },
                     align_items: AlignItems::FlexStart,
-                    ..row(kit.of(10.0, 7.0))
+                    ..row(gap)
                 });
                 if open_ {
                     place.insert(Act::Wish(Wish::Rune(index, (!on).then_some(second))));
@@ -374,14 +376,16 @@ fn detail(
                         (true, false) => (DIM, DIM, DIM),
                         (true, true) => (EMBER, BONE, BONE),
                     };
-                    p.spawn(kit.sign(rune_sign(rune), kit.of(34.0, 26.0), sign));
+                    p.spawn(kit.sign(rune_sign(rune), sign_size, sign));
                     p.spawn(Node {
                         flex_shrink: 1.0,
                         ..column(1.0)
                     })
                     .with_children(|words| {
                         words.spawn(kit.write(kit.strong(16.0).of(name), rune_name(rune).get()));
-                        words.spawn(kit.write(kit.text(14.0).of(text), rune_text(rune).get()));
+                        let room = each - left - right - sign_size - gap;
+                        let ink = kit.text(14.0).of(text);
+                        words.spawn(kit.told(ink, rune_text(rune).get(), room));
                     });
                 });
             }
@@ -403,7 +407,8 @@ fn detail(
             })
             .with_children(|words| {
                 words.spawn(kit.write(kit.strong(16.0).of(GOLD), passive.name.get()));
-                words.spawn(kit.write(kit.text(15.0).of(DIM), passive.text.get()));
+                let room = wide - kit.of(62.0, 48.0);
+                words.spawn(kit.told(kit.text(15.0).of(DIM), passive.text.get(), room));
             });
         });
 }
