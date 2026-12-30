@@ -19,7 +19,7 @@
             (id: "shelter", name: ("圣匣护佑", "Reliquary's Shelter"), virtue: Aegis),
         ]),
         (name: ("余烬", "Ember"), talents: [
-            (id: "hot_blood", name: ("热血", "Hot Blood"), gives: [(Flow, 0.18), (Haste, 0.08)]),
+            (id: "hot_blood", name: ("热血", "Hot Blood"), gives: [(Flow, 0.20), (Damage, 0.07)]),
             (id: "scorched_earth", name: ("焦土", "Scorched Earth"), twist: ("nova", Lasting(5.0))),
             (id: "momentum", name: ("烬势", "Cinder Momentum"), gives: [(Skill, 0.16), (Speed, 0.08)]),
             (id: "trail_of_fire", name: ("燃途", "Trail of Fire"), twist: ("dash", Lasting(2.5))),
