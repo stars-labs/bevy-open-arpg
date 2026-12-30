@@ -317,52 +317,45 @@ impl Ground {
     /// Way around obstacles as corner points, the goal last. Goes to the
     /// closest reachable place when the goal itself cannot be reached.
     pub fn path(&self, from: Vec2, to: Vec2, radius: f32) -> Vec<Vec2> {
-        let (way, shut_in) = self.search(from, to, radius);
+        let (way, shut_in) = self.search(from, to, radius, false);
         if !shut_in {
             return way;
         }
-        // Between stones that leave hardly room for the body the grid finds no way on: out of
-        // there the way feet slide farthest.
-        let outs = (0..16).map(|i| {
-            let ahead = Vec2::from_angle(i as f32 / 16.0 * std::f32::consts::TAU);
-            self.walk(from, ahead * 3.0, radius)
-        });
-        let far = |spot: &Vec2| spot.distance(from);
-        let out = outs.max_by(|a, b| far(a).total_cmp(&far(b)));
-        let Some(out) = out else { return way };
-        let mut way = vec![out];
-        way.extend(self.search(out, to, radius).0);
-        way
+        // Feet slide through gaps in which no spot of the grid leaves room for the body, and
+        // so get behind an altar where the grid knows no way out.
+        let (slid, _) = self.search(from, to, radius, true);
+        let gap = |way: &[Vec2]| way.last().unwrap_or(&from).distance(to);
+        if gap(&slid) < gap(&way) { slid } else { way }
     }
 
-    /// The way over a grid, and whether it is so short because all sides are shut.
-    fn search(&self, from: Vec2, to: Vec2, radius: f32) -> (Vec<Vec2>, bool) {
+    /// The way over a grid, and whether it ends early because all sides are shut. With
+    /// `slide` feet try how far they get where a spot leaves too little room.
+    fn search(&self, from: Vec2, to: Vec2, radius: f32, slide: bool) -> (Vec<Vec2>, bool) {
         const LIMIT: usize = 9_000;
         let goal = self.free_near(to, radius);
         if self.clear_way(from, goal, radius) {
             return (vec![goal], false);
         }
-        let node = |at: Vec2| (at / GRAIN).round().as_ivec2();
-        let spot = |node: IVec2| node.as_vec2() * GRAIN;
-        let guess = |node: IVec2| {
-            let d = (spot(node) - goal).abs() / GRAIN;
+        let guess = |at: Vec2| {
+            let d = (at - goal).abs() / GRAIN;
             (d.max_element() * 10.0 + d.min_element() * 4.14) as i32
         };
-        let start = node(from);
+        let start = (from / GRAIN).round().as_ivec2();
         let mut open = BinaryHeap::new();
-        let mut best: HashMap<IVec2, (i32, IVec2)> = HashMap::default();
-        best.insert(start, (0, start));
-        open.push(Reverse((guess(start), start.x, start.y)));
+        // What it costs to get to a spot, from which one, and where the body stands there.
+        let mut best: HashMap<IVec2, (i32, IVec2, Vec2)> = HashMap::default();
+        best.insert(start, (0, start, from));
+        open.push(Reverse((guess(from), start.x, start.y)));
         // Measured to what is wanted: the room beside it may be shut on all sides.
-        let gap = |node: IVec2| spot(node).distance_squared(to);
-        let (mut nearest, mut arrived) = (start, false);
+        let (mut nearest, mut gap) = (start, from.distance_squared(to));
+        let mut arrived = false;
         let mut seen = 0;
         while let Some(Reverse((_, x, y))) = open.pop() {
             let here = IVec2::new(x, y);
-            let cost = best[&here].0;
-            arrived = guess(here) <= 10;
-            if arrived || gap(here) < gap(nearest) {
-                nearest = here;
+            let (cost, _, at) = best[&here];
+            arrived = guess(at) <= 10;
+            if arrived || at.distance_squared(to) < gap {
+                (nearest, gap) = (here, at.distance_squared(to));
             }
             if arrived {
                 break;
@@ -383,29 +376,38 @@ impl Ground {
             ] {
                 let next = here + IVec2::new(dx, dy);
                 let total = cost + price;
-                if best.get(&next).is_some_and(|(known, _)| *known <= total) {
+                if best.get(&next).is_some_and(|(known, ..)| *known <= total) {
                     continue;
                 }
-                let middle = (spot(here) + spot(next)) / 2.0;
-                if !self.fits(spot(next), radius) || !self.fits(middle, radius) {
-                    continue;
+                let mut there = next.as_vec2() * GRAIN;
+                if !self.fits(there, radius) || !self.fits((at + there) / 2.0, radius) {
+                    let aside = GRAIN / 2.0;
+                    if !slide || !self.fits(there, radius - aside) {
+                        continue;
+                    }
+                    let end = self.walk(at, there - at, radius);
+                    if end.distance(there) > aside {
+                        continue;
+                    }
+                    there = end;
                 }
-                best.insert(next, (total, here));
-                open.push(Reverse((total + guess(next), next.x, next.y)));
+                best.insert(next, (total, here, there));
+                open.push(Reverse((total + guess(there), next.x, next.y)));
             }
         }
         let mut corners = Vec::new();
         let mut here = nearest;
         while here != start {
-            corners.push(spot(here));
-            here = best[&here].1;
+            let (_, before, at) = best[&here];
+            corners.push(at);
+            here = before;
         }
         corners.reverse();
         if arrived {
             corners.push(goal);
         }
         let way = self.straighten(from, corners, radius);
-        (way, !arrived && seen < GAP)
+        (way, !arrived && seen <= LIMIT)
     }
 
     /// Drops every corner that can be skipped in a straight line.
@@ -768,6 +770,32 @@ mod tests {
         for from in [Vec2::new(1.5, 1.5), Vec2::new(9.0, 1.0)] {
             let end = *ground.path(from, chest, 0.42).last().unwrap();
             assert!(end.distance(chest) < 1.35, "from {from} to {end}");
+        }
+    }
+
+    /// A room behind a wall with a gap a metre wide, in which no spot of the grid has room.
+    #[test]
+    fn a_path_leads_out_of_a_nook_that_feet_slid_into() {
+        let mut ground = Ground::flat(1);
+        for (low, high) in [
+            ((-1.0, -1.0), (5.0, 0.0)),
+            ((-1.0, 0.0), (0.0, 2.5)),
+            ((4.0, 0.0), (5.0, 2.5)),
+            ((0.0, 2.0), (1.75, 2.5)),
+            ((2.75, 2.0), (4.0, 2.5)),
+        ] {
+            ground.block(Vec2::from(low), Vec2::from(high), TALL);
+        }
+        let goal = Vec2::new(-3.0, -3.0);
+        for from in [Vec2::new(0.6, 0.6), Vec2::new(3.4, 1.2)] {
+            let mut at = from;
+            for corner in ground.path(from, goal, 0.42) {
+                for _ in 0..200 {
+                    let gap = corner - at;
+                    at = ground.walk(at, gap.clamp_length_max(0.1), 0.42);
+                }
+            }
+            assert!(at.distance(goal) < 0.3, "from {from} to {at}");
         }
     }
 
