@@ -2,6 +2,7 @@
 
 pub mod bar;
 pub mod edge;
+pub mod hint;
 pub mod map;
 pub mod say;
 pub mod top;
@@ -20,6 +21,7 @@ pub fn plugin(app: &mut App) {
     app.add_plugins((
         bar::plugin,
         edge::plugin,
+        hint::plugin,
         map::plugin,
         say::plugin,
         top::plugin,

@@ -788,7 +788,7 @@ pub fn key_cap(parent: &mut ChildSpawnerCommands, look: &Look, key: &str, k: f32
             ..default()
         })
         .with_children(|c| {
-            c.spawn(look.frame("key"));
+            c.spawn(look.plate("key", piece.size.y * k));
             c.spawn(middle())
                 .with_child(look.write(Ink::strong(17.0 * k).of(GOLD).one_line(), key));
         });

@@ -485,7 +485,19 @@ impl Look {
         self.glass(name, 0.0)
     }
 
-    /// The same with black glass inside; `solid` says how much of the world it hides.
+    /// Bronze with ends, drawn as thick as its node is high: so the ends keep their shape.
+    pub fn plate(&self, name: &str, high: f32) -> Framed {
+        let (mut node, material, mut feed) = self.frame(name);
+        let piece = self.known(name);
+        let k = high / piece.size.y;
+        let out = Val::Px(-piece.pad * k);
+        (node.left, node.right) = (out, out);
+        (node.top, node.bottom) = (out, out);
+        feed.0[2] *= k;
+        (node, material, feed)
+    }
+
+    /// A frame with black glass inside; `solid` says how much of the world it hides.
     pub fn glass(&self, name: &str, solid: f32) -> Framed {
         let piece = self.known(name);
         let node = Node {
@@ -743,6 +755,17 @@ pub fn column(gap: f32) -> Node {
     }
 }
 
+/// Width in which some words fill their lines evenly, so that none is left over with a single
+/// sign.
+pub fn even(words: &str, size: f32, wide: f32) -> f32 {
+    let long: f32 = words
+        .chars()
+        .map(|sign| if sign as u32 > 0x2E80 { 1.0 } else { 0.52 })
+        .sum();
+    let lines = (long * size / wide).ceil().max(1.0);
+    (long * size / lines * 1.04 + size).min(wide)
+}
+
 /// A dark breath behind words on the world, without edges.
 pub fn haze(dark: f32, soft: f32) -> BoxShadow {
     let night = Color::srgba(0.006, 0.007, 0.012, dark);
@@ -761,5 +784,19 @@ pub fn middle() -> Node {
         align_items: AlignItems::Center,
         justify_content: JustifyContent::Center,
         ..default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_sign_is_left_alone_on_the_last_line() {
+        // 36 signs, where 35 fit into a line.
+        let words = "三".repeat(36);
+        let wide = even(&words, 20.0, 700.0);
+        assert!((360.0..420.0).contains(&wide), "{wide}");
+        assert!(even("三道封印。", 20.0, 700.0) < 130.0);
     }
 }

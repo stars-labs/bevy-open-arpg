@@ -4,7 +4,9 @@
 use crate::Page;
 use crate::hero::{Arsenal, Class, ClassId, Hero, Slot};
 use crate::input::{Intent, Press};
+use crate::settings::Lesson;
 use crate::ui::hud::bar::{self, Flat, Learned, LevelNumber, Mark, Tells, Tide};
+use crate::ui::hud::hint::Teaches;
 use crate::ui::look::{BONE, Fill, Form, Ink, Look, around, row, spot};
 use crate::ui::motion::Comes;
 use crate::ui::paint::{Fade, Feed};
@@ -91,6 +93,7 @@ pub fn build(root: &mut ChildSpawnerCommands, look: &Look, form: &Form, class: &
         UiTransform::from_translation(Val2::px(rest(form).x, rest(form).y)),
         Fade(0.0),
         Stick,
+        Teaches(Lesson::Walk),
     ))
     .with_children(|s| {
         let middle = Vec2::splat(side / 2.0);
@@ -137,23 +140,26 @@ pub fn build(root: &mut ChildSpawnerCommands, look: &Look, form: &Form, class: &
         let piece = look.known(frame);
         let whole = piece.size.x * k;
         let glass = piece.spot("glass").z * k + 1.0;
-        root.spawn((
+        let mut button = root.spawn((
             Name::new("Grip"),
             around(at, whole / 2.0),
             grip,
             Sinks,
             Comes::from(30.0, 30.0).after(i as f32 * 0.02),
-        ))
-        .with_children(|b| {
+        ));
+        button.with_children(|b| {
             let middle = Vec2::splat(whole / 2.0);
             bar::socket(b, look, middle, glass, slot, 17.0, ());
             b.spawn(look.scaled(frame, middle, k));
         });
+        if grip == Grip::Strike {
+            button.insert(Teaches(Lesson::Strike));
+        }
     }
     // Evasion with its two marks, and the flask with its number.
-    for (grip, sign, at) in [
-        (Grip::Evade, "evade", arc(176.0, 106.0)),
-        (Grip::Flask, "flask", arc(183.0, 164.0)),
+    for (grip, sign, at, lesson) in [
+        (Grip::Evade, "evade", arc(176.0, 106.0), Lesson::Evade),
+        (Grip::Flask, "flask", arc(183.0, 164.0), Lesson::Flask),
     ] {
         let k = 0.70;
         let whole = look.known("round_m").size.x * k;
@@ -162,6 +168,7 @@ pub fn build(root: &mut ChildSpawnerCommands, look: &Look, form: &Form, class: &
             around(at, whole / 2.0),
             grip,
             Sinks,
+            Teaches(lesson),
             Comes::from(30.0, 30.0).after(0.1),
         ))
         .with_children(|b| {

@@ -1,20 +1,38 @@
 //! Skills with their runes, and the three branches of talents.
 
-use super::{Open, block, list, picked, room, tabs};
+use super::{Desk, Open, block, list, picked, room, tabs};
 use crate::Page;
 use crate::hero::{Arsenal, Growth, ROW, Skill, Slot, branches};
 use crate::lang::{L, Lang};
 use crate::ui::hud::bar::centred;
-use crate::ui::look::{BONE, DIM, EMBER, FAINT, GOLD, Ink, column, row, spot};
+use crate::ui::look::{BONE, DIM, EMBER, FAINT, Form, GOLD, Ink, column, row, spot};
 use crate::ui::parts::{Kit, LIGHT};
-use crate::ui::press::{Act, Glows, Pick};
+use crate::ui::press::{Act, Glows, Pick, Under};
 use crate::ui::tip::{
-    Tip, fill, level_words, passive_sign, rune_name, rune_sign, rune_text, slot_key, slot_name,
+    PATIENCE, Tip, fill, level_words, passive_sign, rune_name, rune_sign, rune_text, slot_key,
+    slot_name,
 };
 use crate::wish::Wish;
 use bevy::prelude::*;
 
 const SLOTS: [Slot; 4] = [Slot::Step, Slot::Field, Slot::Finish, Slot::Great];
+
+/// A skill of the list; the panel says about it what elsewhere a card would.
+#[derive(Component)]
+pub struct Listed(usize);
+
+/// Who rests the mouse on a skill reads about it in the panel, until it rests on another.
+pub fn look_at(form: Res<Form>, under: Res<Under>, skills: Query<&Listed>, mut desk: ResMut<Desk>) {
+    if form.touch || under.unasked || under.since < PATIENCE.0 {
+        return;
+    }
+    if let Some(Listed(index)) = under.node.and_then(|node| skills.get(node).ok()) {
+        desk.set_if_neq(Desk {
+            pick: Pick::Skill(*index),
+            ..desk.clone()
+        });
+    }
+}
 
 pub fn draw(root: &mut ChildSpawnerCommands, open: &Open) {
     let kit = open.kit();
@@ -66,7 +84,7 @@ pub fn draw(root: &mut ChildSpawnerCommands, open: &Open) {
             if side == 1 {
                 tree(c, &kit, arsenal, growth, left);
             } else if form.tall() {
-                slots(c, &kit, arsenal, growth, looked, left.x);
+                slots(c, &kit, arsenal, growth, looked, Vec2::new(left.x, 66.0));
                 kit.rule(c);
                 c.spawn(list(open, "skill", 8.0, None))
                     .with_children(|l| detail(l, open, &kit, arsenal, growth, looked, left.x));
@@ -79,8 +97,10 @@ pub fn draw(root: &mut ChildSpawnerCommands, open: &Open) {
                 .with_children(|r| {
                     let half = (left.x - 20.0) / 2.0;
                     let size = Some(Vec2::new(half, left.y));
+                    // All four rows are seen, and still high enough for a finger.
+                    let each = Vec2::new(half, (left.y / 4.0).clamp(50.0, 66.0));
                     r.spawn(list(open, "slots", 0.0, size))
-                        .with_children(|l| slots(l, &kit, arsenal, growth, looked, half));
+                        .with_children(|l| slots(l, &kit, arsenal, growth, looked, each));
                     r.spawn(list(open, "skill", 8.0, size))
                         .with_children(|l| detail(l, open, &kit, arsenal, growth, looked, half));
                 });
@@ -101,12 +121,21 @@ pub fn draw(root: &mut ChildSpawnerCommands, open: &Open) {
         }
     } else {
         let (left, right) = (
-            Rect::new(whole.min.x, whole.min.y, whole.min.x + 590.0, whole.max.y),
-            Rect::new(whole.min.x + 604.0, whole.min.y, whole.max.x, whole.max.y),
+            Rect::new(whole.min.x, whole.min.y, whole.min.x + 640.0, whole.max.y),
+            Rect::new(whole.min.x + 654.0, whole.min.y, whole.max.x, whole.max.y),
         );
         block(root, &kit, left, 10.0, |c, room| {
             kit.heading(c, L("技能", "Skills").get());
-            slots(c, &kit, arsenal, growth, looked, room.x);
+            // In a low window the rows close up, so that all below them is seen.
+            let low = ((980.0 - form.size.y) * 0.25).clamp(0.0, 8.0);
+            slots(
+                c,
+                &kit,
+                arsenal,
+                growth,
+                looked,
+                Vec2::new(room.x, 70.0 - low),
+            );
             kit.rule(c);
             c.spawn(list(open, "skill", 10.0, None))
                 .with_children(|l| detail(l, open, &kit, arsenal, growth, looked, room.x));
@@ -127,18 +156,16 @@ pub fn draw(root: &mut ChildSpawnerCommands, open: &Open) {
     tabs(root, &kit, Page::Skills);
 }
 
-/// The four places with the skills that may lie in them.
+/// The four places with the skills that may lie in them, each row that large.
 fn slots(
     parent: &mut ChildSpawnerCommands,
     kit: &Kit,
     arsenal: &Arsenal,
     growth: &Growth,
     looked: usize,
-    wide: f32,
+    each: Vec2,
 ) {
-    // In a low window the rows close up, so that all below them is seen.
-    let low = ((980.0 - kit.form.size.y) * 0.25).clamp(0.0, 14.0);
-    let high = kit.of(70.0 - low, 60.0);
+    let Vec2 { x: wide, y: high } = each;
     let key = kit.of(48.0, 0.0);
     for (at, slot) in SLOTS.into_iter().enumerate() {
         parent
@@ -167,7 +194,7 @@ fn slots(
                 }
                 let skills = arsenal.class.skills.iter().enumerate();
                 let own: Vec<_> = skills.filter(|(_, skill)| skill.slot == slot).collect();
-                let each = (wide - key - 12.0) / 2.0;
+                let each = (wide - key - kit.of(12.0, 6.0)) / 2.0;
                 for (index, skill) in own {
                     let chosen = arsenal.chosen[at] == Some(index);
                     let known = skill.level <= growth.level;
@@ -201,46 +228,57 @@ fn one(
     } else {
         Act::Pick(Pick::Skill(index))
     };
-    parent
-        .spawn((
-            Node {
-                width: Val::Px(size.x),
-                height: Val::Px(size.y),
-                padding: UiRect::left(Val::Px(kit.of(8.0, 6.0))),
-                ..row(kit.of(11.0, 8.0))
+    let mut place = parent.spawn((
+        Node {
+            width: Val::Px(size.x),
+            height: Val::Px(size.y),
+            padding: UiRect::horizontal(Val::Px(kit.of(8.0, 6.0))),
+            ..row(kit.of(11.0, 8.0))
+        },
+        act,
+        Listed(index),
+    ));
+    if kit.form.touch {
+        place.insert(Tip::Skill(index));
+    }
+    place.with_children(|s| {
+        let solid = if looked { 1.0 } else { 0.0 };
+        // A breath of light behind what is looked at.
+        s.spawn((
+            kit.faint("slot", solid, 0.5),
+            Glows {
+                number: 0,
+                from: solid,
+                to: 1.0,
             },
-            act,
-            Tip::Skill(index),
-        ))
-        .with_children(|s| {
-            let solid = if looked { 1.0 } else { 0.0 };
-            // A breath of light behind what is looked at.
-            s.spawn((
-                kit.faint("slot", solid, 0.5),
-                Glows {
-                    number: 0,
-                    from: solid,
-                    to: 1.0,
-                },
-            ));
-            let dim = if known { 0.0 } else { 0.75 };
-            kit.medallion(s, skill.id, size.y - kit.of(12.0, 10.0), dim, chosen);
-            s.spawn(Node {
-                flex_shrink: 1.0,
-                ..column(0.0)
-            })
-            .with_children(|words| {
-                let (name, state, colour) = if chosen {
-                    (BONE, L("已装入", "In use").get().to_string(), EMBER)
-                } else if known {
-                    (DIM, L("可换上", "Known").get().to_string(), FAINT)
-                } else {
-                    (FAINT, level_words(skill.level), FAINT)
-                };
-                words.spawn(kit.write(kit.strong(17.0).of(name).one_line(), skill.name.get()));
-                words.spawn(kit.write(kit.text(14.0).of(colour).one_line(), state));
-            });
+        ));
+        let dim = if known { 0.0 } else { 0.75 };
+        kit.medallion(
+            s,
+            skill.id,
+            (size.y - 12.0).min(kit.of(52.0, 44.0)),
+            dim,
+            chosen,
+        );
+        s.spawn(Node {
+            flex_shrink: 1.0,
+            ..column(0.0)
+        })
+        .with_children(|words| {
+            let (name, state, colour) = if chosen {
+                (BONE, L("已装入", "In use").get().to_string(), EMBER)
+            } else if known {
+                (DIM, L("可换上", "Available").get().to_string(), FAINT)
+            } else {
+                (FAINT, level_words(skill.level), FAINT)
+            };
+            // On the narrow places of a phone a long name takes two lines.
+            let ink = kit.strong(kit.of(17.0, 15.0)).of(name);
+            let ink = if kit.form.touch { ink } else { ink.one_line() };
+            words.spawn(kit.write(ink, skill.name.get()));
+            words.spawn(kit.write(kit.text(14.0).of(colour).one_line(), state));
         });
+    });
 }
 
 /// The skill that is looked at with its runes, and what the class is born with.
@@ -264,13 +302,10 @@ fn detail(
         && arsenal.chosen[skill.slot as usize] != Some(index)
     {
         let act = Act::Wish(Wish::Skill(index));
-        kit.button(
-            parent,
-            L("装入这项技能", "Use this skill").get(),
-            act,
-            200.0,
-            true,
-        );
+        let words = L("装入这项技能", "Use this skill").get();
+        parent.spawn(row(0.0)).with_children(|r| {
+            kit.button(r, words, act, 200.0, true);
+        });
     }
     let open_ = growth.level >= skill.rune_level();
     let words = if open_ {
@@ -291,18 +326,15 @@ fn detail(
         .with_children(|r| {
             for (second, rune) in [(false, skill.runes.0), (true, skill.runes.1)] {
                 let on = arsenal.runes[index] == Some(second);
-                let mut place = r.spawn((
-                    Node {
-                        width: Val::Px((wide - kit.of(12.0, 8.0)) / 2.0),
-                        padding: UiRect {
-                            bottom: Val::Px(kit.of(12.0, 14.0)),
-                            ..UiRect::all(Val::Px(kit.of(12.0, 9.0)))
-                        },
-                        align_items: AlignItems::FlexStart,
-                        ..row(kit.of(10.0, 7.0))
+                let mut place = r.spawn(Node {
+                    width: Val::Px((wide - kit.of(12.0, 8.0)) / 2.0),
+                    padding: UiRect {
+                        bottom: Val::Px(kit.of(12.0, 14.0)),
+                        ..UiRect::all(Val::Px(kit.of(12.0, 9.0)))
                     },
-                    Tip::Rune(index, second),
-                ));
+                    align_items: AlignItems::FlexStart,
+                    ..row(kit.of(10.0, 7.0))
+                });
                 if open_ {
                     place.insert(Act::Wish(Wish::Rune(index, (!on).then_some(second))));
                 }
@@ -344,7 +376,7 @@ fn detail(
         })
         .with_children(|r| {
             let sign = passive_sign(arsenal.class.id);
-            r.spawn(kit.sign(sign, kit.of(34.0, 26.0), GOLD));
+            kit.emblem(r, sign, kit.of(50.0, 40.0));
             r.spawn(Node {
                 flex_shrink: 1.0,
                 ..column(1.0)
@@ -410,7 +442,7 @@ fn tree(
                 let lane = if lies { room.y / 3.0 } else { room.x / 3.0 };
                 let across = lane * (b as f32 + 0.5);
                 let (start, pitch) = if lies {
-                    (150.0, (room.x - 150.0 - 44.0) / (ROW as f32 - 1.0))
+                    (142.0, (room.x - 142.0 - 64.0) / (ROW as f32 - 1.0))
                 } else {
                     // Under the first step stand its name and the name of the branch.
                     let (low, high) = (room.y - kit.of(102.0, 74.0), kit.of(50.0, 36.0));
@@ -430,7 +462,7 @@ fn tree(
                         spot(from.x, from.y - 1.5, to.x - from.x, 3.0)
                     } else {
                         // From the name of the upper step to the ring of the lower one.
-                        let top = to.y + wide_of(kit, step) / 2.0 + kit.of(24.0, 18.0);
+                        let top = to.y + wide_of(kit, step) / 2.0 + kit.of(24.0, 38.0);
                         let long = from.y - wide_of(kit, step - 1) / 2.0 - top;
                         spot(from.x - 1.5, top, 3.0, long.max(0.0))
                     };
@@ -555,7 +587,6 @@ fn node(
             kit.fresh(n, Vec2::new(size * 0.86, size * 0.14), kit.of(19.0, 15.0));
         }
     });
-    let wide = kit.of(176.0, 104.0);
     let colour = if have {
         BONE
     } else if may {
@@ -563,11 +594,21 @@ fn node(
     } else {
         FAINT
     };
-    parent
-        .spawn(centred(
-            Vec2::new(at.x, at.y + size / 2.0 + kit.of(12.0, 8.0)),
-            wide,
-            20.0,
-        ))
-        .with_child(kit.write(kit.text(15.0).of(colour).lit().centred().one_line(), name));
+    let ink = kit.text(15.0).of(colour).lit().centred();
+    let under = at.y + size / 2.0;
+    if kit.form.tall() {
+        // The branches stand close: a long name takes two lines.
+        parent
+            .spawn(Node {
+                align_items: AlignItems::Center,
+                flex_direction: FlexDirection::Column,
+                ..spot(at.x - 53.0, under - 2.0, 106.0, 38.0)
+            })
+            .with_child(kit.write(ink, name));
+    } else {
+        let middle = Vec2::new(at.x, under + kit.of(12.0, 8.0));
+        parent
+            .spawn(centred(middle, 176.0, 20.0))
+            .with_child(kit.write(ink.one_line(), name));
+    }
 }

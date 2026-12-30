@@ -3,6 +3,7 @@
 
 mod cursor;
 mod hud;
+mod keys;
 mod look;
 mod motion;
 mod night;

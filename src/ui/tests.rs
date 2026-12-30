@@ -8,20 +8,22 @@ use super::hud::map::name_of_part;
 use super::hud::touch::Grip;
 use super::look::{FACES, Look};
 use super::page::{Desk, Sheeted};
-use super::paint::{Feed, Scene};
-use super::press::{Act, Choice, Front, Mood, Pick, Pressed, Second};
+use super::paint::{Feed, Frames, Scene};
+use super::press::{Act, Choice, Front, Mood, More, Pick, Pressed, Scrolls, Second};
 use super::tip::{Facts, Tip};
 use super::title::Books;
 use crate::chapter::ChapterId;
+use crate::combat::Vitals;
 use crate::data::load_ron;
+use crate::foe::Alarm;
 use crate::hero::{Arsenal, ClassId, Growth, Hero, branches};
 use crate::input::Intent;
-use crate::lang::{Both, Lang};
+use crate::lang::{Both, L, Lang};
 use crate::loot::{Gear, Item, Place, Rarity, Stock};
 use crate::options::Options;
 use crate::quest::{Journey, Speech, Thing, Usable, tale};
 use crate::record::Record;
-use crate::settings::{Quality, Settings};
+use crate::settings::{Lesson, Quality, Settings};
 use crate::wish::{Granted, Wish};
 use crate::world::{ViewRig, find_site, place};
 use crate::{GameState, Page, app};
@@ -31,6 +33,7 @@ use bevy::ecs::hierarchy::ChildOf;
 use bevy::ecs::system::SystemState;
 use bevy::input::ButtonState;
 use bevy::input::keyboard::{Key, KeyboardInput, NativeKey};
+use bevy::input::mouse::MouseButtonInput;
 use bevy::input::touch::{TouchInput, TouchPhase};
 use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
@@ -56,6 +59,22 @@ const PAGES: [Page; 7] = [
     Page::Pause,
     Page::Fallen,
     Page::End,
+];
+
+/// How far bronze reaches in over the node it stands around, at the sides and above and below,
+/// in pixels of the piece. The ends of tabs and buttons are slanted: this is where they are
+/// beside the lower edge of the letters.
+const BRONZE: [(&str, f32, f32); 10] = [
+    ("panel", 46.0, 40.0),
+    ("card", 14.0, 11.0),
+    ("slot", 5.0, 3.0),
+    ("key", 7.0, 3.0),
+    ("tab_idle", 25.0, 4.0),
+    ("tab_lit", 25.0, 4.0),
+    ("button_idle", 31.0, 6.0),
+    ("button_over", 31.0, 6.0),
+    ("button_down", 31.0, 6.0),
+    ("button_off", 31.0, 6.0),
 ];
 
 /// The language is one for the whole program: one room at a time.
@@ -167,6 +186,37 @@ impl Room {
             .map(|pressed| pressed.act.clone());
         self.rest();
         pressed
+    }
+
+    /// Strikes on the spot.
+    fn strike(&mut self) {
+        let world = self.app.world_mut();
+        let mut windows = world.query_filtered::<Entity, With<PrimaryWindow>>();
+        let window = windows.single(world).expect("a window");
+        for state in [ButtonState::Pressed, ButtonState::Released] {
+            self.app.world_mut().write_message(MouseButtonInput {
+                button: MouseButton::Right,
+                state,
+                window,
+            });
+            self.app.update();
+        }
+    }
+
+    /// Rests the mouse on the first thing that does this.
+    fn point_at(&mut self, act: &Act) {
+        let world = self.app.world_mut();
+        let mut all = world.query::<(&Act, &UiGlobalTransform, &InheritedVisibility)>();
+        let place = all
+            .iter(world)
+            .find(|(own, _, seen)| *own == act && seen.get())
+            .unwrap_or_else(|| panic!("nothing does {act:?}"))
+            .1
+            .translation;
+        let mut windows = world.query_filtered::<&mut Window, With<PrimaryWindow>>();
+        let mut window = windows.single_mut(world).expect("a window");
+        window.set_cursor_position(Some(place));
+        self.rest();
     }
 
     /// What glows although no pointer is there.
@@ -310,6 +360,101 @@ impl Room {
                     }
                     faults.push(format!("{what}: {} lies on {}", list[i].2, list[j].2));
                 }
+            }
+        }
+        faults
+    }
+
+    /// Labels that lie on the bronze around them, and labels in bronze that hang out of the
+    /// sheet they stand on.
+    fn misfits(&mut self, what: &str) -> BTreeSet<String> {
+        let world = self.app.world_mut();
+        let mut texts = world.query::<(Entity, &Text, &InheritedVisibility)>();
+        let mut roots = world.query_filtered::<Entity, With<Sheeted>>();
+        let world = self.app.world();
+        let look = world.resource::<Look>();
+        let bronze = BRONZE.map(|(name, side, above)| {
+            let piece = look.known(name);
+            (piece.index as f32, piece.pad, Vec2::new(side, above))
+        });
+        // What of a node is seen; what a list has moved out of sight is not.
+        let rect = |entity: Entity| {
+            let place = world.get::<UiGlobalTransform>(entity)?;
+            let node = world.get::<ComputedNode>(entity)?;
+            let mut rect = Rect::from_center_size(place.translation, node.size);
+            if let Some(clip) = world.get::<CalculatedClip>(entity) {
+                rect.min.y = rect.min.y.max(clip.clip.min.y);
+                rect.max.y = rect.max.y.min(clip.clip.max.y);
+            }
+            (rect.height() > 1.0).then_some(rect)
+        };
+        // What is left free of a node that stands in bronze. Where a list cuts it off, there is
+        // none.
+        let free = |entity: Entity| {
+            let whole = rect(entity)?;
+            let uncut = world.get::<ComputedNode>(entity)?.size.y;
+            world.get::<Children>(entity)?.iter().find_map(|child| {
+                world.get::<MaterialNode<Frames>>(child)?;
+                let own = world.get::<Feed>(child)?.0[1];
+                let (_, pad, inside) = bronze.iter().find(|(index, ..)| *index == own)?;
+                let size = (whole.min.x - rect(child)?.min.x) / pad;
+                let mut inside = inside * size;
+                if whole.height() < uncut - 0.5 {
+                    inside.y = 0.0;
+                }
+                let (min, max) = (whole.min + inside, whole.max - inside);
+                Some(Rect { min, max })
+            })
+        };
+        let mut faults = BTreeSet::new();
+        for (entity, words, visible) in texts.iter(world) {
+            if !visible.get() || words.0.trim().is_empty() {
+                continue;
+            }
+            let (mut at, mut own) = (entity, rect(entity));
+            while let (Some(parent), Some(seen)) = (world.get::<ChildOf>(at), own) {
+                at = parent.parent();
+                let Some(free) = free(at) else {
+                    continue;
+                };
+                // A price that hangs under its button is no label in it.
+                if rect(at).is_none_or(|own| own.intersect(seen).is_empty()) {
+                    continue;
+                }
+                let over = (free.min - seen.min).max(seen.max - free.max);
+                if over.max_element() > 0.5 {
+                    let over = over.max(Vec2::ZERO).round();
+                    faults.insert(format!("{what}: {over} too large: {}", words.0));
+                }
+                own = rect(at);
+            }
+        }
+        // Words that lie on other words of the same sheet; what opens over a page is one of its
+        // own.
+        let mut sheets: Vec<Entity> = roots.iter(world).collect();
+        while let Some(sheet) = sheets.pop() {
+            let mut open = vec![sheet];
+            let mut written: Vec<(Rect, &str)> = Vec::new();
+            while let Some(entity) = open.pop() {
+                for child in world.get::<Children>(entity).into_iter().flatten() {
+                    match world.get::<GlobalZIndex>(*child) {
+                        Some(_) => sheets.push(*child),
+                        None => open.push(*child),
+                    }
+                }
+                let words = world.get::<Text>(entity).map(|text| text.0.as_str());
+                let place = rect(entity).map(|place| place.inflate(-1.5));
+                let (Some(words), Some(place)) = (words, place) else {
+                    continue;
+                };
+                if place.is_empty() || words.trim().is_empty() {
+                    continue;
+                }
+                let under = written
+                    .iter()
+                    .filter(|(other, _)| !place.intersect(*other).is_empty());
+                faults.extend(under.map(|(_, other)| format!("{what}: {words} lies on {other}")));
+                written.push((place, words));
             }
         }
         faults
@@ -498,6 +643,121 @@ fn everything_has_its_place_on_every_window_in_both_languages() {
     assert!(faults.is_empty(), "{}\n{}", faults.len(), faults.join("\n"));
 }
 
+#[test]
+fn every_label_stays_inside_its_frame() {
+    let mut room = Room::new(ClassId::Embercaller);
+    let mut faults = BTreeSet::new();
+    for class in ClassId::ALL {
+        if room.class != class {
+            room.title();
+            room.class = class;
+            room.play();
+        }
+        // Somebody who has sold a lot.
+        alter(room.app.world_mut(), |gear: &mut Gear| gear.gold = 128_450);
+        for size in [(1280.0, 800.0), WINDOWS[3], WINDOWS[4]] {
+            for lang in [Lang::Chinese, Lang::English] {
+                room.window(size, lang);
+                let mut look = |room: &mut Room, page: Page, desk: Desk| {
+                    let what = format!(
+                        "{}x{} {lang:?} {class:?} {page:?} {:?} {} {:?}",
+                        size.0, size.1, desk.front, desk.side, desk.pick
+                    );
+                    room.open(page, desk);
+                    faults.extend(room.misfits(&what));
+                };
+                for (page, sides) in [
+                    (Page::None, 1),
+                    (Page::Hero, 2),
+                    (Page::Skills, 2),
+                    (Page::Journal, 2),
+                    (Page::Trade, 3),
+                    (Page::Pause, 1),
+                    (Page::Fallen, 1),
+                    (Page::End, 1),
+                ] {
+                    // The rest is the same for all of them.
+                    let own = matches!(page, Page::Hero | Page::Skills);
+                    if class != ClassId::ALL[0] && !own {
+                        continue;
+                    }
+                    for side in 0..if size.0 > 1000.0 { 1 } else { sides } {
+                        look(&mut room, page, Desk { side, ..default() });
+                    }
+                }
+                for index in 0..7 {
+                    let pick = Pick::Skill(index);
+                    look(&mut room, Page::Skills, Desk { pick, ..default() });
+                }
+                if class != ClassId::ALL[0] {
+                    continue;
+                }
+                let ask = Some((Act::Back, L("忘却所有天赋？", "Forget every talent?")));
+                look(&mut room, Page::Pause, Desk { ask, ..default() });
+                let front = Front::Credits;
+                look(&mut room, Page::Pause, Desk { front, ..default() });
+                for (page, pick) in [
+                    (Page::Skills, Pick::Talent(1, 4)),
+                    (Page::Hero, Pick::Bag(3)),
+                    (Page::Hero, Pick::Worn(Place::Weapon)),
+                    (Page::Trade, Pick::Offer(0)),
+                    (Page::Trade, Pick::Worn(Place::Boots)),
+                    (Page::Journal, Pick::Leaf(0)),
+                ] {
+                    // On a desk things are not picked but used.
+                    if size.0 < 1000.0 || page == Page::Journal {
+                        look(&mut room, page, Desk { pick, ..default() });
+                    }
+                }
+            }
+        }
+    }
+    room.title();
+    // A saved hero has other buttons than a new one.
+    let saved = ClassId::ALL.map(|class| Record::new(class, 12)).to_vec();
+    for books in [Vec::new(), saved] {
+        room.app.insert_resource(Books(books));
+        for size in [(1280.0, 800.0), WINDOWS[3], WINDOWS[4]] {
+            for lang in [Lang::Chinese, Lang::English] {
+                room.window(size, lang);
+                for front in [Front::Title, Front::Classes, Front::Options, Front::Credits] {
+                    room.open(Page::None, Desk { front, ..default() });
+                    let what = format!("{}x{} {lang:?} title {front:?}", size.0, size.1);
+                    faults.extend(room.misfits(&what));
+                }
+            }
+        }
+    }
+    Lang::Chinese.make_current();
+    let list: Vec<_> = faults.iter().map(String::as_str).collect();
+    assert!(faults.is_empty(), "{}\n{}", faults.len(), list.join("\n"));
+}
+
+/// A list longer than its place says so at the end where it goes on.
+#[test]
+fn a_list_that_goes_on_says_so() {
+    let mut room = Room::new(ClassId::Warden);
+    room.window(WINDOWS[3], Lang::Chinese);
+    room.open(Page::Pause, Desk::default());
+    let ends = |room: &mut Room| {
+        let world = room.app.world_mut();
+        let mut all = world.query::<(&More, &InheritedVisibility)>();
+        let seen = |below| {
+            all.iter(world)
+                .any(|(end, seen)| end.below == below && seen.get())
+        };
+        [false, true].map(seen)
+    };
+    assert_eq!(ends(&mut room), [false, true], "at its beginning");
+    let world = room.app.world_mut();
+    let mut lists = world.query_filtered::<&mut ScrollPosition, With<Scrolls>>();
+    for mut place in lists.iter_mut(world) {
+        place.y = 1e5;
+    }
+    room.rest();
+    assert_eq!(ends(&mut room), [true, false], "at its end");
+}
+
 /// Whether two parts lie on each other. What is round is measured as a disc.
 fn covers((one, a): &(String, Rect), (other, b): &(String, Rect)) -> bool {
     let round = |name: &str| ["Map", "Stick", "Grip"].contains(&name);
@@ -551,6 +811,121 @@ fn nothing_covers_anything_while_playing() {
             }
             room.app.world_mut().resource_mut::<Speech>().skip();
             room.rest();
+        }
+    }
+    Lang::Chinese.make_current();
+    assert!(faults.is_empty(), "{}\n{}", faults.len(), faults.join("\n"));
+}
+
+/// In a fight whoever speaks steps aside into the corner, with all of a long sentence.
+#[test]
+fn who_speaks_in_a_fight_keeps_clear_of_the_edge() {
+    let mut room = Room::new(ClassId::Embercaller);
+    for size in [(1280.0, 800.0), WINDOWS[0], WINDOWS[1]] {
+        for lang in [Lang::Chinese, Lang::English] {
+            room.window(size, lang);
+            for count in 1..6 {
+                let words = Both(
+                    "灰烬记得每一个名字，".repeat(count),
+                    "The ash remembers. ".repeat(count),
+                );
+                let world = room.app.world_mut();
+                world.insert_resource(Alarm::rung());
+                world.resource_mut::<Speech>().say("edda", &words);
+                room.rest();
+                let parts = room.parts();
+                let (_, place) = parts
+                    .iter()
+                    .find(|(name, _)| name == "Speech")
+                    .expect("nobody speaks");
+                let clear = 24.0 * size.1 / 1080.0;
+                let whole = Rect::new(0.0, 0.0, size.0, size.1).inflate(-clear);
+                assert_eq!(
+                    whole.intersect(*place),
+                    *place,
+                    "{size:?} {lang:?} {count} times"
+                );
+                room.app.world_mut().resource_mut::<Speech>().hush();
+                room.rest();
+            }
+        }
+    }
+    Lang::Chinese.make_current();
+}
+
+/// Each lesson stands where nothing else is until the hero has done it once, and never again.
+#[test]
+fn a_lesson_is_taught_until_it_has_been_done_once() {
+    const ALL: [Lesson; 5] = [
+        Lesson::Walk,
+        Lesson::Use,
+        Lesson::Strike,
+        Lesson::Evade,
+        Lesson::Flask,
+    ];
+    let mut room = Room::new(ClassId::Embercaller);
+    let mut faults = Vec::new();
+    for size in [(1280.0, 800.0), WINDOWS[1], WINDOWS[3], WINDOWS[4]] {
+        for lang in [Lang::Chinese, Lang::English] {
+            for lesson in ALL {
+                room.play();
+                room.window(size, lang);
+                let what = format!("{size:?} {lang:?} {lesson:?}");
+                let world = room.app.world_mut();
+                world.resource_mut::<Settings>().learnt =
+                    ALL.into_iter().filter(|other| *other != lesson).collect();
+                match lesson {
+                    Lesson::Walk => {}
+                    Lesson::Use => {
+                        let mut things = world.query::<(&Usable, &Transform)>();
+                        let folk = things
+                            .iter(world)
+                            .find(|(thing, _)| matches!(thing.placing.what, Thing::Folk(_)));
+                        let at = folk.expect("somebody to talk to").1.translation;
+                        alter(world, |hero: &mut Transform| {
+                            hero.translation = at + Vec3::Z * 1.2
+                        });
+                    }
+                    Lesson::Strike | Lesson::Evade => world.insert_resource(Alarm::rung()),
+                    Lesson::Flask => alter(world, |hero: &mut Vitals| hero.life = hero.most * 0.3),
+                }
+                room.rest();
+                let edge = 10.0 * size.1 / 1080.0;
+                let parts = room.parts();
+                let Some(hint) = parts.iter().find(|(name, _)| name == "Hint") else {
+                    faults.push(format!("{what}: nothing is taught"));
+                    continue;
+                };
+                for other in parts.iter().filter(|(name, _)| name != "Hint") {
+                    let other = (other.0.clone(), other.1.inflate(-edge));
+                    if covers(hint, &other) {
+                        faults.push(format!("{what}: {hint:?} lies on {other:?}"));
+                    }
+                }
+                faults.extend(room.faults(&what));
+                match lesson {
+                    Lesson::Walk => {
+                        for _ in 0..8 {
+                            let ahead = |hero: &mut Transform| hero.translation.x += 0.4;
+                            alter(room.app.world_mut(), ahead);
+                            room.app.update();
+                        }
+                    }
+                    Lesson::Use => drop(room.key(KeyCode::Space)),
+                    Lesson::Strike => room.strike(),
+                    Lesson::Evade => drop(room.key(KeyCode::ShiftLeft)),
+                    Lesson::Flask => drop(room.key(KeyCode::KeyF)),
+                }
+                room.rest();
+                if room.parts().iter().any(|(name, _)| name == "Hint") {
+                    faults.push(format!("{what}: is taught again"));
+                }
+                let learnt = &room.app.world().resource::<Settings>().learnt;
+                if !learnt.contains(&lesson) {
+                    faults.push(format!("{what}: is not known afterwards"));
+                }
+                room.app.world_mut().resource_mut::<Speech>().hush();
+            }
         }
     }
     Lang::Chinese.make_current();
@@ -968,6 +1343,30 @@ fn a_thumb_strikes_in_slow_frames_too() {
     room.finger(TouchPhase::Ended, at);
     room.app.update();
     assert!(room.app.world().resource::<Intent>().strike.new);
+}
+
+/// A card over the skills would say what the panel says, and lie on the talents.
+#[test]
+fn the_panel_of_the_skills_speaks_about_what_the_mouse_rests_on() {
+    let mut room = Room::new(ClassId::Warden);
+    room.window(WINDOWS[1], Lang::Chinese);
+    room.open(Page::Skills, Desk::default());
+    let chosen = own(room.app.world_mut(), |arsenal: &Arsenal| arsenal.chosen);
+    let skills = &ClassId::Warden.class().skills;
+    for (index, skill) in skills.iter().enumerate().rev() {
+        // A press puts in what is known and not in use yet.
+        room.point_at(&if chosen.contains(&Some(index)) || skill.level > 12 {
+            Act::Pick(Pick::Skill(index))
+        } else {
+            Act::Wish(Wish::Skill(index))
+        });
+        let words = room.words();
+        let told = words.iter().any(|own| own == skill.text.get());
+        assert!(told, "{index}: {words:?}");
+        let world = room.app.world_mut();
+        let mut names = world.query::<&Name>();
+        assert!(!names.iter(world).any(|name| name.as_str() == "Tip"));
+    }
 }
 
 #[test]

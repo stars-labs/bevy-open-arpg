@@ -7,7 +7,7 @@ use crate::loot::{Find, Looted};
 use crate::quest::{Speech, Voice, speaker};
 use crate::ui::hud::bar::SHARE;
 use crate::ui::hud::{Hud, Shown};
-use crate::ui::look::{BONE, COLD, Form, GOLD, Ink, Look, column, haze, middle, row, spot};
+use crate::ui::look::{BONE, COLD, Form, GOLD, Ink, Look, column, even, haze, middle, row, spot};
 use crate::ui::motion::{Comes, Goes};
 use crate::ui::press::Act;
 use crate::ui::tip::{Tip, colour_of, number, picture, shows};
@@ -153,17 +153,6 @@ fn speak(
     };
     commands.entity(place).insert(said);
     commands.entity(*hud).add_child(place);
-}
-
-/// Width in which some words fill their lines evenly, so that none is left over with a single
-/// sign.
-fn even(words: &str, size: f32, wide: f32) -> f32 {
-    let long: f32 = words
-        .chars()
-        .map(|sign| if sign as u32 > 0x2E80 { 1.0 } else { 0.52 })
-        .sum();
-    let lines = (long * size / wide).ceil().max(1.0);
-    (long * size / lines * 1.04 + size).min(wide)
 }
 
 fn subtitles(
@@ -412,19 +401,5 @@ fn find(
         line.insert((Lasts(3.4), Comes::from(side, 0.0)));
         let line = line.id();
         commands.entity(list).add_child(line);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn no_sign_is_left_alone_on_the_last_line() {
-        // 36 signs, where 35 fit into a line.
-        let words = "三".repeat(36);
-        let wide = even(&words, 20.0, 700.0);
-        assert!((360.0..420.0).contains(&wide), "{wide}");
-        assert!(even("三道封印。", 20.0, 700.0) < 130.0);
     }
 }

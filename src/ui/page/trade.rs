@@ -44,7 +44,7 @@ pub fn draw(root: &mut ChildSpawnerCommands, open: &Open) {
                         (L("卖", "Sell"), side == 1, of(1)),
                         (L("淬炼", "Temper"), side == 2, of(2)),
                     ],
-                    if form.tall() { 72.0 } else { 100.0 },
+                    if form.tall() { 64.0 } else { 100.0 },
                 );
                 purse(head, &kit, gear.gold);
             });
@@ -258,18 +258,30 @@ fn good(
 
 /// Sells everything that is not rarer than something, with what it brings.
 fn clear_out(parent: &mut ChildSpawnerCommands, kit: &Kit, things: &[Item], wide: f32) {
-    let gap = kit.of(10.0, 6.0);
+    let gap = kit.of(10.0, 4.0);
+    // Upright the words before the buttons take two lines, and each button only what it needs.
+    let (first, each) = if kit.form.tall() {
+        (38.0, 0.0)
+    } else {
+        let first = kit.of(82.0, 70.0);
+        (first, (wide - first - 3.0 * gap) / 3.0)
+    };
     parent
         .spawn(Node {
             flex_shrink: 0.0,
+            justify_content: JustifyContent::SpaceBetween,
             ..row(gap)
         })
         .with_children(|r| {
-            let each = (wide - 2.0 * gap) / 3.0;
+            r.spawn(Node {
+                width: Val::Px(first),
+                ..default()
+            })
+            .with_child(kit.write(kit.text(16.0).of(DIM), L("卖出至", "Sell up to").get()));
             for (rarity, words, ask) in [
                 (
                     Rarity::Common,
-                    L("售出普通", "Sell common"),
+                    L("普通", "Common"),
                     L(
                         "卖掉行囊里所有普通物品？",
                         "Sell every common thing in the bag?",
@@ -277,7 +289,7 @@ fn clear_out(parent: &mut ChildSpawnerCommands, kit: &Kit, things: &[Item], wide
                 ),
                 (
                     Rarity::Magic,
-                    L("魔法及以下", "Up to magic"),
+                    L("魔法", "Magic"),
                     L(
                         "卖掉所有魔法和普通物品？",
                         "Sell every magic and common thing?",
@@ -285,7 +297,7 @@ fn clear_out(parent: &mut ChildSpawnerCommands, kit: &Kit, things: &[Item], wide
                 ),
                 (
                     Rarity::Rare,
-                    L("稀有及以下", "Up to rare"),
+                    L("稀有", "Rare"),
                     L(
                         "卖掉所有稀有、魔法和普通物品？",
                         "Sell every rare, magic and common thing?",

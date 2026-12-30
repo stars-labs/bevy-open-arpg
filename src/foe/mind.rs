@@ -183,6 +183,11 @@ impl Alarm {
     pub fn rings(&self) -> bool {
         self.0 > 0.0
     }
+
+    #[cfg(test)]
+    pub fn rung() -> Self {
+        Self(Self::FADES)
+    }
 }
 
 pub fn ring(

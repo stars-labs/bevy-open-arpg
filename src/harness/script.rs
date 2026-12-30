@@ -31,6 +31,8 @@
 //! | `wear NAME...` | the hero wears these things of `loot.ron` and nothing else |
 //! | `lang zh\|en` | the language of everything |
 //! | `life SHARE` | how much life the hero has left |
+//! | `learn SHARE` | experience, as a share of what the level asks for (1: the hero rises) |
+//! | `say PERSON WORDS` | somebody (`edda`) says something |
 //! | `strip FIGURE CLIP COUNT [TURN [RIGHT [LEFT]]]` | one figure many times: a clip from its beginning to its end, with weapons in the hands (`-`: none) |
 
 use super::player::Person;
@@ -40,10 +42,10 @@ use crate::combat::Vitals;
 use crate::dice::Dice;
 use crate::door::{Bound, enter_chapter};
 use crate::foe::{self, Rank};
-use crate::hero::{Arsenal, ClassId, Growth, Hero};
-use crate::lang::Lang;
+use crate::hero::{Arsenal, ClassId, Growth, Hero, Taught, needed};
+use crate::lang::{Both, Lang};
 use crate::loot::{Gear, Item, Place};
-use crate::quest::{Journey, tale};
+use crate::quest::{Journey, Speech, tale};
 use crate::record::Record;
 use crate::settings::Settings;
 use crate::wish::Wish;
@@ -103,6 +105,8 @@ pub enum WorldChange {
     Wear(Vec<String>),
     Lang(Lang),
     Life(f32),
+    Learn(f32),
+    Say(String, String),
     Skill(String),
     Eye(f32, f32),
     Strip {
@@ -192,6 +196,15 @@ impl WorldChange {
                 for mut vitals in hero.iter_mut(world) {
                     vitals.life = vitals.most * share;
                 }
+            }
+            Self::Learn(share) => {
+                let mut hero = world.query_filtered::<&Growth, With<Hero>>();
+                let level = hero.iter(world).next().map_or(1, |growth| growth.level);
+                world.write_message(Taught(needed(level) * share));
+            }
+            Self::Say(who, words) => {
+                let words = Both(words.clone(), words);
+                world.resource_mut::<Speech>().say(&who, &words);
             }
             Self::Wear(names) => {
                 let id = |item: &Item| item.legend().map_or(item.base().id, |legend| legend.id);
@@ -424,6 +437,11 @@ fn parse_command(command: &str) -> Option<Command> {
             _ => return None,
         })),
         "life" => Command::World(WorldChange::Life(number(0)?)),
+        "learn" => Command::World(WorldChange::Learn(number(0)?)),
+        "say" => {
+            let (who, words) = rest.split_first()?;
+            Command::World(WorldChange::Say(who.to_string(), words.join(" ")))
+        }
         "skill" => Command::World(WorldChange::Skill(rest.first()?.to_string())),
         _ => return None,
     })

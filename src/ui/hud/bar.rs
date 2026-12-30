@@ -7,7 +7,8 @@ use crate::hero::{
     Slot, Spirit, Stat, needed,
 };
 use crate::input::key;
-use crate::ui::hud::{self, say::Whisper};
+use crate::settings::Lesson;
+use crate::ui::hud::{self, hint::Teaches, say::Whisper, world::key_cap};
 use crate::ui::look::{BONE, COLD, FAINT, Fill, Form, GOLD, Ink, Look, around, row, spot};
 use crate::ui::motion::{Comes, Shakes};
 use crate::ui::paint::Feed;
@@ -217,6 +218,9 @@ pub fn build(root: &mut ChildSpawnerCommands, look: &Look, form: &Form, class: &
             let at = place(name);
             let act = (Act::Page(Page::Skills), Tip::Slot(slot));
             socket(b, look, at.xy(), at.z + 1.0, slot, 17.0 + at.z * 0.12, act);
+            if slot.is_none() {
+                b.spawn((around(at.xy(), at.z + 4.0), Teaches(Lesson::Strike)));
+            }
         }
         b.spawn(piece("over_great", place("great").xy()));
         // The letters of the keys.
@@ -232,7 +236,7 @@ pub fn build(root: &mut ChildSpawnerCommands, look: &Look, form: &Form, class: &
         }
         let mouse = place("key0");
         b.spawn(centred(mouse.xy(), 24.0, 18.0))
-            .with_child(look.sign("mouse_left", 16.0, GOLD));
+            .with_child(look.sign("mouse_left", 21.0, GOLD));
         // Flasks and evasions.
         for i in 0..FLASKS as usize {
             let at = place(&format!("vial{i}"));
@@ -248,6 +252,12 @@ pub fn build(root: &mut ChildSpawnerCommands, look: &Look, form: &Form, class: &
             ),
             Tip::Flasks,
         ));
+        // Their key hangs from the last bead.
+        b.spawn((
+            centred(low.xy() + Vec2::new(6.0, 40.0) * k, 34.0, 30.0),
+            Teaches(Lesson::Flask),
+        ))
+        .with_children(|c| key_cap(c, look, key_name(key::FLASK), 0.84));
         for i in 0..2 {
             let at = place(&format!("evade{i}"));
             b.spawn((piece("pip_on", at.xy()), Mark(i)));
@@ -262,6 +272,11 @@ pub fn build(root: &mut ChildSpawnerCommands, look: &Look, form: &Form, class: &
             ),
             Tip::Evasions,
         ));
+        b.spawn((
+            centred(low.xy() + Vec2::new(18.0, 64.0) * k, 68.0, 30.0),
+            Teaches(Lesson::Evade),
+        ))
+        .with_children(|c| key_cap(c, look, key_name(key::EVADE), 0.84));
         // What was learned, and the level.
         let line = place("line");
         b.spawn((

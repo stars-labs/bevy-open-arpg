@@ -22,9 +22,9 @@ use bevy::prelude::*;
 use bevy::ui::{ComputedNode, UiGlobalTransform, UiSystems};
 
 /// Seconds the pointer has to rest before a card comes, and once one is open already.
-const PATIENCE: (f32, f32) = (0.24, 0.05);
+pub const PATIENCE: (f32, f32) = (0.24, 0.05);
 /// Width of a card.
-const WIDE: f32 = 330.0;
+pub const WIDE: f32 = 330.0;
 /// It keeps this far from the edge of the window and from what it explains.
 const EDGE: f32 = 12.0;
 const GAP: f32 = 14.0;
@@ -43,7 +43,6 @@ pub enum Tip {
     Tells(Tells),
     Slot(Option<Slot>),
     Skill(usize),
-    Rune(usize, bool),
     Talent(usize, usize),
     Flasks,
     Evasions,
@@ -610,18 +609,6 @@ impl Tip {
                 }
             },
             Self::Skill(index) => skill_card(own, *index),
-            Self::Rune(index, second) => {
-                let skill = &class.skills[*index];
-                let rune = if *second { skill.runes.1 } else { skill.runes.0 };
-                let mut card = Card::new(rune_name(rune).get(), EMBER)
-                    .picture(Picture::Sign(rune_sign(rune).into(), EMBER))
-                    .under(skill.name.get())
-                    .say(rune_text(rune).get());
-                if growth.level < skill.rune_level() {
-                    card = card.line(Line::Say(opens_at(skill.rune_level()), BLOOD));
-                }
-                card
-            }
             Self::Talent(branch, step) => {
                 let branches = branches(class.id);
                 let talent = &branches[*branch].talents[*step];
@@ -667,7 +654,7 @@ impl Tip {
                         ),
                     },
                 ),
-            Self::Evasions => Card::new(L("闪避", "Evasion").get(), GOLD)
+            Self::Evasions => Card::new(L("闪避", "Dodge").get(), GOLD)
                 .under(format!("{:.0} / 2", arsenal.evades.floor()))
                 .say(
                     L(
@@ -857,8 +844,8 @@ fn stat_card(stat: Stat) -> Card {
             "Armour keeps a share of every wound away.",
         ),
         Stat::Guard => L(
-            "每次受到的伤害都会减少这一部分。",
-            "Every wound is smaller by this share.",
+            "每次受到的伤害都会减少这一部分，护甲使它提高。",
+            "Every wound is smaller by this share. Armour raises it.",
         ),
         Stat::LifeOnHit => L(
             "普通攻击每次命中恢复的生命。",
@@ -874,7 +861,7 @@ fn stat_card(stat: Stat) -> Card {
             "You gather more power for your skills.",
         ),
         Stat::Speed => L("行走与奔跑的速度。", "How fast you walk."),
-        Stat::Evade => L("闪避更快恢复。", "Evasions return sooner."),
+        Stat::Evade => L("闪避更快恢复。", "Your dodges return sooner."),
         Stat::Flask => L("每瓶药恢复更多生命。", "Every flask restores more life."),
     };
     let name = stat.name().get();
@@ -982,7 +969,7 @@ fn explain(
         .with_children(|root| {
             for (i, card) in cards.iter().enumerate() {
                 let mut place = root.spawn(Node::default());
-                place.with_children(|p| draw(p, &look, card, i > 0));
+                place.with_children(|p| draw(p, &look, card, WIDE, i > 0));
                 if !same {
                     place.insert(Comes::from(0.0, 6.0).within(0.13).after(0.02));
                 }
@@ -1007,7 +994,8 @@ fn leave(commands: &mut Commands, root: Entity, roots: &Query<(&Children, &mut B
         .try_insert(Goes::to(0.0, 0.0).within(0.09));
 }
 
-pub fn draw(parent: &mut ChildSpawnerCommands, look: &Look, card: &Card, second: bool) {
+/// Its width is told, not found: only then it knows how many lines there will be.
+pub fn draw(parent: &mut ChildSpawnerCommands, look: &Look, card: &Card, wide: f32, second: bool) {
     let small = card.lines.is_empty() && card.picture.is_none();
     parent
         .spawn(Node {
@@ -1016,8 +1004,9 @@ pub fn draw(parent: &mut ChildSpawnerCommands, look: &Look, card: &Card, second:
             } else {
                 UiRect::axes(Val::Px(24.0), Val::Px(22.0))
             },
-            min_width: Val::Px(if small { 0.0 } else { WIDE * 0.7 }),
-            max_width: Val::Px(WIDE),
+            width: if small { Val::Auto } else { Val::Px(wide) },
+            max_width: Val::Px(wide),
+            flex_shrink: 0.0,
             row_gap: Val::Px(7.0),
             ..column(7.0)
         })

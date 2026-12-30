@@ -2,9 +2,7 @@
 //! choice of a hero.
 
 use super::hud::bar::centred;
-use super::look::{
-    BONE, DIM, EMBER, FAINT, Fill, Form, GOLD, Ink, Look, around, column, row, spot,
-};
+use super::look::{BONE, DIM, EMBER, FAINT, Fill, Form, GOLD, Ink, Look, column, row, spot};
 use super::motion::{Comes, Goes, smooth};
 use super::page::Open;
 use super::paint::{Fade, Feed, Scene};
@@ -666,19 +664,9 @@ fn classes(root: &mut ChildSpawnerCommands, open: &Open) {
             })
             .with_children(|r| {
                 let wide = kit.of(62.0, 38.0);
-                if let Some(id) = skill {
-                    kit.medallion(r, id, wide, 0.0, true);
-                } else {
-                    r.spawn(Node {
-                        width: Val::Px(wide),
-                        height: Val::Px(wide),
-                        flex_shrink: 0.0,
-                        ..default()
-                    })
-                    .with_child((
-                        around(Vec2::splat(wide / 2.0), wide * 0.36),
-                        kit.sign_image(passive_sign(picked), GOLD),
-                    ));
+                match skill {
+                    Some(id) => kit.medallion(r, id, wide, 0.0, true),
+                    None => kit.emblem(r, passive_sign(picked), wide),
                 }
                 r.spawn(Node {
                     flex_shrink: 1.0,
@@ -723,6 +711,7 @@ fn classes(root: &mut ChildSpawnerCommands, open: &Open) {
             ..list
         },
         scrolls,
+        super::press::more(kit.look),
     ))
     .with_children(words);
     // On, anew, back.
@@ -768,83 +757,102 @@ fn portrait(
     book: Option<&Record>,
 ) {
     let class = id.class();
-    root.spawn((spot(at.x, at.y, size.x, size.y), Act::Pick(Pick::Class(id))))
-        .with_children(|c| {
-            // The picture fills the frame, its middle in the middle.
-            let inner = size - kit.of(16.0, 8.0);
-            c.spawn(Node {
-                overflow: Overflow::clip(),
-                ..spot(
-                    (size.x - inner.x) / 2.0,
-                    (size.y - inner.y) / 2.0,
-                    inner.x,
-                    inner.y,
-                )
-            })
-            .with_children(|p| {
-                let high = (inner.x * 1.5).max(inner.y);
-                let wide = high / 1.5;
-                let light = if lit { 1.0 } else { 0.75 };
-                p.spawn((
-                    spot((inner.x - wide) / 2.0, 0.0, wide, high),
-                    ImageNode {
-                        image: kit.hero(id),
-                        color: Color::srgb(light, light, light),
-                        ..default()
-                    },
-                ));
-                // The words stand on night.
-                p.spawn((
-                    spot(0.0, inner.y * 0.55, inner.x, inner.y * 0.45),
-                    BackgroundGradient::from(LinearGradient::to_bottom(vec![
-                        ColorStop::percent(Color::srgba(0.004, 0.005, 0.009, 0.0), 0.0),
-                        ColorStop::percent(Color::srgba(0.004, 0.005, 0.009, 0.94), 78.0),
-                    ])),
-                ));
-            });
-            let (node, material, mut feed) = kit.frame("card");
-            if lit {
-                [feed.0[3], feed.0[4], feed.0[5], feed.0[6]] = [1.35, 1.5, 1.15, 0.85];
-            }
-            c.spawn((
-                node,
-                material,
-                feed,
-                Glows {
-                    number: 3,
-                    from: if lit { 1.35 } else { 0.85 },
-                    to: 1.6,
+    // The chosen one steps forward into the light, the others stand in the dark.
+    let ahead = if lit { kit.of(12.0, 3.0) } else { 0.0 };
+    let (at, size) = (at - ahead, size + 2.0 * ahead);
+    let mut place = root.spawn((spot(at.x, at.y, size.x, size.y), Act::Pick(Pick::Class(id))));
+    if lit {
+        // A fine rim of light, and a breath of it around.
+        let light = [
+            (Color::srgba(1.0, 0.72, 0.38, 0.50), kit.of(5.0, 3.0)),
+            (Color::srgba(1.0, 0.44, 0.12, 0.17), kit.of(26.0, 11.0)),
+        ];
+        let light = light.map(|(color, soft)| ShadowStyle {
+            color,
+            blur_radius: Val::Px(soft),
+            x_offset: Val::ZERO,
+            y_offset: Val::ZERO,
+            spread_radius: Val::ZERO,
+        });
+        place.insert((ZIndex(1), BoxShadow(light.to_vec())));
+    }
+    place.with_children(|c| {
+        // The picture fills the frame, its middle in the middle.
+        let inner = size - kit.of(16.0, 8.0);
+        c.spawn(Node {
+            overflow: Overflow::clip(),
+            ..spot(
+                (size.x - inner.x) / 2.0,
+                (size.y - inner.y) / 2.0,
+                inner.x,
+                inner.y,
+            )
+        })
+        .with_children(|p| {
+            let high = (inner.x * 1.5).max(inner.y);
+            let wide = high / 1.5;
+            let light = if lit { 1.0 } else { 0.5 };
+            p.spawn((
+                spot((inner.x - wide) / 2.0, 0.0, wide, high),
+                ImageNode {
+                    image: kit.hero(id),
+                    color: Color::srgb(light, light, light),
+                    ..default()
                 },
             ));
-            c.spawn(Node {
-                position_type: PositionType::Absolute,
-                left: Val::Px(kit.of(18.0, 6.0)),
-                right: Val::Px(kit.of(18.0, 6.0)),
-                bottom: Val::Px(kit.of(20.0, 11.0)),
-                align_items: AlignItems::Center,
-                ..column(kit.of(3.0, 1.0))
-            })
-            .with_children(|words| {
-                let name = Ink::strong(kit.of(25.0, 16.0)).of(if lit { BONE } else { DIM });
-                // A long name takes two lines on the narrow cards of a phone.
-                let name = name.lit().centred();
-                let name = if kit.form.touch {
-                    name
-                } else {
-                    name.one_line()
-                };
-                words.spawn(kit.write(name, class.name.get()));
-                // The cards of a phone are too narrow for it.
-                if !kit.form.touch {
-                    let ink = kit.text(15.0).of(if lit { GOLD } else { FAINT });
-                    words.spawn(kit.write(ink.lit().centred(), class.role.get()));
-                }
-                if let Some(book) = book {
-                    words.spawn(kit.write(
-                        kit.strong(15.0).of(EMBER).lit().one_line(),
-                        level_words(book.growth.level),
-                    ));
-                }
-            });
+            // The words stand on night.
+            p.spawn((
+                spot(0.0, inner.y * 0.55, inner.x, inner.y * 0.45),
+                BackgroundGradient::from(LinearGradient::to_bottom(vec![
+                    ColorStop::percent(Color::srgba(0.004, 0.005, 0.009, 0.0), 0.0),
+                    ColorStop::percent(Color::srgba(0.004, 0.005, 0.009, 0.94), 78.0),
+                ])),
+            ));
         });
+        let (node, material, mut feed) = kit.frame("card");
+        if lit {
+            [feed.0[3], feed.0[4], feed.0[5], feed.0[6]] = [1.5, 2.3, 1.6, 0.95];
+        }
+        c.spawn((
+            node,
+            material,
+            feed,
+            Glows {
+                number: 3,
+                from: if lit { 1.5 } else { 0.6 },
+                to: 1.6,
+            },
+        ));
+        c.spawn(Node {
+            position_type: PositionType::Absolute,
+            left: Val::Px(kit.of(18.0, 6.0)),
+            right: Val::Px(kit.of(18.0, 6.0)),
+            bottom: Val::Px(kit.of(20.0, 11.0)),
+            align_items: AlignItems::Center,
+            ..column(kit.of(3.0, 1.0))
+        })
+        .with_children(|words| {
+            let large = kit.of(25.0, if kit.form.tall() { 16.0 } else { 14.0 });
+            let name = Ink::strong(large).of(if lit { BONE } else { DIM });
+            // A long name takes two lines on the narrow cards of a phone.
+            let name = name.lit().centred();
+            let name = if kit.form.touch {
+                name
+            } else {
+                name.one_line()
+            };
+            words.spawn(kit.write(name, class.name.get()));
+            // The cards of a phone are too narrow for it.
+            if !kit.form.touch {
+                let ink = kit.text(15.0).of(if lit { GOLD } else { FAINT });
+                words.spawn(kit.write(ink.lit().centred(), class.role.get()));
+            }
+            if let Some(book) = book {
+                words.spawn(kit.write(
+                    kit.strong(15.0).of(EMBER).lit().one_line(),
+                    level_words(book.growth.level),
+                ));
+            }
+        });
+    });
 }

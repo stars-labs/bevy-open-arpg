@@ -26,6 +26,16 @@ impl Default for Quality {
     }
 }
 
+/// What hands have to learn. Each is taught until it has been done once.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Lesson {
+    Walk,
+    Use,
+    Strike,
+    Evade,
+    Flask,
+}
+
 #[derive(Resource, Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -41,6 +51,8 @@ pub struct Settings {
     pub shaking: f32,
     /// Numbers over those who are hurt.
     pub numbers: bool,
+    /// What the player has done once and is not told again.
+    pub learnt: Vec<Lesson>,
 }
 
 impl Default for Settings {
@@ -54,6 +66,7 @@ impl Default for Settings {
             by_hand: false,
             shaking: 1.0,
             numbers: true,
+            learnt: Vec::new(),
         }
     }
 }

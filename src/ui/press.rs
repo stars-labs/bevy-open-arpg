@@ -1,7 +1,7 @@
 //! The pointer and the fingers: what lies under them, what is pressed, what is held.
 //! One way for both, so that nothing works with a mouse and not with a hand.
 
-use super::look::Form;
+use super::look::{Form, GOLD, Look};
 use super::paint::Feed;
 use super::tip::Tip;
 use crate::Page;
@@ -14,7 +14,8 @@ use crate::wish::Wish;
 use bevy::input::mouse::{AccumulatedMouseScroll, MouseScrollUnit};
 use bevy::prelude::*;
 use bevy::ui::{
-    CalculatedClip, ComputedNode, ComputedStackIndex, OverflowAxis, UiGlobalTransform, UiSystems,
+    CalculatedClip, ComputedNode, ComputedStackIndex, IgnoreScroll, OverflowAxis,
+    UiGlobalTransform, UiSystems,
 };
 use bevy::window::PrimaryWindow;
 
@@ -35,7 +36,10 @@ pub fn plugin(app: &mut App) {
                 .before(crate::input::read),
         )
         .add_systems(Update, (respond, scroll))
-        .add_systems(PostUpdate, keep_in_reach.after(UiSystems::Layout));
+        .add_systems(
+            PostUpdate,
+            (keep_in_reach, tell_more).chain().after(UiSystems::Layout),
+        );
 }
 
 /// What pressing something does.
@@ -579,6 +583,93 @@ fn keep_in_reach(mut lists: Query<(&mut ScrollPosition, &ComputedNode), With<Scr
         let good = place.y.clamp(0.0, room.y);
         if place.y != good {
             place.y = good;
+        }
+    }
+}
+
+/// The end of a list where it goes on: what stands there fades into the night, and a small
+/// arrow shows the way.
+#[derive(Component, Clone, Copy)]
+pub struct More {
+    pub below: bool,
+}
+
+/// Both ends of a list, for its children.
+pub fn more(look: &Look) -> impl Bundle {
+    let end = |below: bool| {
+        const NIGHT: Color = Color::srgba(0.006, 0.007, 0.012, 1.0);
+        const HIGH: f32 = 34.0;
+        let falls = vec![
+            ColorStop::percent(NIGHT.with_alpha(0.0), 0.0),
+            ColorStop::percent(NIGHT.with_alpha(0.9), 72.0),
+        ];
+        let (top, bottom, fade) = if below {
+            (Val::Auto, Val::ZERO, LinearGradient::to_bottom(falls))
+        } else {
+            (Val::ZERO, Val::Auto, LinearGradient::to_top(falls))
+        };
+        (
+            More { below },
+            IgnoreScroll(BVec2::TRUE),
+            ZIndex(1),
+            Visibility::Hidden,
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::ZERO,
+                right: Val::ZERO,
+                top,
+                bottom,
+                height: Val::Px(HIGH),
+                align_items: if below {
+                    AlignItems::End
+                } else {
+                    AlignItems::Start
+                },
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+            BackgroundGradient::from(fade),
+            children![(
+                look.sign("arrow", 13.0, GOLD),
+                UiTransform::from_rotation(if below { Rot2::PI } else { Rot2::IDENTITY }),
+            )],
+        )
+    };
+    children![end(false), end(true)]
+}
+
+/// Only what is written and drawn counts, not the light around bronze that lies outside of it.
+fn tell_more(
+    lists: Query<(&ComputedNode, &UiGlobalTransform, &Children), With<Scrolls>>,
+    parts: Query<(&ComputedNode, &UiGlobalTransform), Without<More>>,
+    mut ends: Query<(&More, &mut Visibility)>,
+) {
+    for (node, at, children) in &lists {
+        let reach = |node: &ComputedNode, at: &UiGlobalTransform| {
+            let half = node.size.y / 2.0;
+            (at.translation.y - half, at.translation.y + half)
+        };
+        let (top, bottom) = reach(node, at);
+        let parts = children.iter().filter_map(|child| parts.get(child).ok());
+        let (first, last) = parts
+            .map(|(node, at)| reach(node, at))
+            .fold((top, bottom), |(first, last), (from, to)| {
+                (first.min(from), last.max(to))
+            });
+        for child in children {
+            let Ok((more, mut seen)) = ends.get_mut(*child) else {
+                continue;
+            };
+            let left = if more.below {
+                last - bottom
+            } else {
+                top - first
+            };
+            seen.set_if_neq(if left * node.inverse_scale_factor > 4.0 {
+                Visibility::Inherited
+            } else {
+                Visibility::Hidden
+            });
         }
     }
 }

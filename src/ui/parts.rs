@@ -24,6 +24,11 @@ impl std::ops::Deref for Kit<'_> {
     }
 }
 
+/// What the slanted ends of a tab and of a button take from the words in them, on each side
+/// and in pixels of the piece.
+const TAB_END: f32 = 27.0;
+const BUTTON_END: f32 = 33.0;
+
 /// Leaf gold from top to bottom.
 pub fn gilded() -> Gilt {
     let of = |r, g, b| Color::srgb(r, g, b).to_linear();
@@ -67,7 +72,8 @@ impl Kit<'_> {
         size.min((self.form.size.x - 40.0) / (words.chars().count() as f32 * letter))
     }
 
-    /// A button of bronze with words on it; one that may not be pressed is dull.
+    /// A button of bronze, at least that wide, with words on it; one that may not be pressed is
+    /// dull.
     pub fn button<'c>(
         &self,
         parent: &'c mut ChildSpawnerCommands,
@@ -76,11 +82,13 @@ impl Kit<'_> {
         wide: f32,
         may: bool,
     ) -> EntityCommands<'c> {
+        let high = self.of(56.0, 46.0);
+        let end = BUTTON_END * high / self.known("button_idle").size.y;
         let mut button = parent.spawn((
             Node {
-                width: Val::Px(wide),
-                height: Val::Px(self.of(56.0, 46.0)),
-                padding: UiRect::horizontal(Val::Px(14.0)),
+                min_width: Val::Px(wide),
+                height: Val::Px(high),
+                padding: UiRect::horizontal(Val::Px(end)),
                 align_items: AlignItems::Center,
                 justify_content: JustifyContent::Center,
                 flex_shrink: 0.0,
@@ -90,9 +98,9 @@ impl Kit<'_> {
         ));
         button.with_children(|b| {
             if may {
-                b.spawn((self.frame("button_idle"), self.faces("button")));
+                b.spawn((self.plate("button_idle", high), self.faces("button")));
             } else {
-                b.spawn(self.frame("button_off"));
+                b.spawn(self.plate("button_off", high));
             }
             let colour = if may { BONE } else { FAINT };
             b.spawn(self.write(self.strong(19.0).of(colour).centred().one_line(), words));
@@ -206,6 +214,45 @@ impl Kit<'_> {
             });
     }
 
+    /// The sign of a gift, in the same ring as the picture of a skill.
+    pub fn emblem(&self, parent: &mut ChildSpawnerCommands, sign: &str, size: f32) {
+        let ember = |light: f32| Color::srgb(0.42 * light, 0.15 * light, 0.045 * light);
+        parent
+            .spawn(Node {
+                width: Val::Px(size),
+                height: Val::Px(size),
+                flex_shrink: 0.0,
+                ..default()
+            })
+            .with_children(|m| {
+                let ring = self.known("round_m");
+                let k = size / ring.size.x;
+                let half = ring.spot("glass").z * k + 1.0;
+                let middle = Vec2::splat(size / 2.0);
+                m.spawn((
+                    Node {
+                        border_radius: BorderRadius::MAX,
+                        ..around(middle, half)
+                    },
+                    BackgroundGradient::from(RadialGradient {
+                        shape: RadialGradientShape::ClosestSide,
+                        stops: vec![
+                            ColorStop::percent(ember(1.0), 0.0),
+                            ColorStop::percent(ember(0.12), 100.0),
+                        ],
+                        ..default()
+                    }),
+                ));
+                m.spawn((
+                    around(middle, half * 0.74),
+                    self.sign_image(sign, Color::srgb(1.0, 0.80, 0.50)),
+                ));
+                let (node, material, mut feed) = self.scaled("round_m", middle, k);
+                [feed.0[4], feed.0[5], feed.0[6]] = [1.9, 1.35, 0.85];
+                m.spawn((node, material, feed));
+            });
+    }
+
     /// A fine line of bronze from side to side.
     pub fn rule(&self, parent: &mut ChildSpawnerCommands) {
         parent
@@ -314,7 +361,7 @@ impl Kit<'_> {
             });
     }
 
-    /// Some words side by side, one of which holds.
+    /// Some words side by side, each at least that wide, one of which holds.
     pub fn choice(&self, parent: &mut ChildSpawnerCommands, all: &[(L, bool, Act)], wide: f32) {
         parent
             .spawn(Node {
@@ -328,7 +375,7 @@ impl Kit<'_> {
             });
     }
 
-    /// A tab; the open one glows.
+    /// A tab, at least that wide; the open one glows.
     pub fn tab(
         &self,
         parent: &mut ChildSpawnerCommands,
@@ -338,10 +385,13 @@ impl Kit<'_> {
         act: Act,
         wide: f32,
     ) {
+        let high = self.of(50.0, 44.0);
+        let end = TAB_END * high / self.known("tab_idle").size.y;
         let mut tab = parent.spawn((
             Node {
-                width: Val::Px(wide),
-                height: Val::Px(self.of(50.0, 44.0)),
+                min_width: Val::Px(wide),
+                height: Val::Px(high),
+                padding: UiRect::horizontal(Val::Px(end)),
                 align_items: AlignItems::Center,
                 justify_content: JustifyContent::Center,
                 column_gap: Val::Px(self.of(9.0, 5.0)),
@@ -359,7 +409,8 @@ impl Kit<'_> {
             } else {
                 LIGHT
             };
-            t.spawn((self.frame(if lit { "tab_lit" } else { "tab_idle" }), light));
+            let name = if lit { "tab_lit" } else { "tab_idle" };
+            t.spawn((self.plate(name, high), light));
             let colour = if lit { BONE } else { DIM };
             if let Some(sign) = sign {
                 let colour = if lit { EMBER } else { DIM };
