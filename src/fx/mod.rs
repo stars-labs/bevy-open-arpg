@@ -7,6 +7,7 @@ mod canvas;
 mod casts;
 mod finds;
 mod flash;
+mod ice;
 mod marks;
 mod motes;
 mod oaths;
@@ -40,11 +41,16 @@ pub struct FxPlugin;
 impl Plugin for FxPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(MaterialPlugin::<canvas::FxMaterial>::default())
+            .add_plugins(MaterialPlugin::<ice::IceMaterial>::default())
             .init_resource::<Motes>()
             .init_resource::<MarkList>()
             .init_resource::<Traces>()
             .init_resource::<Flashes>()
-            .add_systems(Startup, (canvas::set_up, flash::hang_lamps))
+            .add_systems(Startup, (canvas::set_up, flash::hang_lamps, ice::mix_ice))
+            .add_systems(
+                Update,
+                ice::lay_in_store.run_if(resource_added::<crate::world::KitMeshes>),
+            )
             .add_systems(OnEnter(GameState::Playing), ravens::expect)
             .add_systems(OnExit(GameState::Playing), sweep_out)
             .add_systems(
@@ -99,6 +105,7 @@ impl Plugin for FxPlugin {
                     casts::warn.run_if(in_state(GameState::Playing)),
                     canvas::paint,
                     flash::shine,
+                    ice::light_ice,
                 )
                     .chain()
                     .after(TransformSystems::Propagate),

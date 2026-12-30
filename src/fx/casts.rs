@@ -2,7 +2,7 @@
 
 use super::{
     DUST, Form, Fx, Hue, Landing, Mark, Mote, Prop, SOOT, Sign, anywhere, canvas::Canvas,
-    canvas::Paint, flat, hue_of,
+    canvas::Paint, flat, hue_of, ice::ICE,
 };
 use crate::actor::{Act, Body};
 use crate::combat::{
@@ -451,12 +451,12 @@ fn ice_ring(fx: &mut Fx, at: Vec3, radius: f32) {
             let spot = fx
                 .ground
                 .place(at.xz() + way * far * dice.between(0.88, 1.08));
-            let size = dice.between(0.75, 1.35) * (1.15 - 0.25 * ring as f32);
+            let size = dice.between(0.70, 1.45) * (1.15 - 0.25 * ring as f32);
             let lean = Quat::from_rotation_arc(
                 Vec3::Y,
-                (Vec3::Y + flat(way) * dice.between(0.35, 0.8)).normalize(),
+                (Vec3::Y + flat(way) * dice.between(0.25, 0.7)).normalize(),
             );
-            let piece = ["ice_1", "ice_2"][dice.below(2)];
+            let piece = ICE[dice.below(ICE.len())];
             let prop = Prop {
                 wait: ring as f32 * 0.07 + dice.between(0.0, 0.04),
                 grow: 0.12,
@@ -466,7 +466,7 @@ fn ice_ring(fx: &mut Fx, at: Vec3, radius: f32) {
             let place = Transform::from_translation(spot)
                 .with_rotation(lean * Quat::from_rotation_y(dice.between(0.0, 6.3)))
                 .with_scale(Vec3::splat(size));
-            fx.workshop.put(&mut fx.commands, piece, place, prop);
+            fx.workshop.freeze(&mut fx.commands, piece, place, prop);
         }
     }
     fx.motes.burst(26, |dice, _| {
