@@ -1,8 +1,8 @@
 import {setInstallLanguage} from './pwa.js';
 import {setCacheLanguage, prepareGameCache, markGameStarted, consumeCacheResume} from './game-cache.js';
 const copy = {
-  en: {name:'The Ashen Reliquary', intro:'Three seals, a keeper of ash, a drowned bastion. Choose who walks into the dark.', start:'Begin journey', loading:'Preparing…', ready:'Choose your descent.', resources:'Preparing saved resources…', engine:'Starting the engine…', world:'Preparing the menu…', error:'Unable to start. Check your connection and try again.', retry:'Retry', gpu:'WebGPU is unavailable. Try a browser with WebGPU support.', download:(a,b)=>`Engine · ${a}${b ? ' / '+b : ''} MB`},
-  'zh-CN': {name:'灰烬圣匣', intro:'三道封印，一位灰烬守护者，一座沉没的堡垒。选好英雄，走进黑暗。', start:'开始旅程', loading:'准备中…', ready:'选择你的远征。', resources:'正在准备已保存的资源…', engine:'正在启动引擎…', world:'正在准备主菜单…', error:'启动失败，请检查网络后重试。', retry:'重试', gpu:'当前浏览器无法使用 WebGPU，请换用支持 WebGPU 的浏览器。', download:(a,b)=>`引擎 · ${a}${b ? ' / '+b : ''} MB`},
+  en: {name:'The Ashen Reliquary', intro:'Three seals, a keeper of ash, a drowned bastion. Choose who walks into the dark.', start:'Begin journey', loading:'Preparing…', ready:'', resources:'Looking for what is already downloaded…', engine:'Starting the game…', world:'Preparing the menu…', error:'Unable to start. Check your connection and try again.', retry:'Retry', gpu:'This browser cannot run the game yet. Try a current Chrome or Edge.', download:(a,b)=>`Loading · ${a}${b ? ' / '+b : ''} MB`},
+  'zh-CN': {name:'灰烬圣匣', intro:'三道封印，一位灰烬守护者，一座沉没的堡垒。选好英雄，走进黑暗。', start:'开始旅程', loading:'准备中…', ready:'', resources:'正在查看已下载的内容…', engine:'正在启动游戏…', world:'正在准备主菜单…', error:'启动失败，请检查网络后重试。', retry:'重试', gpu:'这个浏览器还不能运行本游戏，请换用新版的 Chrome 或 Edge。', download:(a,b)=>`正在载入 · ${a}${b ? ' / '+b : ''} MB`},
 };
 const spoken=/^zh/i.test(navigator.language||'')?'zh-CN':'en';
 let language=spoken, phase='ready', busy=false, engineStarted=false, received=0, total=0;

@@ -12,6 +12,7 @@
   #cache-status { font-size: 12px; }
 }
 #downloads-dialog { box-sizing: border-box; width: min(520px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow-y: auto; border: 1px solid #c8a05b; border-radius: 4px; padding: 26px; background: linear-gradient(#171d26, #0b0e13); color: #e9e0cf; font-family: inherit; box-shadow: 0 18px 60px #000; }
+#downloads-dialog:focus-visible { outline: none; }
 #downloads-dialog::backdrop { background: rgb(0 0 0 / .72); }
 #downloads-dialog h2 { margin: 0 0 14px; font-size: 23px; font-weight: 600; color: #ecdcb8; }
 #downloads-dialog p { font-size: 15px; line-height: 1.55; }

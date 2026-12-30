@@ -18,7 +18,7 @@ The rules, places, figures, fights, interface and sounds were made again from th
 ### Web
 - The title starts after about 19 MB; the pack of the chapters, about 64 MB, is fetched when a descent begins, shown in megabytes, kept for the next visit and playable offline.
 - Models, figures and fonts travel compressed.
-- The language can be changed before the engine loads; the page has a home-screen icon and opens full screen.
+- The language can be changed before the engine loads; the page says how much is fetched now and how much when the adventure begins, has a home-screen icon and opens full screen.
 - Failed downloads are reported instead of an incomplete scene.
 
 ### Releases

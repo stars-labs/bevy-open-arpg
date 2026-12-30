@@ -17,33 +17,36 @@ let dismissed = false;
 let state = 'checking';
 let amount = 0;
 let total = 0;
+// What is still to come when an adventure begins.
+let rest = 0;
 const copy = {
   en: {
-    checking: 'Checking saved game resources…',
-    first: 'Save the launcher first. Expedition resources download when you choose a chapter.',
-    ready: 'Launcher saved · Chapters download only when needed',
+    checking: 'Looking for what is already downloaded…',
+    first: () => `${total ? `Download ${whole(total)} MB` : 'A small download is enough'} to get in. The rest follows when you set out.`,
+    ready: () => rest ? `Ready to enter. The other ${whole(rest)} MB follow when you set out.` : 'Everything is downloaded. It plays without a connection too.',
     available: () => total === 0 ? 'Update saved · Ready to switch versions' : `A new version is available · ${total < 104858 ? "< 0.1" : mb(total)} MB to download`,
-    progress: () => `Saving game resources · ${mb(amount)} / ${mb(total)} MB`,
+    progress: () => `Downloading · ${mb(amount)} / ${mb(total)} MB`,
     switching: 'Update ready. Restarting…',
-    error: 'Resources could not be saved. Check your connection and available storage, then retry.',
+    error: 'The download did not finish. Check your connection and free storage, then retry.',
     updateError: 'Update failed. Your current version is still available. Try again when connected.',
-    unsupported: 'Local caching is unavailable in this browser. An internet connection is required.',
+    unsupported: 'This browser keeps no downloads. You need a connection each time you play.',
     update: 'Download & update', cachedUpdate: 'Use new version', later: 'Later', retry: 'Retry update',
   },
   'zh-CN': {
-    checking: '正在检查已保存的游戏资源…',
-    first: '先保存启动资源，选择章节时再下载战斗内容。',
-    ready: '启动资源已保存 · 章节内容按需下载',
+    checking: '正在查看已下载的内容…',
+    first: () => `先下载${total ? ` ${whole(total)} MB ` : '一小部分'}就能进入，开始冒险时再下载其余部分。`,
+    ready: () => rest ? `可以直接进入，开始冒险时再下载其余的 ${whole(rest)} MB。` : '已经全部下载，没有网络也能玩。',
     available: () => total === 0 ? '新版本已保存 · 可直接更新' : `发现新版本 · 需下载 ${total < 104858 ? "小于 0.1" : mb(total)} MB`,
-    progress: () => `正在保存游戏资源 · ${mb(amount)} / ${mb(total)} MB`,
+    progress: () => `正在下载 · ${mb(amount)} / ${mb(total)} MB`,
     switching: '更新已就绪，正在重新启动…',
-    error: '资源保存失败，请检查网络和可用存储空间后重试。',
+    error: '下载未完成，请检查网络和可用存储空间后重试。',
     updateError: '更新未完成，当前版本仍可使用。联网后可重试。',
-    unsupported: '当前浏览器无法保存离线资源，本次需要联网游玩。',
+    unsupported: '这个浏览器无法保留下载的内容，每次都要联网游玩。',
     update: '下载并更新', cachedUpdate: '使用新版', later: '稍后', retry: '重试更新',
   },
 };
 function mb(bytes) { return (bytes / 1048576).toFixed(1); }
+function whole(bytes) { return Math.ceil(bytes / 1048576); }
 function render() {
   const text = copy[language];
   const value = text[state];
@@ -102,9 +105,14 @@ async function discover() {
     if (!dismissed) { total = next.downloadBytes; state = 'available'; }
   } else {
     candidate = null;
-    state = currentStatus?.ready ? 'ready' : 'first';
+    settled(currentStatus);
   }
   render();
+}
+function settled(status) {
+  state = status?.ready ? 'ready' : 'first';
+  total = status?.downloadBytes || 0;
+  rest = status?.groups.find(group => group.id === 'combat')?.downloadBytes || 0;
 }
 function watch(worker) {
   worker?.addEventListener('statechange', () => { void discover(); });
@@ -160,13 +168,14 @@ function progress(data) {
   state = 'progress'; amount = data.received; total = data.total; render();
 }
 async function prepare(worker, target = 'current', groups) {
-  const status = await request(worker, 'STATUS', null, 15000, target, groups);
+  let status = await request(worker, 'STATUS', null, 15000, target, groups);
   if (!status.ready) {
     amount = 0; total = status.downloadBytes; state = 'progress'; render();
-    await request(worker, 'PREPARE', progress, 120000, target, groups);
+    status = await request(worker, 'PREPARE', progress, 120000, target, groups);
   }
   // Best effort: the browser ultimately decides whether persistent storage is granted.
   try { await navigator.storage?.persist?.(); } catch { /* cache still works */ }
+  return status;
 }
 async function switchVersion(worker, resumeStart) {
   if (resumeStart) {
@@ -192,9 +201,9 @@ export async function prepareGameCache() {
   try {
     const worker = await installedWorker();
     if (!worker) return false;
-    await prepare(worker, 'current', ['core']);
+    const status = await prepare(worker, 'current', ['core']);
     if (worker === registration.waiting) await switchVersion(worker, true);
-    active = worker; state = 'ready'; return true;
+    active = worker; settled(status); return true;
   } catch (error) {
     state = 'error'; throw error;
   } finally { busy = false; render(); }
@@ -214,7 +223,7 @@ update.addEventListener('click', async () => {
   finally { busy = false; start.disabled = false; render(); }
 });
 later.addEventListener('click', async () => {
-  dismissed = true; state = (await inspect(active, 'current'))?.ready ? 'ready' : 'first'; render();
+  dismissed = true; settled(await inspect(active, 'current')); render();
 });
 window.addEventListener('online', () => {
   if (!started && !busy) registration?.update().then(discover).catch(() => {});

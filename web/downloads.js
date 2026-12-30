@@ -3,6 +3,7 @@ export function createDownloadUI({worker, request, language}) {
   const dialog = document.createElement('dialog');
   dialog.id = 'downloads-dialog';
   dialog.setAttribute('aria-labelledby', 'downloads-title');
+  dialog.tabIndex = -1;
   dialog.innerHTML = `<h2 id="downloads-title"></h2><p id="downloads-summary" aria-live="polite"></p><progress id="downloads-meter" hidden></progress><div id="downloads-groups"></div><p id="downloads-note"></p><div class="downloads-actions"><button id="downloads-confirm" type="button"></button><button id="downloads-remove" type="button"></button><button id="downloads-close" type="button"></button></div>`;
   document.body.append(dialog);
   window.arpgDownloadsOpen = false;
@@ -14,7 +15,7 @@ export function createDownloadUI({worker, request, language}) {
   const text = {
     en: {chapter: 'Prepare expedition', manage: 'Downloads & offline play', checking: 'Checking saved resources…',
       size: n => `${n} to download`, ready: 'These resources are saved and ready to play offline.',
-      shared: 'Both chapters share this pack: places, people, enemies and sounds.',
+      shared: 'Places, people, enemies and sounds for both chapters. This is needed only once.',
       optional: 'Download everything for offline play. Saved files are reused; only missing content is fetched.',
       progress: (a,b) => `Saving resources · ${a} / ${b}`, error: 'Download incomplete. Check your connection and free storage, then retry. Saved files will be reused.',
       unavailable: 'Offline storage is unavailable. This expedition will load online.',
@@ -26,7 +27,7 @@ export function createDownloadUI({worker, request, language}) {
       saved: 'Saved', missing: 'Not downloaded', used: n => `Saved content: ${n}`},
     'zh-CN': {chapter: '准备远征', manage: '下载与离线游玩', checking: '正在检查已保存的资源…',
       size: n => `需要下载 ${n}`, ready: '资源已保存，可以离线游玩。',
-      shared: '两个章节共用这个资源包：场景、人物、敌人和声音。',
+      shared: '两个章节的场景、人物、敌人和声音，只需下载一次。',
       optional: '可下载全部内容供离线游玩。已有文件会复用，只下载缺少的内容。',
       progress: (a,b) => `正在保存资源 · ${a} / ${b}`, error: '下载未完成。请检查网络和可用空间后重试，已保存文件会继续复用。',
       unavailable: '当前无法保存离线资源，本次远征将联网加载。',
@@ -60,7 +61,24 @@ export function createDownloadUI({worker, request, language}) {
         groups.append(row);
       }
     }
+    settle();
   }
+  // The keys stand on what leads on. While it works they stand on the window itself, so that
+  // a second Enter does not stop it.
+  const choices = () => [confirm, remove, close].filter(button => !button.hidden && !button.disabled);
+  function settle() {
+    if (!dialog.open || choices().includes(document.activeElement)) return;
+    (choices().includes(confirm) ? confirm : busy || phase === 'checking' ? dialog : close).focus();
+  }
+  dialog.addEventListener('keydown', event => {
+    // The Enter that led here is still held down.
+    if (event.key === 'Enter' && event.repeat) event.preventDefault();
+    const step = {ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1}[event.key];
+    if (!step) return;
+    event.preventDefault();
+    const all = choices(), at = all.indexOf(document.activeElement);
+    all[at < 0 ? 0 : (at + step + all.length) % all.length]?.focus();
+  });
   async function rpc(type, onProgress, selected) {
     currentWorker = await worker();
     if (!currentWorker) throw new Error('OFFLINE_STORAGE_UNAVAILABLE');
@@ -82,7 +100,7 @@ export function createDownloadUI({worker, request, language}) {
     const id = ++generation;
     mode = nextMode; stage = nextStage; status = null; phase = 'checking';
     if (mode === 'chapter') window.arpgChapterDownload = {stage, status: 'downloading'};
-    render(); if (!dialog.open) { window.arpgDownloadsOpen = true; dialog.showModal(); }
+    render(); if (!dialog.open) { window.arpgDownloadsOpen = true; dialog.showModal(); dialog.focus(); }
     try {
       const result = await rpc('STATUS', null, mode === 'chapter' ? ['combat'] : ['all']);
       if (id !== generation) return;
