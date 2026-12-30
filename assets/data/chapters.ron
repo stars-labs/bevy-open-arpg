@@ -189,7 +189,7 @@
             (at: "way", what: Way(to: AshenReliquary, after: "nyxara")),
         ],
         sights: [
-            (zone: "gate", at: "bell_gate", high: 3.2, far: 27, pitch: 30, hold: 2.8),
+            (zone: "gate", at: "bell_gate", high: 2.6, far: 22, pitch: 31, hold: 2.8),
             (zone: "drowned", at: "sight_steeple", high: 6.0, far: 34, pitch: 33, hold: 2.8),
             (zone: "matron", at: "rose", high: 5.0, far: 34, pitch: 28, hold: 3.0),
         ],
