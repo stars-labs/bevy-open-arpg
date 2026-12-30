@@ -15,7 +15,10 @@ import numpy as np
 from PIL import Image, ImageFilter
 
 # Which of the painted ones was the best.
-FACES = {"edda": 1, "vey": 1, "watchman": 3, "malrec": 2, "vhal": 2, "vesper": 3, "nyxara": 2}
+FACES = {
+    "edda": 1, "vey": 1, "watchman": 3, "captain": 2, "sutler": 2, "bound_1": 2, "bound_2": 2, "bound_3": 3,
+    "malrec": 2, "vhal": 2, "vesper": 3, "nyxara": 2,
+}
 # name: size, painting, how much of its light is left
 PAPER = {
     "leaf": ((560, 720), "vellum_1", (0.82, 0.69, 0.50)),

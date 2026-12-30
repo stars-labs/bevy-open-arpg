@@ -30,7 +30,7 @@
         ],
     ),
     "sutler": (
-        name: ("随军商贩伊莎", "Isa the Sutler"), figure: "quartermaster", idle: "idle_arms", trades: true,
+        name: ("随军商贩伊萨", "Isa the Sutler"), figure: "quartermaster", idle: "idle_arms", trades: true,
         greets: [
             ("往耳朵里塞点蜡。头一晚最难熬。", "Put wax in your ears. The first night is the worst."),
             ("我卖铁，不卖铃铛。进去以后你就明白了。", "I sell iron. I do not sell bells. You will understand once you are inside."),

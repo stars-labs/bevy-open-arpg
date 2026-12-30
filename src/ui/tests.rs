@@ -5,7 +5,7 @@
 use super::InterfacePlugin;
 use super::hud::Hud;
 use super::hud::map::name_of_part;
-use super::look::Look;
+use super::look::{FACES, Look};
 use super::page::Desk;
 use super::press::{Act, Front, Pick, Second};
 use super::tip::{Facts, Tip};
@@ -16,7 +16,7 @@ use crate::hero::{ClassId, Hero, branches};
 use crate::lang::{Both, Lang};
 use crate::loot::{Gear, Place};
 use crate::options::Options;
-use crate::quest::{Journey, Speech, Usable};
+use crate::quest::{Journey, Speech, Thing, Usable, tale};
 use crate::record::Record;
 use crate::settings::Settings;
 use crate::wish::Wish;
@@ -749,6 +749,25 @@ fn every_part_of_the_land_has_a_name() {
         for (part, _) in place(chapter).parts() {
             let name = name_of_part(chapter, part).get();
             assert_ne!(name, chapter.title().get(), "{part} has none");
+        }
+    }
+}
+
+/// A new person needs a portrait (`tools/ui/paint.py`, `tools/ui/pictures.py`).
+#[test]
+fn everybody_who_speaks_has_a_face() {
+    for chapter in ChapterId::ALL {
+        let tale = tale(chapter);
+        let folk = tale.things.iter().filter_map(|own| match &own.what {
+            Thing::Folk(who) => Some(who),
+            _ => None,
+        });
+        let lines = tale
+            .steps
+            .iter()
+            .flat_map(|step| step.after.iter().chain(&step.every));
+        for who in folk.chain(lines.map(|(who, _)| who)) {
+            assert!(FACES.contains(&who.as_str()), "{who} has no face");
         }
     }
 }

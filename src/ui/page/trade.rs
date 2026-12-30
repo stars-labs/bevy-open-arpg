@@ -4,8 +4,8 @@ use super::hero::{bag, purse, sell, sign_of};
 use super::{Open, block, list, picked, room, way_out};
 use crate::lang::{L, Lang};
 use crate::loot::{Item, Place, ROOM, Rarity, Stock};
-use crate::quest::person;
-use crate::ui::look::{BLOOD, DIM, FACES, FAINT, GOLD, LEAF, column, row, spot};
+use crate::quest::{Thing, person, tale};
+use crate::ui::look::{BLOOD, DIM, FAINT, GOLD, LEAF, column, row, spot};
 use crate::ui::parts::{Kit, gilded};
 use crate::ui::press::{Act, Glows, Off, Pick};
 use crate::ui::tip::{self, Tip, Use};
@@ -67,8 +67,15 @@ pub fn draw(root: &mut ChildSpawnerCommands, open: &Open) {
         let left = Rect::new(whole.min.x, whole.min.y, whole.min.x + 560.0, whole.max.y);
         let right = Rect::new(left.max.x + 14.0, whole.min.y, whole.max.x, whole.max.y);
         block(root, &kit, left, 7.0, |c, _| {
-            let who = FACES.iter().find(|id| person(id).is_some_and(|p| p.trades));
-            let who = who.copied().unwrap_or(FACES[0]);
+            let trades = |id: &str| person(id).is_some_and(|own| own.trades);
+            let who = tale(open.chapter.0)
+                .things
+                .iter()
+                .find_map(|own| match &own.what {
+                    Thing::Folk(id) if trades(id) => Some(id.as_str()),
+                    _ => None,
+                });
+            let who = who.unwrap_or_default();
             c.spawn(Node {
                 flex_shrink: 0.0,
                 ..row(16.0)

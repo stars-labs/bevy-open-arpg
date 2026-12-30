@@ -188,8 +188,9 @@ struct Drawn {
 }
 
 /// Everybody who speaks and has a face.
-pub const FACES: [&str; 7] = [
-    "edda", "vey", "watchman", "malrec", "vhal", "vesper", "nyxara",
+pub(super) const FACES: [&str; 12] = [
+    "edda", "vey", "watchman", "captain", "sutler", "bound_1", "bound_2", "bound_3", "malrec",
+    "vhal", "vesper", "nyxara",
 ];
 
 /// Columns of the atlases.

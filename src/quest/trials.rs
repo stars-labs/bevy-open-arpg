@@ -191,9 +191,17 @@ fn the_first_chapter_can_be_walked_from_the_camp_to_the_end() {
 #[test]
 fn the_second_chapter_can_be_walked_to_its_end() {
     let mut arena = Arena::on_map(ClassId::Warden, 14, ChapterId::HollowBastion, 12);
-    for watchman in ["watchman_1", "watchman_2", "watchman_3"] {
+    for (watchman, who) in [
+        ("watchman_2", "bound_2"),
+        ("watchman_1", "bound_1"),
+        ("watchman_3", "bound_3"),
+    ] {
         assert_eq!(step(&arena), 0, "before {watchman}");
+        arena.app.world_mut().resource_mut::<Speech>().hush();
         go_and_use(&mut arena, watchman);
+        let speech = arena.app.world().resource::<Speech>();
+        let voice = speech.current().map(|(voice, _)| voice.clone());
+        assert_eq!(voice, Some(Voice::Of(who.to_string())));
     }
     assert_eq!(step(&arena), 1, "all three are free");
     go_and_use(&mut arena, "captain");

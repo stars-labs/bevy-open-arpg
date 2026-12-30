@@ -490,7 +490,12 @@ fn advance(
             && said.0 == journey.step
             && let Some((who, line)) = step.every.get(done - 1)
         {
-            speech.say(who, line);
+            // Of several people the one speaks who was just talked to.
+            let last = journey.used.last().filter(|own| match &step.want {
+                Want::Talk(all) => all.contains(own),
+                _ => false,
+            });
+            speech.say(last.unwrap_or(who), line);
         }
         *said = (journey.step, done);
     }
