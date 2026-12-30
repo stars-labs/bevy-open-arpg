@@ -201,9 +201,13 @@ impl Journey {
                 .iter()
                 .filter(|own| all.iter().any(|at| at == own.at))
             {
-                if let Thing::Altar { guard, seals, .. } = &placing.what {
-                    note(&mut journey.cleared, guard);
-                    journey.seals = journey.seals.max(*seals);
+                match &placing.what {
+                    Thing::Altar { guard, seals, .. } => {
+                        note(&mut journey.cleared, guard);
+                        journey.seals = journey.seals.max(*seals);
+                    }
+                    Thing::Seal { guard, .. } => note(&mut journey.cleared, guard),
+                    _ => {}
                 }
             }
         }
