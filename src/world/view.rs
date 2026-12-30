@@ -1,5 +1,6 @@
 //! The eye of the player: where the camera stands and what is up on the screen.
 
+use super::{Ground, Realm};
 use crate::actor::Looks;
 use crate::combat::Vitals;
 use crate::foe::{Foe, Mind, Rank};
@@ -414,6 +415,19 @@ pub fn rival<'a>(
     let mut foes = foes.iter();
     foes.find(|(foe, own, mind, ..)| foe.rank == Rank::Boss && !own.dead && mind.fights())
         .map(|(.., place, looks)| (place, looks))
+}
+
+/// Behind the painting before a chapter the view rests where the hero will come: the graphics
+/// card learns to draw the land as it is put up, not all of it in the first picture.
+pub fn await_hero(
+    realm: Res<Realm>,
+    ground: Res<Ground>,
+    mut rig: ResMut<ViewRig>,
+    mut camera: Single<&mut Transform, With<Camera3d>>,
+) {
+    rig.jump();
+    rig.follow(ground.place(realm.arrival) + Vec3::Y * HEART, None, 0.0);
+    **camera = rig.stand();
 }
 
 /// Runs without a camera too: what the picture shows is part of the rules.

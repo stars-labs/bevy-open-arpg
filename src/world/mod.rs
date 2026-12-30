@@ -135,6 +135,12 @@ impl Plugin for WorldRenderPlugin {
             (iris::turn.after(follow_hero), mood::set_mood)
                 .chain()
                 .in_set(MoodSet),
+        )
+        .add_systems(
+            PostUpdate,
+            view::await_hero
+                .before(TransformSystems::Propagate)
+                .run_if(in_state(GameState::Loading).and_then(resource_exists::<Realm>)),
         );
     }
 }

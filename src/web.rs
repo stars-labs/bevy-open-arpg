@@ -91,7 +91,7 @@ mod page {
     use super::*;
     use crate::GameState;
     use crate::chapter::ActiveChapter;
-    use crate::door::{Arrived, Bound, open_chapter};
+    use crate::door::{Arrived, Bound, Curtain, open_chapter};
     use crate::lang::Lang;
     use crate::settings::Settings;
     use bevy::asset::io::{AssetSourceBuilder, AssetSourceId, wasm::HttpWasmAssetReader};
@@ -174,9 +174,11 @@ mod page {
         pack: Res<Pack>,
         bound: Res<Bound>,
         state: Res<State<GameState>>,
+        curtain: Option<Res<Curtain>>,
         mut opened: Local<bool>,
     ) {
-        let title_comes = *state.get() == GameState::Loading && *bound == Bound::Title;
+        let hidden = *state.get() == GameState::Loading || curtain.is_some();
+        let title_comes = hidden && *bound == Bound::Title;
         if !*opened && !title_comes && value("arpgPackReady").is_truthy() {
             *opened = true;
             pack.0.open();
@@ -193,9 +195,15 @@ mod page {
         }
     }
 
-    /// Lets the page know what is on the screen, and that something is missing.
-    fn report(state: Res<State<GameState>>, arrived: Res<Arrived>, mut told: Local<bool>) {
+    /// Lets the page know what can be seen, and that something is missing.
+    fn report(
+        state: Res<State<GameState>>,
+        curtain: Option<Res<Curtain>>,
+        arrived: Res<Arrived>,
+        mut told: Local<bool>,
+    ) {
         let shown = match state.get() {
+            _ if curtain.is_some() => "loading",
             GameState::Loading => "loading",
             GameState::Menu => "menu",
             GameState::Playing => "game",
