@@ -1,4 +1,5 @@
-// Plays the built web/ in a real browser: a first visit on a desk, then one on a phone without a connection.
+// Plays the built web/ in a real browser: a first visit on a desk, up to the play with the keys alone, then one on a
+// phone without a connection.
 //
 //   CHROMIUM_EXECUTABLE_PATH=/path/to/chrome node tools/test_game_delivery.cjs [out dir]
 //
@@ -56,6 +57,7 @@ const opened = (before, after, name) => {
 };
 
 const shows = (page, state) => page.waitForFunction(state => window.arpgViewState === state, state, PATIENCE);
+const tells = (page, words) => page.waitForFunction(words => document.querySelector('#cache-status').textContent.match(words), words, PATIENCE);
 const at = (page, x, y) => ({x: page.viewportSize().width * x, y: page.viewportSize().height * y});
 const passed = what => { console.log('ok  ', what); assert.deepEqual(faults, []); };
 
@@ -104,6 +106,7 @@ const weight = async page => `${(await page.evaluate(() => window.programMemory.
 async function firstVisit(page, url) {
   await page.goto(url);
   await page.locator('#start').waitFor();
+  await tells(page, '^先下载 \\d+ MB 就能进入');
   await picture(page, 'desk-1-page');
   await page.locator('#start').click();
   await shows(page, 'menu');
@@ -113,17 +116,17 @@ async function firstVisit(page, url) {
   const loaded = asked.reduce((sum, own) => sum + own.bytes, 0);
   passed(`the title is there after ${(loaded / 1e6).toFixed(1)} MB, with ${await weight(page)}`);
 
-  const click = async (x, y) => { const spot = at(page, x, y); await page.mouse.move(spot.x, spot.y); await page.waitForTimeout(250); await page.mouse.click(spot.x, spot.y, {delay: 80}); };
-  await click(0.111, 0.692);
-  await page.waitForTimeout(1200);
-  await click(0.582, 0.38);
-  await page.waitForTimeout(800);
+  // Nothing but the keys: a new hero, the third of the four, and on.
+  const press = async key => { await page.keyboard.press(key, {delay: 80}); await page.waitForTimeout(1000); };
+  await press('Enter');
+  await press('ArrowRight');
+  await press('ArrowRight');
   await picture(page, 'desk-3-heroes');
-  await click(0.552, 0.943);
-  await page.waitForFunction(() => window.arpgChapterDownload?.status === 'ready' || document.querySelector('#downloads-dialog').open && !document.querySelector('#downloads-confirm').disabled, null, PATIENCE);
+  await press('Enter');
+  await page.waitForFunction(() => window.arpgChapterDownload?.status === 'ready' || document.activeElement.id === 'downloads-confirm', null, PATIENCE);
   if (await page.locator('#downloads-confirm').isVisible()) {
     await picture(page, 'desk-4-pack');
-    await page.locator('#downloads-confirm').click();
+    await page.keyboard.press('Enter');
   }
   await shows(page, 'game');
   passed(`the first chapter is there after ${(asked.reduce((sum, own) => sum + own.bytes, 0) / 1e6).toFixed(1)} MB`);
@@ -149,6 +152,7 @@ async function firstVisit(page, url) {
 async function nextVisit(page, url) {
   await page.goto(url);
   await page.locator('#start').waitFor();
+  await tells(page, '^已经全部下载');
   await picture(page, 'phone-1-page');
   await page.locator('#start').tap();
   await shows(page, 'menu');
