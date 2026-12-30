@@ -344,10 +344,13 @@ impl Ground {
         let mut open = BinaryHeap::new();
         // What it costs to get to a spot, from which one, and where the body stands there.
         let mut best: HashMap<IVec2, (i32, IVec2, Vec2)> = HashMap::default();
-        best.insert(start, (0, start, from));
-        open.push(Reverse((guess(from), start.x, start.y)));
+        // Feet begin where they are. The grid is asked from the spot beside them, so that its
+        // answer does not change with every step they take.
+        let begin = if slide { from } else { start.as_vec2() * GRAIN };
+        best.insert(start, (0, start, begin));
+        open.push(Reverse((guess(begin), start.x, start.y)));
         // Measured to what is wanted: the room beside it may be shut on all sides.
-        let (mut nearest, mut gap) = (start, from.distance_squared(to));
+        let (mut nearest, mut gap) = (start, begin.distance_squared(to));
         let mut arrived = false;
         let mut seen = 0;
         while let Some(Reverse((_, x, y))) = open.pop() {

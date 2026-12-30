@@ -242,4 +242,30 @@ mod tests {
             }
         }
     }
+
+    /// The way is asked for twice a second, and the answers have to agree: feet arrive, go
+    /// round or come to rest, also where a place is hard to reach.
+    #[test]
+    fn nobody_goes_to_and_fro() {
+        for (chapter, middle, goal) in [
+            (ChapterId::AshenReliquary, (158.3, 114.2), (166.09, 113.37)),
+            (ChapterId::HollowBastion, (-10.3, 31.4), (-7.87, 24.78)),
+        ] {
+            let (middle, goal) = (Vec2::from(middle), Vec2::from(goal));
+            let ground = ground_of(chapter, middle - 80.0, middle + 80.0);
+            for i in 0..9 {
+                let side = Vec2::new((i % 3 - 1) as f32, (i / 3 - 1) as f32);
+                let from = ground.free_near(middle + side * 1.5, BODY);
+                let (mut feet, mut at, mut gone) = (Feet::default(), from, 0.0);
+                for step in 0..600 {
+                    let way = feet.toward(&ground, chapter, at, goal, step as f32 / 60.0);
+                    let next = ground.walk(at, way * 4.3 / 60.0, BODY);
+                    gone += next.distance(at);
+                    at = next;
+                }
+                let led = at.distance(goal) < 1.5 || at.distance(from) > 6.0 || gone < 12.0;
+                assert!(led, "{gone:.0} m from {from:.1} to {at:.1}");
+            }
+        }
+    }
 }
