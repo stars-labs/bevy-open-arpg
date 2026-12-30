@@ -68,6 +68,8 @@ pub struct Near {
 pub struct Used {
     pub thing: &'static Thing,
     pub at: Vec3,
+    /// For the first time in this chapter.
+    pub first: bool,
 }
 
 /// A boss has come: its name is shown.
@@ -343,14 +345,17 @@ pub fn make_use(
         Without<Hero>,
     >,
 ) {
-    let arrived = hero.single_mut().is_ok_and(|mut hero| hero.7.arrive());
-    if !(intent.interact || arrived) || near.bar.is_some() {
+    // What the player pointed at goes before what happens to be nearer.
+    let visited = hero.single_mut().ok().and_then(|mut hero| hero.7.arrive());
+    let Some(entity) = visited.or(near.thing.filter(|_| intent.interact)) else {
         return;
-    }
-    let Some(entity) = near.thing else { return };
+    };
     let Ok((entity, mut thing, stand, folk)) = things.get_mut(entity) else {
         return;
     };
+    if thing.bar(&journey).is_some() {
+        return;
+    }
     let Ok((mut act, mut body, mut vitals, mut arsenal, mut boons, growth, hero, _, gear)) =
         hero.single_mut()
     else {
@@ -371,6 +376,7 @@ pub fn make_use(
     });
     let class = arsenal.class.id;
     let level = growth.level;
+    let first = !journey.has_used(placing.at);
     match what {
         Thing::Folk(id) => {
             let person = person(id).expect("somebody of the camp");
@@ -492,7 +498,11 @@ pub fn make_use(
             set_out_for(*to, &mut world.record, &mut world.bound, &mut world.state);
         }
     }
-    world.used.write(Used { thing: what, at });
+    world.used.write(Used {
+        thing: what,
+        at,
+        first,
+    });
 }
 
 /// What a chest or a won trial gives.

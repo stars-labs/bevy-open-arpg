@@ -5,9 +5,13 @@
 use super::InterfacePlugin;
 use super::hud::Hud;
 use super::hud::map::name_of_part;
-use super::hud::touch::Grip;
+use super::hud::say::Said;
+use super::hud::top::{Banner, News};
+use super::hud::touch::{Grip, Stick};
+use super::hud::world::Prompt;
 use super::look::{FACES, Look};
 use super::page::Desk;
+use super::paint::Fade;
 use super::press::{Act, Choice, Front, Mood, Pick, Pressed, Second};
 use super::tip::{Facts, Tip};
 use super::title::Books;
@@ -18,11 +22,11 @@ use crate::input::Intent;
 use crate::lang::{Both, Lang};
 use crate::loot::{Gear, Place};
 use crate::options::Options;
-use crate::quest::{Journey, Speech, Thing, Usable, tale};
+use crate::quest::{Journey, Near, Speech, Thing, Usable, Voice, tale};
 use crate::record::Record;
 use crate::settings::Settings;
 use crate::wish::Wish;
-use crate::world::{ViewRig, find_site, place};
+use crate::world::{ViewRig, find_site, lens, on_foot, place};
 use crate::{GameState, Page, app};
 use bevy::camera::RenderTargetInfo;
 use bevy::ecs::hierarchy::ChildOf;
@@ -732,6 +736,168 @@ fn a_thumb_strikes_in_slow_frames_too() {
     room.finger(TouchPhase::Ended, at);
     room.app.update();
     assert!(room.app.world().resource::<Intent>().strike.new);
+}
+
+#[test]
+fn a_tap_on_the_world_is_a_click_there_and_no_step_of_the_stick() {
+    fn stick(room: &mut Room) -> f32 {
+        let world = room.app.world_mut();
+        let mut sticks = world.query_filtered::<&Fade, With<Stick>>();
+        sticks.single(world).expect("a stick").0
+    }
+    let mut room = Room::new(ClassId::Warden);
+    room.window(WINDOWS[3], Lang::English);
+    let shown = stick(&mut room);
+    assert!(shown > 0.3, "the stick is shown until it has been used");
+    // Where the left thumb walks, and in the middle; quickly, slowly, and on a slow phone.
+    for at in [Vec2::new(240.0, 260.0), Vec2::new(430.0, 160.0)] {
+        for (frames, clicks) in [(0, true), (1, true), (4, true), (12, false)] {
+            room.finger(TouchPhase::Started, at);
+            for _ in 0..frames {
+                room.app.update();
+                let intent = room.app.world().resource::<Intent>();
+                assert!(!intent.main.new && intent.walk == Vec2::ZERO);
+            }
+            room.finger(TouchPhase::Ended, at);
+            room.app.update();
+            let intent = room.app.world().resource::<Intent>();
+            let clicked = intent.main.new && intent.tap && intent.ray.is_some();
+            assert_eq!(clicked, clicks, "at {at} down for {frames} frames");
+            room.app.update();
+            assert!(!room.app.world().resource::<Intent>().main.new);
+        }
+        room.rest();
+        assert_eq!(stick(&mut room), shown, "a tap does not use up the stick");
+    }
+    let at = Vec2::new(240.0, 260.0);
+    room.finger(TouchPhase::Started, at);
+    room.app.update();
+    room.finger(TouchPhase::Moved, at + Vec2::X * 40.0);
+    room.app.update();
+    assert!(room.app.world().resource::<Intent>().walk.length() > 0.5);
+    room.finger(TouchPhase::Ended, at + Vec2::X * 40.0);
+    room.app.update();
+    assert!(!room.app.world().resource::<Intent>().main.new);
+    room.rest();
+    assert_eq!(stick(&mut room), 0.0, "who knows it needs no picture of it");
+}
+
+#[test]
+fn escape_puts_an_open_page_away_before_it_stops_the_game() {
+    let mut room = Room::new(ClassId::Warden);
+    let old = &tale(ChapterId::AshenReliquary).pages[0];
+    room.app.world_mut().resource_mut::<Speech>().read(old);
+    room.rest();
+    room.key(KeyCode::Escape);
+    let world = room.app.world();
+    let voice = world.resource::<Speech>().current();
+    assert!(!matches!(voice, Some((Voice::Page(_), _))));
+    assert_eq!(*world.resource::<State<Page>>().get(), Page::None);
+    room.key(KeyCode::Escape);
+    let page = room.app.world().resource::<State<Page>>();
+    assert_eq!(*page.get(), Page::Pause);
+}
+
+#[test]
+fn a_line_appears_when_the_one_before_it_is_gone() {
+    let mut room = Room::new(ClassId::Warden);
+    let mut speech = room.app.world_mut().resource_mut::<Speech>();
+    speech.hush();
+    for n in 0..4 {
+        let words = Both(format!("第 {n} 行。"), format!("Line {n}."));
+        speech.say("edda", &words);
+    }
+    room.rest();
+    for _ in 0..3 {
+        room.app.world_mut().resource_mut::<Speech>().skip();
+        let mut lines = Vec::new();
+        for _ in 0..12 {
+            room.app.update();
+            let world = room.app.world_mut();
+            lines.push(world.query::<&Said>().iter(world).count());
+        }
+        assert!(lines.iter().all(|count| *count <= 1), "{lines:?}");
+        assert_eq!(lines.last(), Some(&1));
+    }
+}
+
+#[test]
+fn what_the_hero_can_use_is_not_written_over_what_is_told_in_large_letters() {
+    let mut room = Room::new(ClassId::Warden);
+    let well = find_site_of_well(&mut room);
+    for (size, lang) in [
+        (WINDOWS[0], Lang::Chinese),
+        (WINDOWS[1], Lang::English),
+        (WINDOWS[3], Lang::English),
+        (WINDOWS[4], Lang::Chinese),
+    ] {
+        room.window(size, lang);
+        let shape = size.0 / size.1;
+        let world = room.app.world_mut();
+        for mut camera in world.query::<&mut Camera>().iter_mut(world) {
+            camera.computed.clip_from_view =
+                Mat4::perspective_infinite_reverse_rh(lens(shape), shape, 0.1);
+        }
+        for side in [Vec2::X, Vec2::NEG_X, Vec2::Y, Vec2::NEG_Y] {
+            let at = on_foot(ChapterId::AshenReliquary, well + side * 1.7);
+            let world = room.app.world_mut();
+            let mut hero = world.query_filtered::<&mut Transform, With<Hero>>();
+            let mut hero = hero.single_mut(world).expect("a hero");
+            (hero.translation.x, hero.translation.z) = (at.x, at.y);
+            world.resource_mut::<ViewRig>().jump();
+            room.rest();
+            assert!(room.app.world().resource::<Near>().thing.is_some());
+            for news in [
+                News::Place("The Ashen Road".into()),
+                News::Step("Break the three seals of the reliquary".into()),
+                News::Lit("Pilgrims' Camp".into()),
+            ] {
+                room.app.world_mut().write_message(news.clone());
+                // Until it has been read and has gone.
+                let mut read = false;
+                for frame in 0..600 {
+                    room.app.update();
+                    let world = room.app.world_mut();
+                    let mut banners =
+                        world.query::<(&Banner, &Fade, &ComputedNode, &UiGlobalTransform)>();
+                    let banners: Vec<Rect> = banners
+                        .iter(world)
+                        .filter(|(_, fade, ..)| fade.0 > 0.2)
+                        .map(|(.., node, at)| Rect::from_center_size(at.translation, node.size))
+                        .collect();
+                    read |= !banners.is_empty();
+                    let mut labels = world.query_filtered::<(&InheritedVisibility, &ComputedNode, &UiGlobalTransform), With<Prompt>>();
+                    for (shown, node, at) in labels.iter(world) {
+                        let label = Rect::from_center_size(at.translation, node.size);
+                        let over = banners.iter().any(|news| !news.intersect(label).is_empty());
+                        assert!(!shown.get() || !over, "{size:?} {side}: over {news:?}");
+                    }
+                    if banners.is_empty() && (read || frame > 60) {
+                        break;
+                    }
+                }
+                room.rest();
+                let told = !matches!(news, News::Place(_));
+                assert_eq!(read, told, "{size:?} {side}: {news:?}");
+                let world = room.app.world_mut();
+                let mut labels = world.query_filtered::<&InheritedVisibility, With<Prompt>>();
+                assert!(
+                    labels.iter(world).any(|shown| shown.get()),
+                    "{size:?} {side}: no label after {news:?}"
+                );
+            }
+        }
+    }
+    Lang::Chinese.make_current();
+}
+
+fn find_site_of_well(room: &mut Room) -> Vec2 {
+    let world = room.app.world_mut();
+    let mut things = world.query::<(&Usable, &Transform)>();
+    let well = things
+        .iter(world)
+        .find(|(usable, _)| matches!(usable.placing.what, Thing::Well));
+    well.expect("a well").1.translation.xz()
 }
 
 #[test]

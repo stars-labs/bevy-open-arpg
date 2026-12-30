@@ -76,13 +76,17 @@ fn seals(arena: &Arena) -> usize {
     arena.app.world().resource::<Journey>().seals
 }
 
-/// Metres on foot from here to every spot, half a metre apart.
-fn paces(ground: &Ground, from: Vec2) -> HashMap<IVec2, f32> {
+/// Metres on foot from here to every spot within so many steps, half a metre apart.
+pub fn paces(ground: &Ground, from: Vec2, most: f32) -> HashMap<IVec2, f32> {
     let spot = |node: IVec2| node.as_vec2() * 0.5;
     let start = (from * 2.0).round().as_ivec2();
     let mut found = HashMap::from_iter([(start, 0.0)]);
     let mut open = VecDeque::from([start]);
     while let Some(here) = open.pop_front() {
+        let metres = found[&here] + 0.5;
+        if metres > most {
+            break;
+        }
         for side in [IVec2::X, IVec2::NEG_X, IVec2::Y, IVec2::NEG_Y] {
             let next = here + side;
             let middle = (spot(here) + spot(next)) / 2.0;
@@ -90,7 +94,7 @@ fn paces(ground: &Ground, from: Vec2) -> HashMap<IVec2, f32> {
                 .iter()
                 .all(|at| ground.there(*at) && ground.fits(*at, 0.42));
             if free && !found.contains_key(&next) {
-                found.insert(next, found[&here] + 0.5);
+                found.insert(next, metres);
                 open.push_back(next);
             }
         }
@@ -111,7 +115,7 @@ fn the_story_leads_everywhere_on_foot_and_without_a_long_way_round() {
         let from = map.anchor("spawn").at();
         let low = goals.iter().fold(from, |low, goal| low.min(goal.1)) - 16.0;
         let high = goals.iter().fold(from, |high, goal| high.max(goal.1)) + 16.0;
-        let found = paces(&ground_of(chapter, low, high), from);
+        let found = paces(&ground_of(chapter, low, high), from, f32::INFINITY);
         let mut long = Vec::new();
         for (name, at, reach) in goals {
             let beside = found
@@ -334,7 +338,7 @@ fn nobody_is_caught_where_a_click_leads_nowhere() {
         let ground = ground_of(chapter, low - 48.0, high + 48.0);
         let spot = |node: IVec2| node.as_vec2() * 0.5;
         let inside = |node: &IVec2| spot(*node).cmpge(low).all() && spot(*node).cmple(high).all();
-        let reached = paces(&ground, from);
+        let reached = paces(&ground, from, f32::INFINITY);
         let mut nodes: Vec<IVec2> = reached.keys().copied().filter(inside).collect();
         nodes.sort_by_key(|node| (node.x, node.y));
         let mut dice = Dice::new(5);

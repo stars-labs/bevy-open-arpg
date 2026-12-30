@@ -103,7 +103,7 @@ fn whisper(
 
 /// What is being said now; in a fight it steps aside.
 #[derive(Component, PartialEq)]
-struct Said(Voice, String, bool);
+pub struct Said(Voice, String, bool);
 
 /// Subtitles with a face; an old page lies open at the side.
 fn speak(
@@ -114,6 +114,7 @@ fn speak(
     speech: Res<Speech>,
     alarm: Res<Alarm>,
     old: Query<(Entity, &Said), Without<Goes>>,
+    leaving: Query<(), (With<Said>, With<Goes>)>,
     mut whispers: MessageWriter<Whisper>,
 ) {
     let now = speech
@@ -135,7 +136,9 @@ fn speak(
             }
         }
     }
-    let Some(said) = now.filter(|_| !stands) else {
+    // Two lines over each other cannot be read: the next one waits until the last is gone.
+    let free = old.is_empty() && leaving.is_empty();
+    let Some(said) = now.filter(|_| !stands && free) else {
         return;
     };
     let place = match &said.0 {

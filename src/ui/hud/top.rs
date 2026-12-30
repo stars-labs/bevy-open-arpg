@@ -4,19 +4,20 @@ use crate::chapter::ActiveChapter;
 use crate::combat::Vitals;
 use crate::foe::{Alarm, Curse, Foe, Mind, Rank};
 use crate::hero::{Focus, Risen, Skill};
-use crate::lang::L;
-use crate::quest::{Advanced, Journey, Near, RiftNews, Torn, tale};
+use crate::lang::{L, Lang};
+use crate::quest::{Advanced, Journey, Near, RiftNews, Thing, Torn, Used, tale};
 use crate::ui::hud::bar::Tide;
+use crate::ui::hud::map::{Atlas, name_of};
 use crate::ui::hud::{Hud, Shown};
 use crate::ui::look::{
-    BLOOD, BONE, COLD, DIM, EMBER, Fill, Form, GOLD, Ink, Look, around, column, haze, middle, row,
-    spot,
+    BLOOD, BONE, COLD, DIM, EMBER, Fill, Form, GOLD, Ink, Look, TEAL, around, column, haze, middle,
+    row, spot,
 };
 use crate::ui::motion::{Comes, Goes, settle};
 use crate::ui::paint::{Fade, Feed};
 use crate::ui::parts::{Kit, gilded};
 use crate::ui::tip::{Tip, slot_key, slot_name};
-use crate::world::ViewRig;
+use crate::world::{ViewRig, place};
 use bevy::prelude::*;
 use std::collections::VecDeque;
 
@@ -186,6 +187,15 @@ struct AimedFill;
 /// Seconds the bar of an enemy stays after the player has turned away.
 const LINGERS: f32 = 0.9;
 
+/// How far everything at the upper edge makes room for what an open rift asks for.
+fn room_for_rift(form: &Form, torn: &Query<&Torn>) -> f32 {
+    match torn.is_empty() {
+        true => 0.0,
+        false if form.touch => 56.0,
+        false => 84.0,
+    }
+}
+
 fn aimed(
     mut commands: Commands,
     time: Res<Time>,
@@ -195,14 +205,20 @@ fn aimed(
     hud: Single<Entity, With<Hud>>,
     foes: Query<(&Foe, &Vitals)>,
     bosses: Query<(), With<BossBar>>,
-    mut old: Query<(Entity, &mut Aimed, &mut Fade), Without<Goes>>,
+    torn: Query<&Torn>,
+    mut old: Query<(Entity, &mut Aimed, &mut Fade, &mut Node), Without<Goes>>,
     mut fills: Query<(&mut Tide, &mut Feed), With<AimedFill>>,
 ) {
     let meant = focus
         .foe
         .filter(|foe| bosses.is_empty() && foes.get(*foe).is_ok_and(|(_, v)| !v.dead));
     let mut stands = false;
-    for (entity, mut aimed, mut fade) in &mut old {
+    let room = room_for_rift(&form, &torn);
+    let top = room + if form.touch { 6.0 + form.sky() } else { 24.0 };
+    for (entity, mut aimed, mut fade, mut node) in &mut old {
+        if node.top != Val::Px(top) {
+            node.top = Val::Px(top);
+        }
         aimed.idle = if meant == Some(aimed.of) {
             0.0
         } else {
@@ -241,10 +257,10 @@ fn aimed(
     let Ok((foe, _)) = foes.get(of) else {
         return;
     };
-    let (wide, high, size, top) = if form.touch {
-        (190.0, 9.0, 13.0, 6.0 + form.sky())
+    let (wide, high, size) = if form.touch {
+        (190.0, 9.0, 13.0)
     } else {
-        (300.0, 12.0, 20.0, 24.0)
+        (300.0, 12.0, 20.0)
     };
     let place = commands
         .spawn((
@@ -338,7 +354,11 @@ fn rift(
         feed.set_if_neq(Feed([1.0, share, share, 0.0, 0.0, 1.0, 0.0, 0.85]));
     }
     for mut text in &mut words {
-        let say = format!("{:.0}", torn.left.ceil());
+        let left = torn.left.ceil();
+        let say = match Lang::current() {
+            Lang::Chinese => format!("{left:.0} 秒后合上"),
+            Lang::English => format!("closes in {left:.0} s"),
+        };
         if text.0 != say {
             text.0 = say;
         }
@@ -355,9 +375,20 @@ fn rift(
         return;
     }
     let (wide, size, top) = if form.touch {
-        (150.0, 13.0, 54.0 + form.sky())
+        (100.0, 13.0, 4.0 + form.sky())
     } else {
-        (260.0, 18.0, 112.0)
+        (220.0, 18.0, 18.0)
+    };
+    let task = if timed {
+        L(
+            "在裂隙合上之前击败三波猎手",
+            "Defeat three waves of hunters before the rift closes",
+        )
+    } else {
+        L(
+            "击败泉水唤来的三波亡魂",
+            "Defeat the three waves of dead that the font calls",
+        )
     };
     let clock = commands
         .spawn((
@@ -367,44 +398,41 @@ fn rift(
                 left: Val::Px((form.size.x - 520.0) / 2.0),
                 top: Val::Px(top),
                 width: Val::Px(520.0),
-                justify_content: JustifyContent::Center,
-                ..row(size * 0.7)
+                align_items: AlignItems::Center,
+                ..column(size * 0.1)
             },
             RiftClock(torn.wave),
-            Tip::Words(
-                if timed {
-                    L(
-                        "在裂隙合上之前击败猎手",
-                        "Defeat the hunters before the rift closes",
-                    )
-                } else {
-                    L("击败泉水唤来的亡魂", "Defeat whomever the font calls")
-                },
-                None,
-            ),
             Comes::from(0.0, -14.0),
         ))
-        .with_children(|r| {
-            r.spawn(look.sign("rift", size * 1.7, EMBER));
-            let wave = format!("{}/{}", torn.wave.max(1), Torn::waves());
-            r.spawn(look.write(Ink::strong(size).of(BONE).lit().one_line(), wave));
-            if !timed {
-                return;
-            }
-            r.spawn((
-                Node {
-                    width: Val::Px(wide),
-                    height: Val::Px(size * 0.5),
-                    ..default()
-                },
-                look.gauge(Fill::Learning),
-                Feed::default(),
-                RiftFill,
-            ));
-            r.spawn((
-                look.write(Ink::strong(size).of(GOLD).lit().one_line(), ""),
-                RiftTime,
-            ));
+        .with_children(|c| {
+            let ink = Ink::strong(size).of(BONE).lit().centred();
+            c.spawn(look.write(ink, task.get()));
+            c.spawn(row(size * 0.7)).with_children(|r| {
+                r.spawn(look.sign("rift", size * 1.7, EMBER));
+                let (wave, all) = (torn.wave.max(1), Torn::waves());
+                let words = match Lang::current() {
+                    Lang::Chinese => format!("第 {wave}/{all} 波"),
+                    Lang::English => format!("Wave {wave}/{all}"),
+                };
+                r.spawn(look.write(Ink::strong(size).of(GOLD).lit().one_line(), words));
+                if !timed {
+                    return;
+                }
+                r.spawn((
+                    Node {
+                        width: Val::Px(wide),
+                        height: Val::Px(size * 0.5),
+                        ..default()
+                    },
+                    look.gauge(Fill::Learning),
+                    Feed::default(),
+                    RiftFill,
+                ));
+                r.spawn((
+                    look.write(Ink::strong(size).of(GOLD).lit().one_line(), ""),
+                    RiftTime,
+                ));
+            });
         })
         .id();
     commands.entity(*hud).add_child(clock);
@@ -418,6 +446,8 @@ pub enum News {
     /// A chapter begins.
     Chapter,
     Place(String),
+    /// The well of a place is lit: the hero can come back to it.
+    Lit(String),
     Level {
         level: u32,
         skill: Option<&'static Skill>,
@@ -433,10 +463,10 @@ pub enum News {
 #[derive(Resource, Default)]
 struct Heralds(VecDeque<News>);
 
-/// A hero who has just come sees where; one who comes back sees only the place.
+/// A story begins with its title; a hero who comes back or travels reads only the place.
 fn set_out(journey: Res<Journey>, mut heralds: ResMut<Heralds>) {
     heralds.0.clear();
-    if journey.step == 0 {
+    if !journey.has_begun() {
         heralds.0.push_back(News::Chapter);
     }
 }
@@ -448,6 +478,8 @@ fn listen(
     mut risen: MessageReader<Risen>,
     mut advanced: MessageReader<Advanced>,
     mut rifts: MessageReader<RiftNews>,
+    mut used: MessageReader<Used>,
+    atlas: Res<Atlas>,
     mut heralds: ResMut<Heralds>,
 ) {
     for risen in risen.read() {
@@ -458,6 +490,13 @@ fn listen(
             skill: risen.skill,
             point: risen.point,
         });
+    }
+    for used in used.read() {
+        if used.first && matches!(used.thing, Thing::Well) {
+            let map = place(chapter.0);
+            let name = name_of(chapter.0, map, used.at.xz(), &atlas.sites);
+            heralds.0.push_back(News::Lit(name.get().to_string()));
+        }
     }
     for _ in advanced.read() {
         heralds.0.retain(|news| !matches!(news, News::Step(_)));
@@ -489,7 +528,7 @@ impl News {
 
 /// A banner, how old it is and how long it stays.
 #[derive(Component)]
-struct Banner {
+pub struct Banner {
     age: f32,
     stays: f32,
     urgent: bool,
@@ -507,6 +546,7 @@ fn herald(
     alarm: Res<Alarm>,
     rig: Res<ViewRig>,
     near: Res<Near>,
+    torn: Query<&Torn>,
     hud: Query<Entity, With<Hud>>,
     mut heralds: ResMut<Heralds>,
     mut old: Query<(Entity, &mut Banner, &mut Fade, &mut UiTransform)>,
@@ -570,7 +610,7 @@ fn herald(
         _ if form.touch => 72.0 + form.sky(),
         News::Chapter => 64.0,
         _ => 148.0,
-    };
+    } + room_for_rift(&form, &torn);
     let wide = (980.0 * k).min(form.size.x - 12.0);
     let kit = Kit {
         look: &look,
@@ -620,14 +660,24 @@ fn herald(
                     b.spawn(large(name, 46.0));
                     flourish(b, &look, k);
                 }
+                News::Lit(name) => {
+                    b.spawn(small(L("灰井已点亮", "Ash well lit").get(), TEAL));
+                    b.spawn(large(name, 46.0));
+                    flourish(b, &look, k);
+                    let words = L(
+                        "从日志里随时可以回到这里",
+                        "Your journal brings you back here at any time",
+                    );
+                    b.spawn(small(words.get(), BONE));
+                }
                 News::Level {
                     level,
                     skill,
                     point,
                 } => {
-                    let words = match crate::lang::Lang::current() {
-                        crate::lang::Lang::Chinese => format!("{level} 级"),
-                        crate::lang::Lang::English => format!("Level {level}"),
+                    let words = match Lang::current() {
+                        Lang::Chinese => format!("{level} 级"),
+                        Lang::English => format!("Level {level}"),
                     };
                     b.spawn(large(&words, 52.0));
                     flourish(b, &look, k);
@@ -657,9 +707,9 @@ fn herald(
                     }
                 }
                 News::Wave(wave) => {
-                    let words = match crate::lang::Lang::current() {
-                        crate::lang::Lang::Chinese => format!("第 {wave} 波"),
-                        crate::lang::Lang::English => format!("Wave {wave}"),
+                    let words = match Lang::current() {
+                        Lang::Chinese => format!("第 {wave} 波"),
+                        Lang::English => format!("Wave {wave}"),
                     };
                     b.spawn(large(&words, 44.0));
                     flourish(b, &look, k);

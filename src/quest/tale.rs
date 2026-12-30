@@ -201,6 +201,25 @@ impl Tale {
     }
 }
 
+impl Thing {
+    /// How high and how wide it is, in metres, for an eye that looks for it.
+    pub fn size(&self) -> (f32, f32) {
+        match self {
+            Self::Folk(_) => (1.85, 0.5),
+            Self::Well => (1.9, 1.0),
+            Self::Shrine(_) => (2.7, 0.8),
+            Self::Page(_) => (1.3, 0.6),
+            Self::Seal { .. } => (1.9, 0.7),
+            Self::Chest { .. } => (1.0, 0.85),
+            Self::Gate { .. } => (5.0, 2.4),
+            Self::Altar { .. } => (1.6, 1.4),
+            Self::Rift { .. } => (1.2, 1.2),
+            Self::Font { .. } => (1.4, 2.6),
+            Self::Way { .. } => (4.0, 1.9),
+        }
+    }
+}
+
 impl Placing {
     /// Where it stands and which way it looks.
     pub fn spot(&self, map: &crate::world::Map) -> (Vec2, Quat) {

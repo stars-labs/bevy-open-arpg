@@ -22,7 +22,7 @@ use crate::chapter::ActiveChapter;
 use crate::door::Curtain;
 use crate::input::key;
 use crate::lang::L;
-use crate::quest::Journey;
+use crate::quest::{Journey, Speech, Voice};
 use crate::settings::Settings;
 use crate::sound::Cue;
 use crate::wish::Wish;
@@ -125,13 +125,19 @@ fn keys(
     mut desk: ResMut<Desk>,
     journey: Res<Journey>,
     chapter: Res<ActiveChapter>,
+    mut speech: ResMut<Speech>,
     mut whispers: MessageWriter<Whisper>,
     mut cues: MessageWriter<Cue>,
 ) {
     let now = *page.get();
     if keys.just_pressed(key::BACK) {
+        let reads = matches!(speech.current(), Some((Voice::Page(_), _)));
         if desk.bypass_change_detection().back(form.touch) {
             desk.set_changed();
+            cues.write(Cue::say("ui_close"));
+        } else if reads && now == Page::None {
+            // What lies open over the world is put away first.
+            speech.skip();
             cues.write(Cue::say("ui_close"));
         } else if *state.get() == GameState::Playing && !matches!(now, Page::Fallen | Page::End) {
             let to = if now == Page::None {

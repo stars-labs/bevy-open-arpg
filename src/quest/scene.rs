@@ -332,13 +332,22 @@ pub fn glimmer(
             Thing::Way { .. } if thing.bar(&journey).is_none() => way_opens(&mut fx, at, dt),
             _ => {}
         }
-        if let Thing::Well = &thing.placing.what
-            && waits
-        {
+        if let Thing::Well = &thing.placing.what {
+            // A well that is lit glows on while its water rises again.
+            let lit = journey.has_used(thing.placing.at);
+            let (glow, motes) = match (lit, waits) {
+                (true, true) => (0.30, 6.0),
+                (true, false) => (0.20, 2.5),
+                (false, _) => (0.13, 2.5),
+            };
             let light = Vec3::new(0.35, 0.75, 0.95);
             fx.marks
-                .show(Mark::round(Sign::Pool, at.xz(), 1.9).light(light * 0.20));
-            if fx.motes.dice.chance(dt * 4.0) {
+                .show(Mark::round(Sign::Pool, at.xz(), 1.9).light(light * glow));
+            if lit {
+                let heart = at + Vec3::Y * 1.1;
+                fx.flashes.glow(heart, light, 90_000.0, 5.0);
+            }
+            if fx.motes.dice.chance(dt * motes) {
                 let from = at + flat(fx.motes.dice.spot(0.5)) + Vec3::Y * 0.8;
                 fx.motes.add(rising(from, light, 0.6));
             }
@@ -489,7 +498,7 @@ pub fn answer(
     let Ok(hero) = hero.single() else { return };
     let ember = hue_here(&chapter);
     let me = hero.translation;
-    for Used { thing, at } in used.read() {
+    for Used { thing, at, .. } in used.read() {
         match thing {
             Thing::Seal { .. } => {
                 ring(&mut fx, *at, 5.0, ember.body);
