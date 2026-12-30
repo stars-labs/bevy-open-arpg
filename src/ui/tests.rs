@@ -5,6 +5,7 @@
 use super::InterfacePlugin;
 use super::hud::Hud;
 use super::hud::map::name_of_part;
+use super::hud::touch::Grip;
 use super::look::{FACES, Look};
 use super::page::Desk;
 use super::press::{Act, Front, Pick, Second};
@@ -13,6 +14,7 @@ use super::title::Books;
 use crate::chapter::ChapterId;
 use crate::data::load_ron;
 use crate::hero::{ClassId, Hero, branches};
+use crate::input::Intent;
 use crate::lang::{Both, Lang};
 use crate::loot::{Gear, Place};
 use crate::options::Options;
@@ -25,6 +27,7 @@ use crate::{GameState, Page, app};
 use bevy::camera::RenderTargetInfo;
 use bevy::ecs::hierarchy::ChildOf;
 use bevy::ecs::system::SystemState;
+use bevy::input::touch::{TouchInput, TouchPhase};
 use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
 use bevy::ui::{CalculatedClip, ComputedNode, UiGlobalTransform};
@@ -121,6 +124,19 @@ impl Room {
         for _ in 0..18 {
             self.app.update();
         }
+    }
+
+    fn finger(&mut self, phase: TouchPhase, position: Vec2) {
+        let world = self.app.world_mut();
+        let mut windows = world.query_filtered::<Entity, With<PrimaryWindow>>();
+        let window = windows.single(world).expect("a window");
+        world.write_message(TouchInput {
+            phase,
+            position,
+            window,
+            force: None,
+            id: 7,
+        });
     }
 
     fn open(&mut self, page: Page, desk: Desk) {
@@ -572,6 +588,46 @@ fn every_wish_can_be_made_with_a_mouse_and_with_a_finger() {
             .collect();
         assert!(missing.is_empty(), "{size:?}: {missing:?}");
     }
+}
+
+/// A finger is down for a tenth of a second, on a slow machine for a frame or two.
+#[test]
+fn a_tap_opens_a_page_in_slow_frames_too() {
+    let mut room = Room::new(ClassId::Warden);
+    room.window(WINDOWS[3], Lang::Chinese);
+    let slow = TimeUpdateStrategy::ManualDuration(Duration::from_millis(400));
+    room.app.insert_resource(slow);
+    for (frames, opens) in [(0, true), (1, true), (2, true), (3, false)] {
+        room.open(Page::None, Desk::default());
+        let world = room.app.world_mut();
+        let mut signs = world.query::<(&Act, &UiGlobalTransform, &InheritedVisibility)>();
+        let hero = signs
+            .iter(world)
+            .find(|(act, _, seen)| **act == Act::Page(Page::Hero) && seen.get());
+        let at = hero.expect("the sign of the hero").1.translation;
+        room.finger(TouchPhase::Started, at);
+        for _ in 0..frames {
+            room.app.update();
+        }
+        room.finger(TouchPhase::Ended, at);
+        room.rest();
+        let page = *room.app.world().resource::<State<Page>>().get();
+        assert_eq!(page == Page::Hero, opens, "down for {frames} frames");
+    }
+}
+
+#[test]
+fn a_thumb_strikes_in_slow_frames_too() {
+    let mut room = Room::new(ClassId::Warden);
+    room.window(WINDOWS[3], Lang::Chinese);
+    let world = room.app.world_mut();
+    let mut grips = world.query::<(&Grip, &UiGlobalTransform)>();
+    let strike = grips.iter(world).find(|(grip, _)| **grip == Grip::Strike);
+    let at = strike.expect("the button of the strike").1.translation;
+    room.finger(TouchPhase::Started, at);
+    room.finger(TouchPhase::Ended, at);
+    room.app.update();
+    assert!(room.app.world().resource::<Intent>().strike.new);
 }
 
 #[test]

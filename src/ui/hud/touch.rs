@@ -305,7 +305,11 @@ fn steer(
     // Real pixels, in which the nodes know where they are.
     let real = window.scale_factor();
     let mut loose = Vec::new();
-    for touch in touches.iter() {
+    // In a slow frame a finger comes and goes at once.
+    let brief = touches
+        .iter_just_released()
+        .filter(|touch| touches.just_pressed(touch.id()));
+    for touch in touches.iter().chain(brief) {
         let start = touch.start_position() * real;
         let new = touches.just_pressed(touch.id());
         let grip = grips.iter().find(|(_, node, place)| {

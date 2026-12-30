@@ -300,13 +300,16 @@ fn point(
             id: touch.id(),
             from: touch.position(),
             at: touch.position(),
-            age: 0.0,
+            // It may have come at the very end of this frame.
+            age: -time.delta_secs(),
             node: things.at(touch.position() * density),
             drags: false,
         });
     }
     let mut touched = None;
     if let Some(finger) = &mut under.finger {
+        // And have gone at the very beginning: a tap in slow frames is no rest.
+        let rested = finger.age >= REST;
         finger.age += time.delta_secs();
         if let Some(touch) = touches.get_pressed(finger.id) {
             finger.at = touch.position();
@@ -315,7 +318,7 @@ fn point(
         touched = finger.node.filter(|_| !finger.drags);
         let (id, age, at) = (finger.id, finger.age, finger.from);
         if touches.just_released(id) {
-            if let (Some(node), true) = (touched, age < REST) {
+            if let (Some(node), false) = (touched, rested) {
                 send(node, at * density, false, &things, &mut pressed, &mut cues);
             }
             under.finger = None;
