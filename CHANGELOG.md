@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Pages and first steps, after the first play test
+- An open page follows what it shows: a thing that is put on changes the numbers and the figure at once, and another language is read at once.
+- The first steps are told in a few words and signs, in the camp, in the first fight and when life is low, each until it has been done once. Flasks and dodges carry the letters of their keys, and the options list everything a hand can do, with keys or with fingers.
+- Labels fit their frames on phones in both languages; values have the same meaning in both.
+- A list that goes on fades at its end and shows an arrow. On a phone that lies, what can be done with a thing stands beside its card.
+- On an upright phone there is ground behind the whole hero page, and the chosen hero steps out of the dark.
+- The experience bar on the hero page fills. A goal beyond the drawn land is held at the edge of the map by an arrow that points there.
+- In a fight whoever speaks, and the notice of a new level, keep out of the way; the seconds on a skill stand in its middle and never say 0.0; what is lacking is called by its name in each class.
+- The panel on the page of the skills speaks about the skill the pointer rests on, instead of a card that covers the talents.
+
 ### The game anew
 The rules, places, figures, fights, interface and sounds were made again from the ground up. Old saves do not load.
 

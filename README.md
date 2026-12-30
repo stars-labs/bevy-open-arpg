@@ -51,7 +51,7 @@ with Nix, `nix develop` brings them all.
 | Walk | WASD, or hold the left button on the ground | left stick | left thumb, anywhere |
 | Strike | left button on an enemy; right button on the spot | X | the large button |
 | Skills | Q, E, R, and C for the great one | Y, right shoulder and trigger; left trigger | the arc around it |
-| Evade | Shift | B | its button |
+| Dodge | Shift | B | its button |
 | Drink | F | left shoulder | its button |
 | Use, talk, read | Space | A | the button that appears |
 | Nearer, farther | wheel | – | two fingers |
@@ -60,8 +60,9 @@ with Nix, `nix develop` brings them all.
 | Pause, close | Escape | – | sign at the upper edge |
 | Choose in the title | arrow keys and Enter, or the mouse | – | a tap |
 
-Rest the pointer on anything, or hold a finger on it, and it explains itself. Language, loudness,
-quality, shaking and damage numbers are in the options, reached from the title and from the pause.
+The game tells the first steps itself, each until it has been done once. Rest the pointer on
+anything, or hold a finger on it, and it explains itself. Language, loudness, quality, shaking,
+damage numbers and this list of keys are in the options, reached from the title and from the pause.
 
 Options of the command line:
 
