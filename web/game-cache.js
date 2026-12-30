@@ -17,15 +17,15 @@ let dismissed = false;
 let state = 'checking';
 let amount = 0;
 let total = 0;
-// What is still to come when an adventure begins.
+// What comes in the background from the title on.
 let rest = 0;
 const copy = {
   en: {
     checking: 'Looking for what is already downloaded…',
-    first: () => `${total ? `Download ${whole(total)} MB` : 'A small download is enough'} to get in. The rest follows when you set out.`,
-    ready: () => rest ? `Ready to enter. The other ${whole(rest)} MB follow when you set out.` : 'Everything is downloaded. It plays without a connection too.',
+    first: () => total ? `Download of ${whole(total + rest)} MB: ${whole(total)} MB to get in, the rest while you look at the title and choose a hero.` : 'A small download is enough to get in. The rest follows while you look at the title and choose a hero.',
+    ready: () => rest ? `Ready to enter. The other ${whole(rest)} MB follow while you look at the title and choose a hero.` : 'Everything is downloaded. It plays without a connection too.',
     available: () => total === 0 ? 'Update saved · Ready to switch versions' : `A new version is available · ${total < 104858 ? "< 0.1" : mb(total)} MB to download`,
-    progress: () => `Downloading · ${mb(amount)} / ${mb(total)} MB`,
+    progress: () => `Downloading the game · ${mb(amount)} / ${mb(total)} MB`,
     switching: 'Update ready. Restarting…',
     error: 'The download did not finish. Check your connection and free storage, then retry.',
     updateError: 'Update failed. Your current version is still available. Try again when connected.',
@@ -34,10 +34,10 @@ const copy = {
   },
   'zh-CN': {
     checking: '正在查看已下载的内容…',
-    first: () => `先下载${total ? ` ${whole(total)} MB ` : '一小部分'}就能进入，开始冒险时再下载其余部分。`,
-    ready: () => rest ? `可以直接进入，开始冒险时再下载其余的 ${whole(rest)} MB。` : '已经全部下载，没有网络也能玩。',
+    first: () => total ? `共需下载 ${whole(total + rest)} MB：先下载 ${whole(total)} MB 就能进入，其余的在你看标题、选英雄时继续下载。` : '先下载一小部分就能进入，其余的在你看标题、选英雄时继续下载。',
+    ready: () => rest ? `可以直接进入，其余的 ${whole(rest)} MB 在你看标题、选英雄时下载。` : '已经全部下载，没有网络也能玩。',
     available: () => total === 0 ? '新版本已保存 · 可直接更新' : `发现新版本 · 需下载 ${total < 104858 ? "小于 0.1" : mb(total)} MB`,
-    progress: () => `正在下载 · ${mb(amount)} / ${mb(total)} MB`,
+    progress: () => `正在下载游戏 · ${mb(amount)} / ${mb(total)} MB`,
     switching: '更新已就绪，正在重新启动…',
     error: '下载未完成，请检查网络和可用存储空间后重试。',
     updateError: '更新未完成，当前版本仍可使用。联网后可重试。',
@@ -208,7 +208,7 @@ export async function prepareGameCache() {
     state = 'error'; throw error;
   } finally { busy = false; render(); }
 }
-export function markGameStarted() { started = true; render(); }
+export function markGameStarted() { started = true; render(); void downloads.bringPack(); }
 export function consumeCacheResume() {
   try {
     const resume = sessionStorage.getItem('arpg-cache-resume-start') === '1';

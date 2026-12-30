@@ -106,7 +106,7 @@ const weight = async page => `${(await page.evaluate(() => window.programMemory.
 async function firstVisit(page, url) {
   await page.goto(url);
   await page.locator('#start').waitFor();
-  await tells(page, '^先下载 \\d+ MB 就能进入');
+  await tells(page, '^共需下载 \\d+ MB：先下载 \\d+ MB 就能进入');
   await picture(page, 'desk-1-page');
   await page.locator('#start').click();
   await shows(page, 'menu');
@@ -123,11 +123,6 @@ async function firstVisit(page, url) {
   await press('ArrowRight');
   await picture(page, 'desk-3-heroes');
   await press('Enter');
-  await page.waitForFunction(() => window.arpgChapterDownload?.status === 'ready' || document.activeElement.id === 'downloads-confirm', null, PATIENCE);
-  if (await page.locator('#downloads-confirm').isVisible()) {
-    await picture(page, 'desk-4-pack');
-    await page.keyboard.press('Enter');
-  }
   await shows(page, 'game');
   passed(`the first chapter is there after ${(asked.reduce((sum, own) => sum + own.bytes, 0) / 1e6).toFixed(1)} MB`);
   await page.waitForTimeout(6000);
@@ -152,6 +147,7 @@ async function firstVisit(page, url) {
 async function nextVisit(page, url) {
   await page.goto(url);
   await page.locator('#start').waitFor();
+  assert.match(await page.locator('#start').textContent(), /^继续烬语者 · \d+ 级$/);
   await tells(page, '^已经全部下载');
   await picture(page, 'phone-1-page');
   await page.locator('#start').tap();
