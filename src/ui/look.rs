@@ -48,7 +48,9 @@ impl Form {
     pub fn of(window: Vec2, density: f32, touch: bool) -> Self {
         let window = window.max(Vec2::splat(1.0));
         let scale = if touch {
-            (window.min_element() / 390.0).clamp(0.8, 1.7)
+            // Everything has its place on a phone of 844 by 390, and so on whatever is larger.
+            let fit = (window.min_element() / 390.0).min(window.max_element() / 844.0);
+            fit.clamp(0.8, 1.7)
         } else {
             // Smaller windows get a little less than their share taken away.
             let high = window.y / 1080.0;
@@ -79,6 +81,19 @@ impl Form {
         } else {
             0.0
         }
+    }
+
+    /// The room above the middle for something that is at most this wide: where it begins, and
+    /// how wide it may be. On a phone that lies the bars and the signs of the pages stand beside
+    /// it.
+    pub fn above(&self, most: f32) -> (f32, f32) {
+        let (from, to) = match (self.touch, self.tall()) {
+            (true, false) => (236.0, self.size.x - 292.0),
+            (true, true) => (44.0, self.size.x - 44.0),
+            (false, _) => (0.0, self.size.x),
+        };
+        let wide = most.min(to - from);
+        ((from + to - wide) / 2.0, wide)
     }
 }
 

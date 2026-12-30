@@ -109,13 +109,11 @@ fn bosses(
     let Some((boss, foe, ..)) = awake else {
         return;
     };
-    let k = if form.touch {
-        (form.size.x / 1400.0).clamp(0.34, 0.5)
-    } else {
-        1.0
-    };
     let piece = look.known("boss");
     let fill = piece.spot("fill");
+    let most = piece.size.x * if form.touch { 0.5 } else { 1.0 };
+    let (left, wide) = form.above(most);
+    let k = wide / piece.size.x;
     let size = piece.size * k;
     let name_size = if form.touch { 15.0 } else { 25.0 };
     let bar = commands
@@ -124,8 +122,8 @@ fn bosses(
             Node {
                 align_items: AlignItems::Center,
                 ..spot(
-                    (form.size.x - size.x) / 2.0,
-                    if form.touch { 2.0 + form.sky() } else { 14.0 },
+                    left,
+                    if form.touch { 8.0 + form.sky() } else { 14.0 },
                     size.x,
                     size.y,
                 )
@@ -258,19 +256,20 @@ fn aimed(
     let Ok((foe, _)) = foes.get(of) else {
         return;
     };
-    let (wide, high, size) = if form.touch {
+    let (long, high, size) = if form.touch {
         (190.0, 9.0, 13.0)
     } else {
         (300.0, 12.0, 20.0)
     };
+    let (left, wide) = form.above(520.0);
     let place = commands
         .spawn((
             Name::new("Aimed"),
             Node {
                 position_type: PositionType::Absolute,
-                left: Val::Px((form.size.x - 520.0) / 2.0),
+                left: Val::Px(left),
                 top: Val::Px(top),
-                width: Val::Px(520.0),
+                width: Val::Px(wide),
                 align_items: AlignItems::Center,
                 ..column(size * 0.22)
             },
@@ -286,7 +285,7 @@ fn aimed(
                 n.spawn(look.write(ink, foe.level.to_string()));
             });
             a.spawn(Node {
-                width: Val::Px(wide),
+                width: Val::Px(long),
                 height: Val::Px(high),
                 ..default()
             })
@@ -375,20 +374,21 @@ fn rift(
     if stands {
         return;
     }
-    let (wide, size, top) = if form.touch {
+    let (long, size, top) = if form.touch {
         (100.0, 13.0, 4.0 + form.sky())
     } else {
         (220.0, 18.0, 18.0)
     };
+    let (left, wide) = form.above(520.0);
     let task = if timed {
         L(
             "在裂隙合上之前击败三波猎手",
-            "Defeat three waves of hunters before the rift closes",
+            "Defeat three waves before the rift closes",
         )
     } else {
         L(
             "击败泉水唤来的三波亡魂",
-            "Defeat the three waves of dead that the font calls",
+            "Defeat the three waves that the font calls",
         )
     };
     let clock = commands
@@ -396,9 +396,9 @@ fn rift(
             Name::new("Rift"),
             Node {
                 position_type: PositionType::Absolute,
-                left: Val::Px((form.size.x - 520.0) / 2.0),
+                left: Val::Px(left),
                 top: Val::Px(top),
-                width: Val::Px(520.0),
+                width: Val::Px(wide),
                 align_items: AlignItems::Center,
                 ..column(size * 0.1)
             },
@@ -421,7 +421,7 @@ fn rift(
                 }
                 r.spawn((
                     Node {
-                        width: Val::Px(wide),
+                        width: Val::Px(long),
                         height: Val::Px(size * 0.5),
                         ..default()
                     },

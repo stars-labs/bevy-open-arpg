@@ -16,21 +16,24 @@ use super::press::{Act, Choice, Front, Mood, Pick, Pressed, Second};
 use super::tip::{Facts, Tip};
 use super::title::Books;
 use crate::chapter::ChapterId;
+use crate::combat::Vitals;
 use crate::data::load_ron;
+use crate::dice::Dice;
+use crate::foe::{self, Mind, Rank, Role, kinds};
 use crate::hero::{ClassId, Hero, branches};
 use crate::input::Intent;
 use crate::lang::{Both, Lang};
 use crate::loot::{Gear, Place};
 use crate::options::Options;
-use crate::quest::{Journey, Near, Speech, Thing, Usable, Voice, tale};
+use crate::quest::{Journey, Near, Speech, Thing, Torn, Usable, Voice, tale};
 use crate::record::Record;
 use crate::settings::Settings;
 use crate::wish::Wish;
-use crate::world::{ViewRig, find_site, lens, on_foot, place};
+use crate::world::{Ground, ViewRig, find_site, lens, on_foot, place};
 use crate::{GameState, Page, app};
 use bevy::camera::RenderTargetInfo;
 use bevy::ecs::hierarchy::ChildOf;
-use bevy::ecs::system::SystemState;
+use bevy::ecs::system::{RunSystemOnce, SystemState};
 use bevy::input::ButtonState;
 use bevy::input::keyboard::{Key, KeyboardInput, NativeKey};
 use bevy::input::touch::{TouchInput, TouchPhase};
@@ -500,6 +503,90 @@ fn nothing_covers_anything_while_playing() {
             }
             room.app.world_mut().resource_mut::<Speech>().skip();
             room.rest();
+        }
+    }
+    Lang::Chinese.make_current();
+    assert!(faults.is_empty(), "{}\n{}", faults.len(), faults.join("\n"));
+}
+
+/// Puts a foe before the hero, who cannot be hurt. It only stands there, unless it is a boss.
+fn face(room: &mut Room, id: &'static str, rank: Rank) -> Entity {
+    let world = room.app.world_mut();
+    let mut hero = world.query_filtered::<(&Transform, &mut Vitals), With<Hero>>();
+    let (hero, mut vitals) = hero.single_mut(world).expect("a hero");
+    vitals.elusive = f32::INFINITY;
+    let near = hero.translation.xz() + Vec2::Y * 3.0;
+    let put = move |mut commands: Commands, mut dice: ResMut<Dice>, ground: Res<Ground>| {
+        let place = foe::Place {
+            at: ground.free_near(near, 1.0),
+            level: 12,
+            pack: 1,
+            facing: std::f32::consts::PI,
+            rank,
+        };
+        foe::spawn(&mut commands, &mut dice, &ground, id, place)
+    };
+    let foe = world.run_system_once(put).expect("a foe");
+    if rank != Rank::Boss {
+        world.entity_mut(foe).remove::<Mind>();
+    }
+    foe
+}
+
+#[test]
+fn what_stands_above_the_middle_has_that_place_for_itself() {
+    const TABLETS: [(f32, f32); 2] = [(1024.0, 768.0), (768.0, 1024.0)];
+    let mut room = Room::new(ClassId::Warden);
+    let mut faults = Vec::new();
+    let longest = |boss: bool| {
+        let all = kinds()
+            .iter()
+            .filter(|(_, kind)| (kind.role == Role::Boss) == boss);
+        let (id, _) = all.max_by_key(|(_, kind)| kind.name.1.len()).expect("foes");
+        id.as_str()
+    };
+    // A rift that hurries, a font that does not, and a boss.
+    let trials = [
+        (Some(true), longest(false), Rank::Elite, ["Rift", "Aimed"]),
+        (Some(false), longest(false), Rank::Elite, ["Rift", "Aimed"]),
+        (None, longest(true), Rank::Boss, ["Boss", "Boss"]),
+    ];
+    for windows in [&WINDOWS[..], &TABLETS[..]] {
+        if windows == TABLETS {
+            // They are as large as a desk: the finger tells.
+            room.finger(TouchPhase::Started, Vec2::new(500.0, 40.0));
+            room.app.update();
+            room.finger(TouchPhase::Ended, Vec2::new(500.0, 40.0));
+        }
+        for (rift, foe, rank, expected) in trials {
+            let foe = face(&mut room, foe, rank);
+            let world = room.app.world_mut();
+            let rift = rift.map(|hurries| world.spawn(Torn::new(&[], 12, hurries)).id());
+            for (size, lang) in windows
+                .iter()
+                .flat_map(|size| [(*size, Lang::Chinese), (*size, Lang::English)])
+            {
+                room.window(size, lang);
+                room.app.world_mut().write_message(News::Wave(2));
+                room.rest();
+                let parts = room.parts();
+                let what = format!("{size:?} {lang:?}");
+                let above = |name: &str| ["Rift", "Aimed", "Boss", "Banner"].contains(&name);
+                for name in expected.into_iter().chain(["Banner"]) {
+                    let there = parts.iter().any(|(part, _)| part == name);
+                    assert!(there, "{what}: no {name}");
+                }
+                for (i, one) in parts.iter().enumerate() {
+                    for other in &parts[i + 1..] {
+                        if (above(&one.0) || above(&other.0)) && covers(one, other) {
+                            faults.push(format!("{what}: {one:?} lies on {other:?}"));
+                        }
+                    }
+                }
+            }
+            for entity in [Some(foe), rift].into_iter().flatten() {
+                room.app.world_mut().despawn(entity);
+            }
         }
     }
     Lang::Chinese.make_current();
