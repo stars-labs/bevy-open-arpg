@@ -96,13 +96,23 @@ fn between(a: Vec3, b: Vec3, c: Vec3, d: Vec3, t: f32) -> Vec3 {
         + (3.0 * b - a - 3.0 * c + d) * t3)
 }
 
+/// A blade turns about its hilt: however far it gets between two pictures, its point goes on
+/// a round and not straight through the air.
+fn turned(from: Vec3, to: Vec3, t: f32) -> Vec3 {
+    let (Some(a), Some(b)) = (from.try_normalize(), to.try_normalize()) else {
+        return from.lerp(to, t);
+    };
+    let turn = Quat::IDENTITY.slerp(Quat::from_rotation_arc(a, b), t);
+    turn * a * from.length().lerp(to.length(), t)
+}
+
 impl Traces {
     pub fn clear(&mut self) {
         self.0.clear();
     }
 
     pub fn draw(&self, sheet: &mut Sheet) {
-        const CUTS: usize = 5;
+        const CUTS: usize = 8;
         for trace in self.0.values() {
             let points = &trace.points;
             if points.len() < 2 {
@@ -126,7 +136,7 @@ impl Traces {
                 for step in 0..steps {
                     let t = step as f32 / CUTS as f32;
                     let hilt = between(a.0, b.0, c.0, d.0, t);
-                    let point = between(a.1, b.1, c.1, d.1, t);
+                    let point = hilt + turned(b.1 - b.0, c.1 - c.0, t);
                     let age = b.2.lerp(c.2, t);
                     // The older end is a point, not the width of the blade.
                     let grown = ((points[0].2 - age) / TIP).clamp(0.0, 1.0);
@@ -148,5 +158,22 @@ impl Traces {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_blade_keeps_its_length_on_its_way() {
+        let (low, high) = (Vec3::new(1.2, -0.6, 0.2), Vec3::new(-0.5, 1.2, 0.3));
+        for step in 0..=8 {
+            let t = step as f32 / 8.0;
+            let long = low.length().lerp(high.length(), t);
+            assert!((turned(low, high, t).length() - long).abs() < 1e-3);
+        }
+        assert!(turned(low, high, 0.0).distance(low) < 1e-3);
+        assert!(turned(low, high, 1.0).distance(high) < 1e-3);
     }
 }
