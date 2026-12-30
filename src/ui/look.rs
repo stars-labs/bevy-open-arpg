@@ -461,7 +461,8 @@ impl Look {
         )
     }
 
-    /// Words that fill their lines evenly in a room as wide as this.
+    /// Words that fill their lines evenly in a room as wide as this. For a column: in a row they
+    /// would count as one line high, there `told_row` keeps the row from growing.
     pub fn told(&self, ink: Ink, words: &str, room: f32) -> (Node, Written) {
         let place = Node {
             max_width: Val::Px(even(words, ink.size, room)),
@@ -768,6 +769,16 @@ pub fn column(gap: f32) -> Node {
         flex_direction: FlexDirection::Column,
         row_gap: Val::Px(gap),
         ..default()
+    }
+}
+
+/// A row for words that fill their lines evenly, beside something that takes this much of the
+/// room.
+pub fn told_row(words: &str, size: f32, room: f32, beside: f32, gap: f32) -> Node {
+    Node {
+        align_items: AlignItems::FlexStart,
+        max_width: Val::Px(beside + even(words, size, room - beside)),
+        ..row(gap)
     }
 }
 

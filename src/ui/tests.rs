@@ -12,7 +12,7 @@ use super::paint::{Feed, Frames, Scene};
 use super::press::{Act, Choice, Front, Mood, More, Pick, Pressed, Scrolls, Second};
 use super::tip::{Facts, Tip};
 use super::title::Books;
-use crate::chapter::ChapterId;
+use crate::chapter::{ActiveChapter, ChapterId};
 use crate::combat::Vitals;
 use crate::data::load_ron;
 use crate::foe::Alarm;
@@ -36,6 +36,7 @@ use bevy::input::keyboard::{Key, KeyboardInput, NativeKey};
 use bevy::input::mouse::MouseButtonInput;
 use bevy::input::touch::{TouchInput, TouchPhase};
 use bevy::prelude::*;
+use bevy::text::TextLayoutInfo;
 use bevy::time::TimeUpdateStrategy;
 use bevy::ui::{CalculatedClip, ComputedNode, UiGlobalTransform};
 use bevy::window::PrimaryWindow;
@@ -144,9 +145,29 @@ impl Room {
 
     /// Until everything has come in and gone out.
     fn rest(&mut self) {
-        for _ in 0..18 {
+        self.frames(18);
+    }
+
+    fn frames(&mut self, count: usize) {
+        for _ in 0..count {
             self.app.update();
         }
+    }
+
+    /// Words that take more lines than their place is high.
+    fn overflows(&mut self, what: &str) -> Vec<String> {
+        let world = self.app.world_mut();
+        let mut all =
+            world.query::<(&Text, &TextLayoutInfo, &ComputedNode, &InheritedVisibility)>();
+        let mut faults = Vec::new();
+        for (words, lines, node, seen) in all.iter(world) {
+            let (takes, has) = (lines.size.y / node.inverse_scale_factor(), node.size.y);
+            if seen.get() && has > 0.5 && takes > has + 3.0 {
+                let words = &words.0;
+                faults.push(format!("{what}: {takes:.0} px in {has:.0}: {words}"));
+            }
+        }
+        faults
     }
 
     fn finger(&mut self, phase: TouchPhase, position: Vec2) {
@@ -457,6 +478,7 @@ impl Room {
                 written.push((place, words));
             }
         }
+        faults.extend(self.overflows(what));
         faults
     }
 
@@ -725,6 +747,59 @@ fn every_label_stays_inside_its_frame() {
                     let what = format!("{}x{} {lang:?} title {front:?}", size.0, size.1);
                     faults.extend(room.misfits(&what));
                 }
+            }
+        }
+    }
+    Lang::Chinese.make_current();
+    let list: Vec<_> = faults.iter().map(String::as_str).collect();
+    assert!(faults.is_empty(), "{}\n{}", faults.len(), list.join("\n"));
+}
+
+/// Words are as high as the lines they take: else what follows would lie over the last of them.
+#[test]
+fn no_words_run_into_what_follows_them() {
+    let mut room = Room::new(ClassId::ALL[0]);
+    let mut faults = BTreeSet::new();
+    for class in ClassId::ALL {
+        if room.class != class {
+            room.title();
+            room.class = class;
+            room.play();
+        }
+        for lang in [Lang::Chinese, Lang::English] {
+            room.window(WINDOWS[3], lang);
+            let desk = Desk {
+                side: 1,
+                ..default()
+            };
+            room.open(Page::Skills, desk);
+            for (branch, line) in branches(class).iter().enumerate() {
+                for depth in 0..line.talents.len() {
+                    let pick = Pick::Talent(branch, depth);
+                    room.app.world_mut().resource_mut::<Desk>().pick = pick;
+                    room.frames(4);
+                    faults.extend(room.overflows(&format!("{lang:?} {class:?} {pick:?}")));
+                }
+            }
+        }
+    }
+    let steps = tale(room.app.world().resource::<ActiveChapter>().0)
+        .steps
+        .len();
+    for size in [(1280.0, 800.0), WINDOWS[3], WINDOWS[4]] {
+        for lang in [Lang::Chinese, Lang::English] {
+            room.window(size, lang);
+            room.open(Page::None, Desk::default());
+            for step in 0..steps {
+                room.app.world_mut().resource_mut::<Journey>().step = step;
+                room.frames(4);
+                faults.extend(room.overflows(&format!("{size:?} {lang:?} goal {step}")));
+            }
+            // The journal lists all of them.
+            for side in 0..2 {
+                let desk = Desk { side, ..default() };
+                room.open(Page::Journal, desk);
+                faults.extend(room.overflows(&format!("{size:?} {lang:?} journal")));
             }
         }
     }

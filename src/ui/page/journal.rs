@@ -7,7 +7,7 @@ use crate::lang::L;
 use crate::quest::{Journey, Thing, goals, tale};
 use crate::ui::hud::bar::centred;
 use crate::ui::hud::map::{name_of, name_of_part, sign_of, turned};
-use crate::ui::look::{BONE, EMBER, FAINT, GOLD, Ink, LEAF, TEAL, around, column, row};
+use crate::ui::look::{BONE, EMBER, FAINT, GOLD, Ink, LEAF, TEAL, around, column, row, told_row};
 use crate::ui::paint::Feed;
 use crate::ui::parts::{Kit, LIGHT};
 use crate::ui::press::{Act, Glows, Pick, Stops};
@@ -261,31 +261,35 @@ fn story(parent: &mut ChildSpawnerCommands, open: &Open, kit: &Kit, wide: f32) {
     // The newest stands first.
     for (index, step) in steps.collect::<Vec<_>>().into_iter().rev() {
         let runs = index == open.journey.step;
+        let (sign, colour) = if runs {
+            ("diamond", EMBER)
+        } else {
+            ("check", LEAF)
+        };
+        let ink = if runs {
+            kit.strong(18.0).of(BONE)
+        } else {
+            kit.text(16.0).of(FAINT)
+        };
+        let words = step.goal.get();
+        let (done, all) = open.journey.progress(&step.want);
+        let counts = runs && all > 1;
+        let count = if counts { kit.of(60.0, 48.0) } else { 0.0 };
         parent
             .spawn(Node {
                 align_items: AlignItems::FlexStart,
                 flex_shrink: 0.0,
-                ..row(gap)
+                ..default()
             })
             .with_children(|r| {
-                let (sign, colour) = if runs {
-                    ("diamond", EMBER)
-                } else {
-                    ("check", LEAF)
-                };
-                r.spawn((
-                    kit.sign(sign, size, colour),
-                    UiTransform::from_xy(Val::Px(0.0), Val::Px(kit.of(4.0, 3.0))),
-                ));
-                let ink = if runs {
-                    kit.strong(18.0).of(BONE)
-                } else {
-                    kit.text(16.0).of(FAINT)
-                };
-                let (done, all) = open.journey.progress(&step.want);
-                let counts = runs && all > 1;
-                let count = if counts { kit.of(60.0, 48.0) } else { 0.0 };
-                r.spawn(kit.told(ink, step.goal.get(), wide - size - gap - count));
+                r.spawn(told_row(words, ink.size, wide - count, size + gap, gap))
+                    .with_children(|r| {
+                        r.spawn((
+                            kit.sign(sign, size, colour),
+                            UiTransform::from_xy(Val::Px(0.0), Val::Px(kit.of(4.0, 3.0))),
+                        ));
+                        r.spawn(kit.write(ink, words));
+                    });
                 if counts {
                     r.spawn((
                         Node {

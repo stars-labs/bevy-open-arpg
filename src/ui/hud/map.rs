@@ -11,7 +11,9 @@ use crate::quest::{Journey, Thing, Usable, goals, tale};
 use crate::record::Record;
 use crate::ui::hud::top::News;
 use crate::ui::hud::{Hud, Shown};
-use crate::ui::look::{BONE, DIM, EMBER, Form, GOLD, Ink, LEAF, Look, TEAL, around, column, spot};
+use crate::ui::look::{
+    BONE, DIM, EMBER, Form, GOLD, Ink, LEAF, Look, TEAL, around, column, spot, told_row,
+};
 use crate::ui::motion::Comes;
 use crate::ui::paint::{Chart, Feed};
 use crate::ui::press::key_name;
@@ -649,19 +651,17 @@ fn tell_goal(
             .entity(entity)
             .despawn_children()
             .with_children(|g| {
-                let mut line = g.spawn(Node {
-                    column_gap: Val::Px(size * 0.45),
-                    align_items: AlignItems::FlexStart,
-                    ..default()
-                });
+                let words = step.goal.get();
+                // What is counted stands close beside it.
+                let count = if all > 1 { size * 2.2 } else { 0.0 };
+                let room = goal_room(&form);
+                let mut line = g.spawn(told_row(words, size, room, count, size * 0.45));
                 line.with_children(|l| {
                     let mut ink = Ink::text(size).of(BONE).lit();
                     if !form.touch {
                         ink.justify = Justify::Right;
                     }
-                    // What is counted stands beside it.
-                    let count = if all > 1 { size * 2.2 } else { 0.0 };
-                    l.spawn(look.told(ink, step.goal.get(), goal_room(&form) - count));
+                    l.spawn(look.write(ink, words));
                     if all > 1 {
                         let count = format!("{done}/{all}");
                         let colour = if done > 0 { GOLD } else { DIM };

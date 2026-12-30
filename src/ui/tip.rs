@@ -4,7 +4,7 @@
 use super::hud::bar::{Tells, seconds, stat_sign};
 use super::look::{
     BLOOD, BONE, COLD, DIM, EMBER, FAINT, Form, GOLD, Ink, LEAF, Look, TEAL, at_dots, column, row,
-    spot,
+    spot, told_row,
 };
 use super::motion::{Comes, Goes};
 use super::paint::Feed;
@@ -1171,11 +1171,9 @@ fn draw_line(parent: &mut ChildSpawnerCommands, look: &Look, line: &Line, wide: 
             parent.spawn(look.told(Ink::text(16.0).of(*colour), words, wide));
         }
         Line::Gain(words, colour) => {
+            let ink = Ink::text(16.0).of(*colour);
             parent
-                .spawn(Node {
-                    align_items: AlignItems::FlexStart,
-                    ..row(9.0)
-                })
+                .spawn(told_row(words, ink.size, wide, 14.0, 9.0))
                 .with_children(|r| {
                     // A small nail of gold instead of a dot.
                     r.spawn((
@@ -1189,7 +1187,7 @@ fn draw_line(parent: &mut ChildSpawnerCommands, look: &Look, line: &Line, wide: 
                         BackgroundColor(GOLD.with_alpha(0.75)),
                         UiTransform::from_rotation(Rot2::degrees(45.0)),
                     ));
-                    r.spawn(look.told(Ink::text(16.0).of(*colour), words, wide - 14.0));
+                    r.spawn(look.write(ink, words));
                 });
         }
         Line::Value(name, value, colour) => {
